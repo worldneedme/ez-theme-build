@@ -1,0 +1,321 @@
+name: Deploy EZ-Theme Dist to Vercel DEMO
+
+on:
+  workflow_dispatch:
+    inputs:
+      dist_branch:
+        description: 'Private distribution branch (default: ez1122-dist)'
+        required: true
+        default: 'ez1122-dist'
+        type: string
+      vercel_project_id:
+        description: 'Vercel project ID'
+        required: true
+        default: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+        type: string
+      vercel_project_name:
+        description: 'Vercel project name'
+        required: true
+        default: 'ez1105-hark-demo'
+        type: string
+      demo_url:
+        description: 'Live Vercel DEMO URL'
+        required: true
+        default: 'https://ez1105-hark-demo.vercel.app'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-demo:
+    name: Deploy Dist & 3-Round Live HTTPS Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout private dist branch
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.dist_branch }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify dist integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in INFO.txt SHA256SUMS dist/index.html dist/SOURCE_COMMIT dist/SMOKE_RESULT.txt; do
+            test -s "$f" || { echo "Missing required file: $f"; exit 1; }
+          done
+          echo "=== INFO.txt ==="
+          cat INFO.txt
+          echo "=== dist/SMOKE_RESULT.txt ==="
+          cat dist/SMOKE_RESULT.txt
+          grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
+          bad=$(find dist -type f \( -iname 'password.php' -o -iname '.env' -o -iname '.env.*' \))
+          if [ -n "$bad" ]; then
+            echo "Forbidden file found in dist: $bad"
+            exit 1
+          fi
+          echo "INTEGRITY_OK"
+
+      - name: Upload dist & create production deployment on Vercel DEMO
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          PROJ_NAME: ${{ inputs.vercel_project_name }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          tok = os.environ["VERCEL_TOKEN"].strip()
+          proj_id = os.environ["PROJ_ID"].strip()
+          proj_name = os.environ["PROJ_NAME"].strip()
+          dist_dir = pathlib.Path("dist").resolve()
+
+          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt"}
+          skip_exts = (".zip", ".rar", ".7z", ".tar.gz")
+
+          entries = []
+          css_target = None
+          js_target = None
+          for p in sorted(dist_dir.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(dist_dir).as_posix()
+              bn = p.name
+              if bn.lower() == "password.php" or bn.lower() == ".env" or bn.lower().startswith(".env."):
+                  raise RuntimeError(f"Forbidden file in dist: {rel}")
+              if rel in skip_root:
+                  continue
+              if any(rel.lower().endswith(ext) for ext in skip_exts):
+                  continue
+              data = p.read_bytes()
+              sha1 = hashlib.sha1(data).hexdigest()
+              entries.append((rel, data, sha1, len(data)))
+              if rel.endswith(".css"):
+                  txt = data.decode("utf-8", "replace")
+                  if ".wx-twin-loader" in txt and css_target is None:
+                      css_target = rel
+              elif rel.endswith(".js"):
+                  txt = data.decode("utf-8", "replace")
+                  if "M 83.80 171.20" in txt and "M 176.20 171.20" in txt and js_target is None:
+                      js_target = rel
+
+          assert css_target, "Could not find Twin-V CSS in dist/"
+          assert js_target, "Could not find Twin-V JS in dist/"
+
+          index_html = (dist_dir / "index.html").read_text(encoding="utf-8", "replace")
+          index_refs = sorted(set(re.findall(r'\./static/[^"\'\s>]+', index_html)))
+          source_commit = (dist_dir / "SOURCE_COMMIT").read_text(encoding="utf-8").strip()
+
+          print(f"Prepared {len(entries)} files | css={css_target} | js={js_target} | commit={source_commit}")
+
+          def upload_one(item):
+              rel, data, sha1, sz = item
+              for attempt in range(6):
+                  req = urllib.request.Request(
+                      "https://api.vercel.com/v2/files",
+                      data=data,
+                      method="POST",
+                      headers={
+                          "Authorization": f"Bearer {tok}",
+                          "Content-Type": "application/octet-stream",
+                          "Content-Length": str(sz),
+                          "x-vercel-digest": sha1,
+                          "User-Agent": "ez-demo-ci",
+                      },
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=45) as r:
+                          if r.status in (200, 201):
+                              return {"file": rel, "sha": sha1, "size": sz}
+                  except urllib.error.HTTPError as e:
+                      if e.code == 409:
+                          return {"file": rel, "sha": sha1, "size": sz}
+                      if e.code in (429, 500, 502, 503, 504) and attempt < 5:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      body = e.read().decode("utf-8", "replace")
+                      raise RuntimeError(f"Upload failed {rel} HTTP {e.code}: {body[:200]}")
+                  except Exception as e:
+                      if attempt < 5:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise RuntimeError(f"Upload error {rel}: {e}")
+              raise RuntimeError(f"Upload exhausted retries: {rel}")
+
+          files_payload = []
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              for res in ex.map(upload_one, entries):
+                  files_payload.append(res)
+
+          print(f"Uploaded/verified {len(files_payload)} files on Vercel")
+
+          dep_body = json.dumps({
+              "name": proj_name,
+              "project": proj_id,
+              "target": "production",
+              "files": files_payload,
+              "projectSettings": {
+                  "framework": None,
+                  "buildCommand": None,
+                  "installCommand": None,
+                  "outputDirectory": None,
+              },
+          }).encode("utf-8")
+
+          dep_res = None
+          for attempt in range(5):
+              req = urllib.request.Request(
+                  "https://api.vercel.com/v13/deployments",
+                  data=dep_body,
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {tok}",
+                      "Content-Type": "application/json",
+                      "User-Agent": "ez-demo-ci",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as r:
+                      dep_res = json.loads(r.read().decode("utf-8", "replace"))
+                      break
+              except urllib.error.HTTPError as e:
+                  err_txt = e.read().decode("utf-8", "replace")
+                  if e.code in (429, 500, 502, 503, 504) and attempt < 4:
+                      time.sleep(2 * (attempt + 1))
+                      continue
+                  raise RuntimeError(f"Create deployment failed HTTP {e.code}: {err_txt[:400]}")
+
+          dep_id = dep_res["id"]
+          dep_url = dep_res.get("url", "")
+          print(f"DEPLOY_ID={dep_id}")
+          print(f"DEPLOY_URL={dep_url}")
+
+          for poll in range(60):
+              time.sleep(3)
+              req = urllib.request.Request(
+                  f"https://api.vercel.com/v13/deployments/{dep_id}",
+                  headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-demo-ci"},
+              )
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  st_obj = json.loads(r.read().decode("utf-8", "replace"))
+              state = st_obj.get("readyState")
+              if state == "READY":
+                  print(f"Deployment READY after {(poll + 1) * 3}s")
+                  break
+              if state in ("ERROR", "CANCELED"):
+                  raise RuntimeError(f"Deployment failed state={state}: {json.dumps(st_obj)[:400]}")
+          else:
+              raise RuntimeError("Deployment timed out waiting for READY")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"deploy_id={dep_id}\n")
+
+          pathlib.Path("/tmp/demo_targets.json").write_text(json.dumps({
+              "deploy_id": dep_id,
+              "source_commit": source_commit,
+              "css_target": css_target,
+              "js_target": js_target,
+              "index_refs": index_refs,
+          }), encoding="utf-8")
+          PYEOF
+
+      - name: Run 3-round live HTTPS smoke tests
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import json
+          import os
+          import pathlib
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          demo_url = os.environ["DEMO_URL"].rstrip("/")
+          run_id = os.environ["RUN_ID"]
+          meta = json.loads(pathlib.Path("/tmp/demo_targets.json").read_text(encoding="utf-8"))
+          deploy_id = meta["deploy_id"]
+          source_commit = meta["source_commit"]
+          css_target = meta["css_target"]
+          js_target = meta["js_target"]
+          expected_refs = set(meta["index_refs"])
+
+          def http_get(path_and_query, allow_404=False):
+              url = f"{demo_url}{path_and_query}"
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": "ez-demo-smoke/1.0",
+                  "Cache-Control": "no-cache",
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      return r.status, r.read().decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  if allow_404 and e.code == 404:
+                      return 404, ""
+                  raise
+
+          time.sleep(5)
+
+          for rnd in range(1, 4):
+              tag = f"_smoke={run_id}_r{rnd}"
+              html = ""
+              live_refs = set()
+              if rnd == 1:
+                  for attempt in range(10):
+                      st, html = http_get(f"/?{tag}_{attempt}")
+                      assert st == 200, f"GET / returned {st}"
+                      live_refs = set(re.findall(r'\./static/[^"\'\s>]+', html))
+                      if expected_refs.issubset(live_refs):
+                          break
+                      time.sleep(3)
+              else:
+                  st, html = http_get(f"/?{tag}")
+                  assert st == 200, f"GET / returned {st}"
+                  live_refs = set(re.findall(r'\./static/[^"\'\s>]+', html))
+
+              assert "viewport-fit=cover" in html, "Live / missing viewport-fit=cover"
+              assert 'id="app"' in html, 'Live / missing id="app"'
+              assert expected_refs.issubset(live_refs), f"Stale live index refs: expected {expected_refs}, got {live_refs}"
+
+              for ref in sorted(live_refs):
+                  asset_path = "/" + ref.lstrip("./")
+                  ast, abody = http_get(f"{asset_path}?{tag}")
+                  assert ast == 200 and len(abody) > 0, f"Asset {asset_path} failed: {ast}"
+
+              cst, css_body = http_get(f"/{css_target}?{tag}")
+              assert cst == 200, f"CSS {css_target} HTTP {cst}"
+              for needle in (".wx-twin-loader", ".dark-theme .wx-twin-loader", "#3f6fa6", "wxLeftClap", "wxRightClap", "prefers-reduced-motion"):
+                  assert needle in css_body, f"Live CSS missing {needle}"
+
+              jst, js_body = http_get(f"/{js_target}?{tag}")
+              assert jst == 200, f"JS {js_target} HTTP {jst}"
+              assert "M 83.80 171.20" in js_body, "Live JS missing LEFT_V_PATH"
+              assert "M 176.20 171.20" in js_body, "Live JS missing RIGHT_V_PATH"
+
+              lst, land_body = http_get(f"/landing01.html?{tag}")
+              assert lst == 200 and len(land_body) > 0, f"/landing01.html failed: {lst}"
+              assert "cloudflareinsights.com/beacon" not in land_body, "cloudflareinsights beacon present"
+
+              pst, _ = http_get("/theme/Wxqq123/password.php", allow_404=True)
+              assert pst == 404, f"Expected 404 for /theme/Wxqq123/password.php, got {pst}"
+
+              print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit}")
+          PYEOF
