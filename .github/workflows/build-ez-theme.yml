@@ -148,7 +148,22 @@ jobs:
                 assert.ok(!/^(password\.php|\.env(?:\..*)?)$/i.test(bn), `Forbidden file in dist: ${bn}`);
               }
 
-              const line = `[SMOKE PASS] round=${round} checks=7 assets=${refs.length}`;
+              // Check 8: Payment QR modal & sibling backdrop regression guards
+              const payJsFiles = jsFiles.filter((f) => path.basename(f).startsWith('Payment.'));
+              assert.ok(payJsFiles.length >= 1, 'Missing Payment.*.js chunk');
+              for (const pf of payJsFiles) {
+                const ptxt = fs.readFileSync(pf, 'utf8');
+                assert.ok(!ptxt.includes('modal-backdrop'), `${path.basename(pf)} still contains modal-backdrop`);
+              }
+              assert.ok(allCss.includes('payment-modal-frame'), 'CSS missing payment-modal-frame');
+              assert.ok(allCss.includes('qrcode-container'), 'CSS missing qrcode-container');
+              const badZRules = allCss.match(/[^{}]+\{[^{}]*z-index\s*:\s*var\(--hark-z-modal\)\s*!important[^{}]*\}/g) || [];
+              for (const rule of badZRules) {
+                const sel = rule.split('{')[0];
+                assert.ok(!/\.(?:modal-backdrop|modal-overlay|captcha-modal-overlay)\b/.test(sel), `Sibling backdrop in --hark-z-modal rule: ${sel.slice(0, 120)}`);
+              }
+
+              const line = `[SMOKE PASS] round=${round} checks=8 assets=${refs.length}`;
               console.log(line);
               smokeLines.push(line);
             } finally {
