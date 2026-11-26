@@ -1,0 +1,207 @@
+name: Build EZ-Theme Production Bundle & 3-Round Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Private source branch/ref (default: sync/ez1122-source)'
+        required: true
+        default: 'sync/ez1122-source'
+        type: string
+      dist_branch:
+        description: 'Target private distribution branch (default: ez1122-dist)'
+        required: true
+        default: 'ez1122-dist'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: Build & 3-Round Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout private source
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run 3-round dist HTTP & bundle smoke tests
+        shell: bash
+        run: |
+          cat << 'EOF' > /tmp/smoke_ez.mjs
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import http from 'node:http';
+          import assert from 'node:assert/strict';
+
+          const distDir = path.resolve('dist');
+          const mime = {
+            '.html': 'text/html; charset=utf-8',
+            '.js': 'application/javascript; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.json': 'application/json',
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.woff2': 'font/woff2',
+            '.ico': 'image/x-icon',
+          };
+
+          function collectFiles(dir, out = []) {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) collectFiles(p, out);
+              else out.push(p);
+            }
+            return out;
+          }
+
+          function fetchLocal(port, reqPath) {
+            return new Promise((resolve, reject) => {
+              http.get({ hostname: '127.0.0.1', port, path: reqPath }, (res) => {
+                const chunks = [];
+                res.on('data', (c) => chunks.push(c));
+                res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+              }).on('error', reject);
+            });
+          }
+
+          const smokeLines = [];
+          for (let round = 1; round <= 3; round++) {
+            const server = http.createServer((req, res) => {
+              const clean = (req.url || '/').split('?')[0];
+              const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
+              const target = path.resolve(distDir, rel);
+              if (!target.startsWith(distDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+                res.writeHead(404);
+                res.end('Not found');
+                return;
+              }
+              const ext = path.extname(target).toLowerCase();
+              res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
+              fs.createReadStream(target).pipe(res);
+            });
+
+            await new Promise((r) => server.listen(0, '127.0.0.1', r));
+            try {
+              const port = server.address().port;
+
+              // Check 1: GET / -> HTTP 200, viewport-fit=cover, id="app"
+              const rootRes = await fetchLocal(port, '/');
+              assert.equal(rootRes.status, 200, 'GET / status != 200');
+              assert.ok(rootRes.body.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
+              assert.ok(rootRes.body.includes('id="app"'), 'Missing id="app"');
+
+              // Check 2: All ./static/... JS/CSS references in index.html return HTTP 200
+              const refs = [...new Set(rootRes.body.match(/\.\/static\/[^"'\s>]+/g) || [])];
+              assert.ok(refs.length >= 2, `Expected static refs in index.html, got ${refs.length}`);
+              for (const ref of refs) {
+                const r = await fetchLocal(port, '/' + ref.replace(/^\.\//, ''));
+                assert.equal(r.status, 200, `Asset ${ref} returned ${r.status}`);
+                assert.ok(r.body.length > 0, `Asset ${ref} empty`);
+              }
+
+              // Check 3 & 4: Minified CSS checks for Twin-V Loader + light/dark + reduced motion
+              const allFiles = collectFiles(distDir);
+              const cssFiles = allFiles.filter((f) => f.endsWith('.css'));
+              const allCss = cssFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+              assert.ok(allCss.includes('.wx-twin-loader'), 'CSS missing .wx-twin-loader');
+              assert.ok(allCss.includes('.dark-theme .wx-twin-loader'), 'CSS missing .dark-theme .wx-twin-loader');
+              assert.ok(allCss.includes('#3f6fa6'), 'CSS missing light fill #3f6fa6');
+              assert.ok(/#fff(?:fff)?/i.test(allCss), 'CSS missing dark fill #fff/#ffffff');
+              assert.ok(allCss.includes('wxLeftClap') && allCss.includes('wxRightClap'), 'CSS missing twin-V keyframes');
+              assert.ok(allCss.includes('prefers-reduced-motion'), 'CSS missing prefers-reduced-motion');
+
+              // Check 5: Built JS contains intact Twin-V SVG paths
+              const jsFiles = allFiles.filter((f) => f.endsWith('.js'));
+              const allJs = jsFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+              assert.ok(allJs.includes('M 83.80 171.20'), 'JS missing LEFT_V_PATH');
+              assert.ok(allJs.includes('M 176.20 171.20'), 'JS missing RIGHT_V_PATH');
+
+              // Check 6: landing01.html returns 200 without cloudflareinsights beacon
+              const landRes = await fetchLocal(port, '/landing01.html');
+              assert.equal(landRes.status, 200, 'GET /landing01.html status != 200');
+              assert.ok(!landRes.body.includes('cloudflareinsights.com/beacon'), 'cloudflareinsights beacon found');
+
+              // Check 7: No password.php or .env leaked in dist/
+              for (const f of allFiles) {
+                const bn = path.basename(f);
+                assert.ok(!/^(password\.php|\.env(?:\..*)?)$/i.test(bn), `Forbidden file in dist: ${bn}`);
+              }
+
+              const line = `[SMOKE PASS] round=${round} checks=7 assets=${refs.length}`;
+              console.log(line);
+              smokeLines.push(line);
+            } finally {
+              await new Promise((r) => server.close(r));
+            }
+          }
+          fs.writeFileSync(path.join(distDir, 'SMOKE_RESULT.txt'), smokeLines.join('\n') + '\n', 'utf8');
+          EOF
+          node /tmp/smoke_ez.mjs
+
+      - name: Stamp metadata and create stage archive
+        run: |
+          set -euo pipefail
+          SRC_SHA=$(git rev-parse HEAD)
+          echo "$SRC_SHA" > dist/SOURCE_COMMIT
+          echo "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
+          mkdir -p /tmp/ezdist-stage/dist
+          cp -a dist/. /tmp/ezdist-stage/dist/
+          tar -C dist -czf /tmp/ezdist-stage/ez-theme-dist.tar.gz .
+          cd /tmp/ezdist-stage
+          sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
+          printf 'run=%s\nref=%s\nsource_commit=%s\nsmoke=round-1+2+3:PASS\nbuilt=%s\n' \
+            "$GITHUB_RUN_ID" "${{ inputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
+          ls -lh
+
+      - name: Publish privately to EZ-Theme-Private distribution branch
+        env:
+          WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
+          DIST_BRANCH: ${{ inputs.dist_branch }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/distssh
+          printf '%s\n' "$WRITE_KEY" > /tmp/distssh/id_ed25519
+          chmod 600 /tmp/distssh/id_ed25519
+          export GIT_SSH_COMMAND="ssh -i /tmp/distssh/id_ed25519 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/distssh/known_hosts"
+          cd /tmp/ezdist-stage
+          git init -q -b "$DIST_BRANCH"
+          git config user.name "ci-dist-bot"
+          git config user.email "ci-dist-bot@users.noreply.github.com"
+          git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
+          git add -A
+          git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ inputs.source_ref }}"
+          git push -q -f origin "$DIST_BRANCH"
+          echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
+
+      - name: Upload dist bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ez-theme-dist-${{ github.run_id }}
+          path: |
+            /tmp/ezdist-stage/ez-theme-dist.tar.gz
+            /tmp/ezdist-stage/SHA256SUMS
+            /tmp/ezdist-stage/INFO.txt
+            /tmp/ezdist-stage/dist/SMOKE_RESULT.txt
+          retention-days: 5
+          if-no-files-found: error
