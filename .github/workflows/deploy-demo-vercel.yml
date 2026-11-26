@@ -117,7 +117,7 @@ jobs:
           assert css_target, "Could not find Twin-V CSS in dist/"
           assert js_target, "Could not find Twin-V JS in dist/"
 
-          index_html = (dist_dir / "index.html").read_text(encoding="utf-8", "replace")
+          index_html = (dist_dir / "index.html").read_text(encoding="utf-8", errors="replace")
           index_refs = sorted(set(re.findall(r'\./static/[^"\'\s>]+', index_html)))
           source_commit = (dist_dir / "SOURCE_COMMIT").read_text(encoding="utf-8").strip()
 
