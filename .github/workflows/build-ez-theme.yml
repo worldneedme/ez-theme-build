@@ -174,7 +174,20 @@ jobs:
                 assert.ok(!ctxt.includes('g27y.wonderx.link'), `${path.basename(cf)} contains forbidden bare-IP host g27y.wonderx.link`);
               }
 
-              const line = `[SMOKE PASS] round=${round} checks=9 assets=${refs.length}`;
+              // Check 10: Favicon / iOS apple-touch icons + hark-spacing-unify regression guard
+              assert.ok(rootRes.body.includes('favicon.ico?v=20261125'), 'index.html missing favicon.ico?v=20261125');
+              assert.ok(rootRes.body.includes('apple-touch-icon-20261125.png'), 'index.html missing apple-touch-icon-20261125.png');
+              assert.ok(landRes.body.includes('favicon.ico?v=20261125'), 'landing01.html missing favicon.ico?v=20261125');
+              assert.ok(landRes.body.includes('apple-touch-icon-20261125.png'), 'landing01.html missing apple-touch-icon-20261125.png');
+              for (const iconPath of ['/favicon.ico', '/favicon-32x32.png', '/apple-touch-icon.png', '/images/apple-touch-icon-20261125.png']) {
+                const icRes = await fetchLocal(port, iconPath);
+                assert.equal(icRes.status, 200, `GET ${iconPath} status != 200`);
+              }
+              assert.ok(allCss.includes('filter-toggle-container'), 'CSS missing hark-spacing-unify (.filter-toggle-container)');
+              assert.ok(allCss.includes('doc-detail-container'), 'CSS missing hark-spacing-unify (.doc-detail-container)');
+              assert.ok(allCss.includes('invite-cards-container'), 'CSS missing hark-spacing-unify (.invite-cards-container)');
+
+              const line = `[SMOKE PASS] round=${round} checks=10 assets=${refs.length}`;
               console.log(line);
               smokeLines.push(line);
             } finally {
