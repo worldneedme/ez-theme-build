@@ -163,7 +163,18 @@ jobs:
                 assert.ok(!/\.(?:modal-backdrop|modal-overlay|captcha-modal-overlay)\b/.test(sel), `Sibling backdrop in --hark-z-modal rule: ${sel.slice(0, 120)}`);
               }
 
-              const line = `[SMOKE PASS] round=${round} checks=8 assets=${refs.length}`;
+              // Check 9: Same-origin encrypted middleware regression guard (mainland direct login lifeline)
+              const cfgJsFiles = jsFiles.filter((f) => path.basename(f).startsWith('config.'));
+              assert.ok(cfgJsFiles.length >= 1, 'Missing config.*.js chunk');
+              for (const cf of cfgJsFiles) {
+                const ctxt = fs.readFileSync(cf, 'utf8');
+                assert.ok(/API_MIDDLEWARE_ENABLED\s*:\s*(?:!0|true)\b/.test(ctxt), `${path.basename(cf)} has API_MIDDLEWARE_ENABLED disabled`);
+                assert.ok(/API_MIDDLEWARE_URL\s*:\s*["']https:\/\/v1\.wonderx\.link["']/.test(ctxt), `${path.basename(cf)} missing API_MIDDLEWARE_URL="https://v1.wonderx.link"`);
+                assert.ok(/API_MIDDLEWARE_PATH\s*:\s*["']\/ez\/ez["']/.test(ctxt), `${path.basename(cf)} missing API_MIDDLEWARE_PATH="/ez/ez"`);
+                assert.ok(!ctxt.includes('g27y.wonderx.link'), `${path.basename(cf)} contains forbidden bare-IP host g27y.wonderx.link`);
+              }
+
+              const line = `[SMOKE PASS] round=${round} checks=9 assets=${refs.length}`;
               console.log(line);
               smokeLines.push(line);
             } finally {
