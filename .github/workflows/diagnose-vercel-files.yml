@@ -67,14 +67,16 @@ jobs:
           def one(dep_id):
               tree=api(f'/v6/deployments/{dep_id}/files')
               if isinstance(tree,dict): tree=tree.get('files',tree.get('fileTree',[]))
-              actual=flatten(tree)
+              api_tree=flatten(tree)
+              # Vercel's file-tree endpoint exposes API uploads under an internal src/ namespace.
+              actual={(p[4:] if p.startswith('src/') else p):uid for p,uid in api_tree.items()}
               missing=sorted(set(expected)-set(actual)); extra=sorted(set(actual)-set(expected))
               matching=[p for p in expected.keys() & actual.keys() if expected[p]==actual[p]]
               mismatched=[p for p in expected.keys() & actual.keys() if expected[p]!=actual[p]]
               info=api(f'/v13/deployments/{dep_id}')
               allowed=['id','url','readyState','target','createdAt','framework','buildCommand','installCommand','outputDirectory','rootDirectory','cleanUrls','trailingSlash','rewrites','redirects','routes','projectSettings','alias']
               summary={k:info.get(k) for k in allowed if k in info}
-              return {'id':dep_id,'expected_count':len(expected),'actual_count':len(actual),'missing':missing,'extra':extra,'uid_matching_sha1_count':len(matching),'uid_not_matching_sha1':mismatched[:80],'sample_actual':dict(list(actual.items())[:20]),'deployment_config':summary}
+              return {'id':dep_id,'expected_count':len(expected),'api_tree_count':len(api_tree),'actual_count':len(actual),'missing':missing,'extra':extra,'uid_matching_sha1_count':len(matching),'uid_not_matching_sha1':mismatched[:80],'sample_actual':dict(list(actual.items())[:20]),'deployment_config':summary}
           result={'artifact_file_count':len(expected),'artifact_files':expected,'new':one(os.environ['NEW_ID']),'old':one(os.environ['OLD_ID'])}
           project=api(f'/v9/projects/{os.environ["PROJECT_ID"]}')
           keys=['id','name','framework','rootDirectory','outputDirectory','buildCommand','installCommand','devCommand','commandForIgnoringBuildStep','nodeVersion','cleanUrls','trailingSlash','rewrites','redirects','routes']
