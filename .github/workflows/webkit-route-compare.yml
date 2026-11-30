@@ -1,0 +1,185 @@
+name: EZ1122 iPhone WebKit Baseline and Release Compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Capture current production baseline or compare the released artifact
+        required: true
+        type: choice
+        options:
+          - baseline
+          - release
+      baseline_run_id:
+        description: Required for release stage; baseline workflow run ID
+        required: false
+        type: string
+        default: ''
+      artifact_run_id:
+        description: Existing validated artifact run (not rebuilt)
+        required: true
+        type: string
+        default: '46389647476'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download existing artifact for release static validation
+        uses: actions/download-artifact@v4
+        with:
+          name: ez-theme-dist-${{ inputs.artifact_run_id }}
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/ez-artifact
+
+      - name: Verify artifact checksums and unpack
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ez-artifact"
+          grep -E '  (ez-theme-dist\.tar\.gz|screenshots/.*)$' SHA256SUMS | sha256sum -c -
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -xzf ez-theme-dist.tar.gz -C "$GITHUB_WORKSPACE/dist"
+          cd "$GITHUB_WORKSPACE"
+          grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$RUNNER_TEMP/ez-artifact/SHA256SUMS" | sha256sum -c -
+          test "$(cat dist/BUILD_RUN_ID)" = '46389647476'
+          test "$(cat dist/SOURCE_COMMIT)" = '5c698fc6aa2b35aff3faef5939998fb5a67919c3'
+          echo ARTIFACT_INTEGRITY_OK
+
+      - name: Validate released production hashes, CORS, icons, and landing
+        if: ${{ inputs.stage == 'release' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, re, urllib.error, urllib.request
+          base='https://v1.wonderx.link'
+          ua='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'User-Agent':ua,'Accept-Encoding':'identity','Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=25) as r:
+                  body=r.read(); assert r.status==200, f'{path}: {r.status}'; return body
+          html=get('/')
+          clean=re.sub(rb'<script\b(?=[^>]*static\.cloudflareinsights\.com/beacon\.min\.js)[\s\S]*?</script>\s*',b'',html)
+          index_sha=hashlib.sha256(clean).hexdigest()
+          assert index_sha=='d5399c55250ade19e4674678693509006d7791aa7ac042ef642bd1220c0de0f1', f'index {index_sha}'
+          css=get('/static/css/LuckyDraw.BoS_8RuD.css'); js=get('/static/js/LuckyDraw.Divtes0E.js')
+          css_sha=hashlib.sha256(css).hexdigest(); js_sha=hashlib.sha256(js).hexdigest()
+          assert css_sha=='8a833c77cdb7e814de54595b7c50e136aef290e900722a7a19222c507a5091c6', f'CSS {css_sha}'
+          assert js_sha=='09485862021c14c1f62d44846eb29dff4e2c579d574267b9ed356f372dadb8f4', f'JS {js_sha}'
+          for origin in [base,'https://ez1105-hark-demo.vercel.app']:
+              req=urllib.request.Request(base+'/ez/ez/api/v1/passport/auth/login',method='OPTIONS',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type,x-iv','User-Agent':ua})
+              try:r=urllib.request.urlopen(req,timeout=25)
+              except urllib.error.HTTPError as e:r=e
+              assert r.status==204 and r.headers.get('Access-Control-Allow-Origin')==origin, f'CORS {origin}: {r.status}'
+              print(f'CORS_PASS {origin} 204')
+          for p in ['/favicon.ico','/favicon-32x32.png','/apple-touch-icon.png','/images/apple-touch-icon-20261125.png','/landing01.html']: get(p)
+          print(f'STATIC_PASS index={index_sha} css={css_sha} js={js_sha} icons_landing=200')
+          PY
+
+      - name: Install Playwright WebKit on GitHub Hosted Runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ez-playwright" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/ez-playwright/node_modules/.bin/playwright" install --with-deps webkit
+
+      - name: Download previous route baseline
+        if: ${{ inputs.stage == 'release' && inputs.baseline_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: iphone13-webkit-baseline-${{ inputs.baseline_run_id }}
+          run-id: ${{ inputs.baseline_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/webkit-baseline
+
+      - name: Capture identical iPhone 13 hash routes
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/route-screenshots"
+          cat > "$RUNNER_TEMP/route-capture.cjs" <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { webkit, devices } = require('playwright');
+          (async () => {
+            const base = 'https://v1.wonderx.link';
+            const routes = [
+              {name:'home', hash:null},
+              {name:'login', hash:'#/login'},
+              {name:'shop', hash:'#/shop'},
+              {name:'lucky', hash:'#/lucky'},
+            ];
+            const browser = await webkit.launch({headless:true});
+            const report = {stage:process.env.STAGE, viewport:'iPhone 13 390x844', authenticated:false, routes:[]};
+            try {
+              const context = await browser.newContext({...devices['iPhone 13']});
+              const page = await context.newPage();
+              const consoleErrors = [], pageErrors = [];
+              page.on('console',m=>{if(m.type()==='error') consoleErrors.push(m.text())});
+              page.on('pageerror',e=>pageErrors.push(e.message));
+              const response = await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:30000});
+              if(!response || response.status()!==200) throw new Error(`initial document status ${response&&response.status()}`);
+              for(const route of routes){
+                const c0=consoleErrors.length, p0=pageErrors.length;
+                if(route.hash) await page.evaluate(hash=>{location.hash=hash},route.hash);
+                await page.waitForFunction(()=>{
+                  const app=document.querySelector('#app');
+                  return app && (app.innerText||app.textContent||'').trim().length>0;
+                },null,{timeout:15000}).catch(()=>{});
+                await page.waitForTimeout(600);
+                const state=await page.evaluate(()=>{
+                  const app=document.querySelector('#app');
+                  const text=app?(app.innerText||app.textContent||'').trim():'';
+                  const rect=app?app.getBoundingClientRect():{width:0,height:0};
+                  const style=app?getComputedStyle(app):null;
+                  return {text,textLength:text.length,width:rect.width,height:rect.height,visibility:style?.visibility||'missing',opacity:style?.opacity||'0',url:location.href};
+                });
+                const notFound=/(?:\b404\b|page not found|页面不存在|页面未找到|找不到页面)/i.test(state.text);
+                const white=!state.textLength||state.width<2||state.height<2||state.visibility==='hidden'||state.opacity==='0';
+                const item={name:route.name,finalUrl:state.url,httpStatus:response.status(),notFound,white,consoleErrors:consoleErrors.slice(c0),pageErrors:pageErrors.slice(p0),visibleText:state.text};
+                report.routes.push(item);
+                const safeText=JSON.stringify(item,null,2);
+                fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'route-screenshots',`${route.name}.json`),safeText);
+                await page.screenshot({path:path.join(process.env.RUNNER_TEMP,'route-screenshots',`${route.name}-iphone13-390x844.png`),fullPage:true,timeout:15000}).catch(()=>{});
+                console.log(`[ROUTE] ${route.name} final=${state.url} notFound=${notFound} white=${white} consoleErrors=${item.consoleErrors.length} pageErrors=${item.pageErrors.length}`);
+              }
+              fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'route-screenshots','report.json'),JSON.stringify(report,null,2));
+              await context.close();
+            } finally { await browser.close(); }
+          })().catch(e=>{console.error(e.stack||e);process.exit(1)});
+          EOF
+          NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" node "$RUNNER_TEMP/route-capture.cjs"
+
+      - name: Compare release routes against old production baseline
+        if: ${{ inputs.stage == 'release' && inputs.baseline_run_id != '' }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          temp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          current=json.loads((temp/'route-screenshots/report.json').read_text())
+          baseline=json.loads((temp/'webkit-baseline/report.json').read_text())
+          old={r['name']:r for r in baseline['routes']}; regressions=[]
+          for new in current['routes']:
+              prior=old[new['name']]
+              for field in ('notFound','white'):
+                  if new[field] and not prior[field]: regressions.append(f"{new['name']}: newly {field}")
+              for field in ('consoleErrors','pageErrors'):
+                  added=[e for e in new[field] if e not in prior[field]]
+                  if added: regressions.append(f"{new['name']}: new {field}: {added}")
+              print(f"COMPARE {new['name']} old_url={prior['finalUrl']} old_404={prior['notFound']} old_white={prior['white']} new_url={new['finalUrl']} new_404={new['notFound']} new_white={new['white']} new_console_errors={len(new['consoleErrors'])}")
+          (temp/'route-screenshots/comparison.json').write_text(json.dumps({'regressions':regressions},indent=2))
+          if regressions: raise SystemExit('RELEASE_REGRESSION: '+'; '.join(regressions))
+          print('BASELINE_COMPARISON_PASS: no route is worse than old production')
+          PY
+
+      - name: Upload route report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone13-webkit-${{ inputs.stage }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/route-screenshots/
+          retention-days: 7
+          if-no-files-found: warn
