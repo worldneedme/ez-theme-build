@@ -1,0 +1,38 @@
+name: Restore EZ-Theme DEMO Alias to Previous Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous_deployment_id:
+        description: Verified prior DEMO production deployment to restore
+        required: true
+        type: string
+        default: 'dpl_AZehEWgPspdNcsNZNZ2nq7N3X95i'
+
+permissions:
+  contents: read
+
+jobs:
+  restore-demo-alias:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Restore only the configured DEMO project alias
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ inputs.previous_deployment_id }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          project='prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+          allowed='dpl_AZehEWgPspdNcsNZNZ2nq7N3X95i'
+          target=os.environ['PREVIOUS_DEPLOYMENT_ID'].strip()
+          assert target==allowed, 'Refusing an unverified non-baseline DEMO deployment'
+          req=urllib.request.Request(
+              f'https://api.vercel.com/v1/projects/{project}/rollback/{target}',
+              data=b'{}',method='POST',
+              headers={'Authorization':f"Bearer {os.environ['VERCEL_TOKEN']}",'User-Agent':'ez-demo-ci','Content-Type':'application/json','Accept':'application/json'},
+          )
+          with urllib.request.urlopen(req,timeout=45) as response:
+              print(f'DEMO_ROLLBACK_STATUS={response.status}')
+              print(response.read().decode('utf-8','replace')[:1500])
+          PY
