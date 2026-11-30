@@ -28,9 +28,15 @@ on:
         required: false
         default: ''
         type: string
+      artifact_run_id:
+        description: 'Build workflow run id whose validated artifact will be deployed'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy-demo:
@@ -39,6 +45,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout private dist branch
+        if: ${{ inputs.artifact_run_id == '' }}
         uses: actions/checkout@v4
         with:
           repository: worldneedme/EZ-Theme-Private
@@ -46,6 +53,27 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_READ_KEY }}
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Download and unpack validated build artifact
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ez-theme-dist-${{ inputs.artifact_run_id }}
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/ez-theme-build-artifact
+
+      - name: Restore validated dist from CI artifact
+        if: ${{ inputs.artifact_run_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp/ez-theme-build-artifact
+          sha256sum -c SHA256SUMS
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -xzf ez-theme-dist.tar.gz -C "$GITHUB_WORKSPACE/dist"
+          cp INFO.txt SHA256SUMS "$GITHUB_WORKSPACE/"
+          cd "$GITHUB_WORKSPACE"
 
       - name: Verify dist integrity
         shell: bash
@@ -66,6 +94,28 @@ jobs:
           fi
           echo "INTEGRITY_OK"
 
+      - name: Verify current DEMO is the known pre-fix build
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request
+          base = os.environ['DEMO_URL'].rstrip('/')
+          assert base == 'https://ez1105-hark-demo.vercel.app', f'Refusing non-DEMO URL: {base}'
+          def get(path):
+              req = urllib.request.Request(base + path, headers={'Cache-Control': 'no-cache'})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  assert r.status == 200, f'{path} status {r.status}'
+                  return r.read()
+          index_sha = hashlib.sha256(get('/')).hexdigest()
+          assert index_sha == '4084b38eb37edafd6b8d7f1e9d629049aa6f9f0ad679a727bfb915bc81b8f318', f'Unexpected DEMO index baseline: {index_sha}'
+          css_sha = hashlib.sha256(get('/static/css/LuckyDraw.CJ-gwBk2.css')).hexdigest()
+          assert css_sha == 'b171ed4e976014359af4d7d567975020ab29050799ceb4255ca4a8bf1fdddd0c', f'Unexpected DEMO LuckyDraw CSS baseline: {css_sha}'
+          with open('/tmp/demo_baseline.json', 'w') as f:
+              json.dump({'index_sha256': index_sha, 'lucky_css_sha256': css_sha}, f)
+          print(f'DEMO_BASELINE_OK index={index_sha} lucky_css={css_sha}')
+          PY
+
       - name: Upload dist & create production deployment on Vercel DEMO
         id: deploy
         env:
@@ -73,6 +123,7 @@ jobs:
           PROJ_ID: ${{ inputs.vercel_project_id }}
           PROJ_NAME: ${{ inputs.vercel_project_name }}
           SMOKE_ONLY_DEPLOY_ID: ${{ inputs.smoke_only_deploy_id }}
+          DEMO_URL: ${{ inputs.demo_url }}
         shell: bash
         run: |
           python3 - << 'PYEOF'
@@ -90,6 +141,10 @@ jobs:
           proj_id = os.environ["PROJ_ID"].strip()
           proj_name = os.environ["PROJ_NAME"].strip()
           smoke_only_id = os.environ.get("SMOKE_ONLY_DEPLOY_ID", "").strip()
+          demo_url = os.environ.get("DEMO_URL", "").strip().rstrip("/")
+          assert demo_url == "https://ez1105-hark-demo.vercel.app", f"Refusing non-DEMO destination: {demo_url}"
+          assert proj_name == "ez1105-hark-demo", f"Refusing unexpected Vercel project: {proj_name}"
+          assert proj_id == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
           dist_dir = pathlib.Path("dist").resolve()
 
           skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt"}
@@ -98,6 +153,7 @@ jobs:
           entries = []
           css_target = None
           js_target = None
+          lucky_css_target = None
           for p in sorted(dist_dir.rglob("*")):
               if not p.is_file():
                   continue
@@ -116,6 +172,8 @@ jobs:
                   txt = data.decode("utf-8", errors="replace")
                   if ".wx-twin-loader" in txt and css_target is None:
                       css_target = rel
+                  if pathlib.PurePosixPath(rel).name.startswith("LuckyDraw."):
+                      lucky_css_target = rel
               elif rel.endswith(".js"):
                   txt = data.decode("utf-8", errors="replace")
                   if "M 83.80 171.20" in txt and "M 176.20 171.20" in txt and js_target is None:
@@ -123,6 +181,7 @@ jobs:
 
           assert css_target, "Could not find Twin-V CSS in dist/"
           assert js_target, "Could not find Twin-V JS in dist/"
+          assert lucky_css_target, "Could not find LuckyDraw CSS in dist/"
 
           index_html = (dist_dir / "index.html").read_text(encoding="utf-8", errors="replace")
           index_refs = sorted(set(re.findall(r'\./static/[^"\'\s>]+', index_html)))
@@ -270,10 +329,37 @@ jobs:
               "deploy_id": dep_id,
               "source_commit": source_commit,
               "css_target": css_target,
+              "lucky_css_target": lucky_css_target,
               "js_target": js_target,
               "index_refs": index_refs,
           }), encoding="utf-8")
           PYEOF
+
+      - name: Check documented middleware CORS preflights
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.error, urllib.request
+          target = 'https://v1.wonderx.link/ez/ez/api/v1/passport/auth/login'
+          origins = ['https://v1.wonderx.link', os.environ['DEMO_URL'].rstrip('/')]
+          assert origins[1] == 'https://ez1105-hark-demo.vercel.app', f'Refusing unexpected DEMO origin: {origins[1]}'
+          for origin in origins:
+              req = urllib.request.Request(target, method='OPTIONS', headers={
+                  'Origin': origin,
+                  'Access-Control-Request-Method': 'POST',
+                  'Access-Control-Request-Headers': 'authorization,content-type,x-iv',
+                  'User-Agent': 'ez-demo-cors-smoke/1.0',
+              })
+              try:
+                  res = urllib.request.urlopen(req, timeout=20)
+              except urllib.error.HTTPError as exc:
+                  res = exc
+              allow = res.headers.get('Access-Control-Allow-Origin', '')
+              assert res.status == 204, f'{origin}: OPTIONS status {res.status}'
+              assert allow == origin, f'{origin}: Access-Control-Allow-Origin={allow!r}'
+              print(f'[CORS PASS] origin={origin} status=204 allow-origin={allow}')
+          PY
 
       - name: Run 3-round live HTTPS smoke tests
         env:
@@ -296,6 +382,7 @@ jobs:
           deploy_id = meta["deploy_id"]
           source_commit = meta["source_commit"]
           css_target = meta["css_target"]
+          lucky_css_target = meta["lucky_css_target"]
           js_target = meta["js_target"]
           expected_refs = set(meta["index_refs"])
 
@@ -324,6 +411,7 @@ jobs:
               raise RuntimeError(f"Exhausted retries for {url}")
 
           time.sleep(3)
+          baseline = json.loads(pathlib.Path("/tmp/demo_baseline.json").read_text(encoding="utf-8"))
 
           for rnd in range(1, 4):
               tag = f"_smoke={run_id}_r{rnd}"
@@ -344,6 +432,8 @@ jobs:
 
               assert "viewport-fit=cover" in html, "Live / missing viewport-fit=cover"
               assert 'id="app"' in html, 'Live / missing id="app"'
+              live_index_sha = __import__('hashlib').sha256(html.encode()).hexdigest()
+              assert live_index_sha != baseline["index_sha256"], "DEMO index hash did not change from pre-fix build"
               assert expected_refs.issubset(live_refs), f"Stale live index refs: expected {expected_refs}, got {live_refs}"
 
               for ref in sorted(live_refs):
@@ -355,6 +445,11 @@ jobs:
               assert cst == 200, f"CSS {css_target} HTTP {cst}"
               for needle in (".wx-twin-loader", ".dark-theme .wx-twin-loader", "#3f6fa6", "wxLeftClap", "wxRightClap", "prefers-reduced-motion"):
                   assert needle in css_body, f"Live CSS missing {needle}"
+
+              lucky_st, lucky_css_body = http_get(f"/{lucky_css_target}?{tag}")
+              assert lucky_st == 200, f"LuckyDraw CSS {lucky_css_target} HTTP {lucky_st}"
+              lucky_css_sha = __import__('hashlib').sha256(lucky_css_body.encode()).hexdigest()
+              assert lucky_css_sha != baseline["lucky_css_sha256"], "DEMO LuckyDraw CSS hash did not change from pre-fix build"
 
               jst, js_body = http_get(f"/{js_target}?{tag}")
               assert jst == 200, f"JS {js_target} HTTP {jst}"
@@ -368,5 +463,96 @@ jobs:
               pst, _ = http_get("/theme/Wxqq123/password.php", allow_not_served=True)
               assert pst in (403, 404), f"Expected 403/404 for /theme/Wxqq123/password.php, got {pst}"
 
-              print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit}", flush=True)
+              print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
           PYEOF
+
+      - name: Install Playwright WebKit for DEMO screenshots
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ez-playwright" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/ez-playwright/node_modules/.bin/playwright" install --with-deps webkit
+
+      - name: WebKit iPhone viewports on deployed DEMO
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/demo-lucky-screenshots"
+          cat > "$RUNNER_TEMP/demo-lucky-smoke.cjs" <<'EOF'
+          const assert = require('node:assert/strict');
+          const { webkit, devices } = require('playwright');
+          (async () => {
+            const baseUrl = process.env.DEMO_URL.replace(/\/$/, '');
+            assert.equal(baseUrl, 'https://ez1105-hark-demo.vercel.app', `Unexpected target ${baseUrl}`);
+            const browser = await webkit.launch({ headless: true });
+            const fixture = { data: {
+              user_draw: { available_draws: 3 }, records: [],
+              prizes: [
+                { id: 1, name: '6元余额', type: 'balance', value: 600 },
+                { id: 2, name: '3天时长', type: 'plan_duration', value: 3 },
+                { id: 3, name: '九五折', type: 'coupon', value: 95 },
+                { id: 4, name: '10G流量', type: 'transfer', value: 10737418240 }
+              ]
+            }};
+            try {
+              for (const width of [390, 375, 430]) {
+                const context = await browser.newContext({
+                  ...devices['iPhone 13'], viewport: { width, height: 844 }
+                });
+                await context.addInitScript(() => localStorage.setItem('token', 'ci-layout-mock-token'));
+                let mockedApiHits = 0;
+                await context.route('**/*', async route => {
+                  const url = new URL(route.request().url());
+                  if (url.pathname.includes('/ez/ez/') || url.pathname.includes('/nhworld5/lottery')) {
+                    mockedApiHits++;
+                    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+                  } else if (url.origin === baseUrl) {
+                    await route.continue();
+                  } else {
+                    await route.abort();
+                  }
+                });
+                const page = await context.newPage();
+                await page.goto(`${baseUrl}/lucky`, { waitUntil: 'domcontentloaded' });
+                await page.locator('.lucky-draw-page').waitFor({ state: 'visible' });
+                await page.locator('.prize-row').first().waitFor({ state: 'visible' });
+                await page.waitForFunction(() => document.querySelectorAll('.prize-row').length >= 4);
+                const layout = await page.evaluate(() => {
+                  const card = document.querySelector('.prizes-card');
+                  const rows = [...document.querySelectorAll('.prize-row')];
+                  const wheel = document.querySelector('.roulette-face').getBoundingClientRect();
+                  const cardWidth = card.getBoundingClientRect().width;
+                  return {
+                    ratio: rows[0].getBoundingClientRect().width / cardWidth,
+                    names: rows.map(row => {
+                      const el = row.querySelector('.prize-row-name');
+                      const range = document.createRange(); range.selectNodeContents(el);
+                      return { text: el.textContent.trim(), lines: range.getClientRects().length,
+                        whiteSpace: getComputedStyle(el).whiteSpace };
+                    }),
+                    wheelVisible: wheel.width >= 200 && wheel.height >= 200 && wheel.top < innerHeight && wheel.bottom > 0
+                  };
+                });
+                assert.ok(mockedApiHits >= 1, `No lottery API request was mocked at width ${width}`);
+                assert.ok(layout.ratio >= 0.8, `row/card ratio ${layout.ratio} at width ${width}`);
+                for (const name of layout.names) {
+                  assert.equal(name.lines, 1, `${name.text} wraps into ${name.lines} lines at width ${width}`);
+                  assert.equal(name.whiteSpace, 'nowrap', `${name.text} missing nowrap at width ${width}`);
+                }
+                assert.ok(layout.wheelVisible, `roulette is not visible at width ${width}`);
+                const label = width === 390 ? 'iphone13-390x844' : `width-${width}x844`;
+                await page.screenshot({ path: `${process.env.RUNNER_TEMP}/demo-lucky-screenshots/${label}.png`, fullPage: true });
+                console.log(`[DEMO WEBKIT PASS] ${label} mockedApiHits=${mockedApiHits} rowRatio=${layout.ratio.toFixed(3)}`);
+                await context.close();
+              }
+            } finally { await browser.close(); }
+          })().catch(err => { console.error(err); process.exit(1); });
+          EOF
+          NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" node "$RUNNER_TEMP/demo-lucky-smoke.cjs"
+
+      - name: Upload DEMO Playwright screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ez1105-hark-demo-lucky-screenshots-${{ github.run_id }}
+          path: ${{ runner.temp }}/demo-lucky-screenshots/
+          retention-days: 5
