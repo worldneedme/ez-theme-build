@@ -109,31 +109,43 @@ jobs:
             const base = 'https://v1.wonderx.link';
             const routes = ['/', '/login', '/shop', '/lucky'];
             const browser = await webkit.launch({headless: true});
+            const consoleErrors = [], pageErrors = [];
             try {
               const context = await browser.newContext({...devices['iPhone 13']});
               const page = await context.newPage();
-              const consoleErrors = [], pageErrors = [];
               page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
               page.on('pageerror', error => pageErrors.push(error.message));
-              const response = await page.goto(base + '/', {waitUntil: 'domcontentloaded', timeout: 30000});
-              if (!response || response.status() !== 200) throw new Error(`document status ${response && response.status()}`);
               for (const route of routes) {
+                const routePath = route === '/' ? '/' : route;
+                const target = `${base}/#${routePath}`;
                 const c0 = consoleErrors.length, p0 = pageErrors.length;
-                await page.evaluate(r => { location.hash = `#${r}`; }, route);
-                await page.waitForTimeout(1600);
+                const response = await page.goto(target, {waitUntil: 'domcontentloaded', timeout: 30000});
+                if (!response || response.status() !== 200) throw new Error(`${route} document status ${response && response.status()}`);
+                try {
+                  await page.waitForFunction(() => {
+                    const app = document.querySelector('#app');
+                    return app && (app.innerText || app.textContent || '').trim().length > 1;
+                  }, null, {timeout: 15000});
+                } catch (_) {}
                 const state = await page.evaluate(() => {
                   const app = document.querySelector('#app');
                   const text = app ? (app.innerText || app.textContent || '').trim() : '';
                   const rect = app ? app.getBoundingClientRect() : {width: 0, height: 0};
                   return {textLength: text.length, width: rect.width, height: rect.height, url: location.href};
                 });
-                if (state.textLength < 2 || state.width < 2 || state.height < 2) throw new Error(`${route} rendered blank`);
-                if (consoleErrors.length !== c0 || pageErrors.length !== p0) throw new Error(`${route} console/page errors: ${consoleErrors.slice(c0)} ${pageErrors.slice(p0)}`);
-                if (route === '/lucky') {
-                  const out = path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', 'iphone13-lucky-390x844.png');
-                  await page.screenshot({path: out, fullPage: true, timeout: 15000});
-                  fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', 'RESULT.txt'), `auth=false\nroute=/#/lucky\nfinal_url=${state.url}\n`);
+                const slug = route === '/' ? 'home' : route.slice(1);
+                await page.screenshot({path: path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', `iphone13-${slug}-390x844.png`), fullPage: true, timeout: 15000}).catch(() => {});
+                if (state.textLength < 2 || state.width < 2 || state.height < 2) {
+                  const diag = {route, state, consoleErrors: consoleErrors.slice(c0), pageErrors: pageErrors.slice(p0)};
+                  fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', 'FAILURE.txt'), JSON.stringify(diag, null, 2));
+                  throw new Error(`blank route: ${JSON.stringify(diag)}`);
                 }
+                if (consoleErrors.length !== c0 || pageErrors.length !== p0) {
+                  const diag = {route, state, consoleErrors: consoleErrors.slice(c0), pageErrors: pageErrors.slice(p0)};
+                  fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', 'FAILURE.txt'), JSON.stringify(diag, null, 2));
+                  throw new Error(`console/page errors: ${JSON.stringify(diag)}`);
+                }
+                if (route === '/lucky') fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'prod-release-screenshots', 'RESULT.txt'), `auth=false\nroute=/#/lucky\nfinal_url=${state.url}\n`);
                 console.log(`[WEBKIT_PASS] ${route} text=${state.textLength} url=${state.url}`);
               }
               await context.close();
