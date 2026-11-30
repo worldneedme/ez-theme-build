@@ -13,6 +13,11 @@ on:
         required: true
         default: 'ez1122-dist'
         type: string
+      publish_dist:
+        description: 'Publish compiled files into the private parent dist branch'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -198,22 +203,132 @@ jobs:
           EOF
           node /tmp/smoke_ez.mjs
 
+      - name: Install Playwright WebKit on GitHub runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps webkit
+
+      - name: Playwright WebKit lucky layout — 3 independent rounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/ez-theme-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:4173/ >/dev/null
+          mkdir -p /tmp/ezdist-screenshots
+          cat > /tmp/lucky-layout-smoke.cjs <<'EOF'
+          const assert = require('node:assert/strict');
+          const { webkit, devices } = require('playwright');
+
+          (async () => {
+            const round = process.env.SMOKE_ROUND;
+            const browser = await webkit.launch({ headless: true });
+            const fixture = {
+              data: {
+                user_draw: { available_draws: 3 },
+                records: [],
+                prizes: [
+                  { id: 1, name: '6元余额', type: 'balance', value: 600 },
+                  { id: 2, name: '3天时长', type: 'plan_duration', value: 3 },
+                  { id: 3, name: '九五折', type: 'coupon', value: 95 },
+                  { id: 4, name: '10G流量', type: 'transfer', value: 10737418240 }
+                ]
+              }
+            };
+            try {
+              for (const width of [390, 375, 430]) {
+                const device = devices['iPhone 13'];
+                assert.equal(device.viewport.width, 390, 'iPhone 13 preset viewport changed');
+                const context = await browser.newContext({
+                  ...device,
+                  viewport: { width, height: 844 }
+                });
+                await context.addInitScript(() => localStorage.setItem('token', 'ci-layout-mock-token'));
+                await context.route('**/*', async route => {
+                  const req = route.request();
+                  const url = new URL(req.url());
+                  if (url.pathname.includes('/ez/ez/') || url.pathname.includes('/nhworld5/lottery')) {
+                    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+                  } else if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') {
+                    await route.continue();
+                  } else {
+                    await route.abort();
+                  }
+                });
+                const page = await context.newPage();
+                await page.goto('http://127.0.0.1:4173/lucky', { waitUntil: 'domcontentloaded' });
+                await page.locator('.lucky-draw-page').waitFor({ state: 'visible' });
+                await page.locator('.prize-row').first().waitFor({ state: 'visible' });
+                await page.waitForFunction(() => document.querySelectorAll('.prize-row').length >= 4);
+
+                const layout = await page.evaluate(() => {
+                  const card = document.querySelector('.prizes-card');
+                  const rows = [...document.querySelectorAll('.prize-row')];
+                  const wheel = document.querySelector('.roulette-face');
+                  const cardWidth = card.getBoundingClientRect().width;
+                  return {
+                    ratio: rows[0].getBoundingClientRect().width / cardWidth,
+                    nameLines: rows.map(row => {
+                      const name = row.querySelector('.prize-row-name');
+                      const range = document.createRange();
+                      range.selectNodeContents(name);
+                      return { text: name.textContent.trim(), lines: range.getClientRects().length,
+                        whiteSpace: getComputedStyle(name).whiteSpace };
+                    }),
+                    wheel: (() => {
+                      const r = wheel.getBoundingClientRect();
+                      return { visible: r.width >= 200 && r.height >= 200 && r.top < innerHeight && r.bottom > 0,
+                        width: r.width, height: r.height };
+                    })()
+                  };
+                });
+                assert.ok(layout.ratio >= 0.8, `round ${round}, width ${width}: row/card width ratio ${layout.ratio}`);
+                assert.ok(layout.nameLines.length >= 4, 'mock prize rows did not render');
+                for (const name of layout.nameLines) {
+                  assert.equal(name.lines, 1, `round ${round}, width ${width}: ${name.text} wraps into ${name.lines} lines`);
+                  assert.equal(name.whiteSpace, 'nowrap', `round ${round}, width ${width}: ${name.text} is not nowrap`);
+                }
+                assert.ok(layout.wheel.visible, `round ${round}, width ${width}: roulette not visible (${JSON.stringify(layout.wheel)})`);
+                const tag = width === 390 ? 'iphone13-390x844' : `width-${width}x844`;
+                await page.screenshot({ path: `/tmp/ezdist-screenshots/round-${round}/${tag}.png`, fullPage: true });
+                console.log(`[LUCKY WEBKIT PASS] round=${round} viewport=${width}x844 ratio=${layout.ratio.toFixed(3)} wheel=${layout.wheel.width}x${layout.wheel.height}`);
+                await context.close();
+              }
+            } finally {
+              await browser.close();
+            }
+          })().catch(err => { console.error(err); process.exit(1); });
+          EOF
+          for round in 1 2 3; do
+            mkdir -p "/tmp/ezdist-screenshots/round-$round"
+            NODE_PATH="$GITHUB_WORKSPACE/node_modules" SMOKE_ROUND="$round" node /tmp/lucky-layout-smoke.cjs
+          done
+          printf 'round=1 PASS\nround=2 PASS\nround=3 PASS\nviewports=390x844,375x844,430x844\nengine=WebKit\n' > /tmp/ezdist-screenshots/PLAYWRIGHT_RESULT.txt
+
       - name: Stamp metadata and create stage archive
         run: |
           set -euo pipefail
           SRC_SHA=$(git rev-parse HEAD)
           echo "$SRC_SHA" > dist/SOURCE_COMMIT
           echo "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
-          mkdir -p /tmp/ezdist-stage/dist
+          mkdir -p /tmp/ezdist-stage/dist /tmp/ezdist-stage/screenshots
           cp -a dist/. /tmp/ezdist-stage/dist/
+          cp -a /tmp/ezdist-screenshots/. /tmp/ezdist-stage/screenshots/
           tar -C dist -czf /tmp/ezdist-stage/ez-theme-dist.tar.gz .
           cd /tmp/ezdist-stage
           sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
+          find screenshots -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           printf 'run=%s\nref=%s\nsource_commit=%s\nsmoke=round-1+2+3:PASS\nbuilt=%s\n' \
             "$GITHUB_RUN_ID" "${{ inputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
           ls -lh
 
       - name: Publish privately to EZ-Theme-Private distribution branch
+        if: ${{ inputs.publish_dist }}
         env:
           WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
           DIST_BRANCH: ${{ inputs.dist_branch }}
@@ -242,5 +357,7 @@ jobs:
             /tmp/ezdist-stage/SHA256SUMS
             /tmp/ezdist-stage/INFO.txt
             /tmp/ezdist-stage/dist/SMOKE_RESULT.txt
+            /tmp/ezdist-stage/screenshots/*.png
+            /tmp/ezdist-stage/screenshots/PLAYWRIGHT_RESULT.txt
           retention-days: 5
           if-no-files-found: error
