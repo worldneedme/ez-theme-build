@@ -240,6 +240,19 @@ jobs:
                       raise
               raise RuntimeError(f"Exhausted retries checking deployment {did}")
 
+          def assign_demo_alias(did):
+              alias = "ez1105-hark-demo.vercel.app"
+              req = urllib.request.Request(
+                  f"https://api.vercel.com/v2/deployments/{did}/aliases",
+                  data=json.dumps({"alias": alias}).encode("utf-8"),
+                  method="POST",
+                  headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "User-Agent": "ez-demo-ci"},
+              )
+              with urllib.request.urlopen(req, timeout=45) as r:
+                  obj = json.loads(r.read().decode("utf-8", errors="replace"))
+              assert obj.get("alias") == alias, f"Vercel alias response mismatch: {obj}"
+              print(f"DEMO_ALIAS_ASSIGNED={alias} deployment={did} previous={obj.get('oldDeploymentId')}", flush=True)
+
           if smoke_only_id:
               st_obj = get_deploy_status(smoke_only_id)
               state = st_obj.get("readyState")
@@ -247,7 +260,8 @@ jobs:
               dep_id = smoke_only_id
               print(f"DEPLOY_ID={dep_id}", flush=True)
               print(f"DEPLOY_URL={st_obj.get('url', '')}", flush=True)
-              print("Deployment READY (verified existing)", flush=True)
+              assign_demo_alias(dep_id)
+              print("Deployment READY and DEMO alias assigned", flush=True)
           else:
               def upload_one(item):
                   rel, data, sha1, sz = item
@@ -351,6 +365,9 @@ jobs:
                       raise RuntimeError(f"Deployment failed state={state}: {json.dumps(st_obj)[:400]}")
               else:
                   raise RuntimeError("Deployment timed out waiting for READY")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  fh.write(f"deploy_id={dep_id}\n")
+              assign_demo_alias(dep_id)
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"deploy_id={dep_id}\n")
@@ -498,7 +515,7 @@ jobs:
           PYEOF
 
       - name: Roll back DEMO alias if any deployment acceptance step failed
-        if: ${{ failure() && steps.previous.outputs.deployment_id != '' }}
+        if: ${{ failure() && steps.previous.outputs.deployment_id != '' && steps.deploy.outputs.deploy_id != '' }}
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           PROJ_ID: ${{ inputs.vercel_project_id }}
@@ -506,9 +523,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PYEOF'
-          import os, urllib.request
-          url=f"https://api.vercel.com/v1/projects/{os.environ['PROJ_ID']}/rollback/{os.environ['PREVIOUS_DEPLOYMENT_ID']}"
-          req=urllib.request.Request(url, data=b"{}", method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci", "Content-Type":"application/json", "Accept":"application/json"})
+          import json, os, urllib.request
+          alias="ez1105-hark-demo.vercel.app"
+          url=f"https://api.vercel.com/v2/deployments/{os.environ['PREVIOUS_DEPLOYMENT_ID']}/aliases"
+          body=json.dumps({"alias":alias}).encode("utf-8")
+          req=urllib.request.Request(url, data=body, method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci", "Content-Type":"application/json", "Accept":"application/json"})
           with urllib.request.urlopen(req, timeout=45) as r:
-              print(f"DEMO_ROLLBACK_STATUS={r.status}")
+              result=json.loads(r.read().decode("utf-8", errors="replace"))
+              assert result.get("alias")==alias, f"Unexpected rollback alias response: {result}"
+              print(f"DEMO_ROLLBACK_ALIAS={alias} deployment={os.environ['PREVIOUS_DEPLOYMENT_ID']} previous={result.get('oldDeploymentId')}")
           PYEOF
