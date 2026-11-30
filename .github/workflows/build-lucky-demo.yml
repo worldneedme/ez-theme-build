@@ -1,0 +1,118 @@
+name: Build Lucky Layout Fix for DEMO
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Feature branch in EZ-Theme-Private
+        required: true
+        default: hark/lucky-layout-fix-20261130
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout approved source branch
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build production bundle
+        run: npm run build
+      - name: Stamp build metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee dist/SOURCE_COMMIT
+          printf '%s\n' "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
+          test "$(cat dist/SOURCE_COMMIT)" = "$(git rev-parse HEAD)"
+      - name: Check artifact for source or secret leakage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path('dist')
+          forbidden_names = re.compile(r'(^|/)(src|node_modules|\.git|\.env(?:\..*)?|password\.php)(/|$)', re.I)
+          forbidden_content = re.compile(rb'-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|VERCEL_TOKEN\s*[:=]', re.I)
+          bad = []
+          for p in root.rglob('*'):
+              rel = p.relative_to(root).as_posix()
+              if forbidden_names.search(rel) or p.name.endswith('.map'):
+                  bad.append(f'forbidden path: {rel}')
+              elif p.is_file() and forbidden_content.search(p.read_bytes()):
+                  bad.append(f'credential-like content: {rel}')
+          if bad:
+              print('\n'.join(bad), file=sys.stderr)
+              raise SystemExit(1)
+          print(f'SOURCE_LEAK_CHECK_PASS files={sum(p.is_file() for p in root.rglob("*"))}')
+          PY
+      - name: Run three independent static smoke rounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import http.server, pathlib, re, threading, urllib.request
+          root = pathlib.Path('dist').resolve()
+          index = (root / 'index.html').read_text()
+          assert 'id="app"' in index and 'viewport-fit=cover' in index
+          lucky_css = list(root.rglob('LuckyDraw.*.css'))
+          lucky_js = list(root.rglob('LuckyDraw.*.js'))
+          assert lucky_css and lucky_js, 'LuckyDraw hashed CSS/JS missing'
+          css = lucky_css[0].read_text(errors='replace')
+          assert '.lucky-draw-page' in css, 'LuckyDraw page-scoped CSS missing'
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *a, **kw): super().__init__(*a, directory=str(root), **kw)
+              def log_message(self, *a): pass
+          smoke_lines = []
+          for rnd in range(1, 4):
+              server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+              t = threading.Thread(target=server.serve_forever, daemon=True); t.start()
+              base = f'http://127.0.0.1:{server.server_port}'
+              try:
+                  with urllib.request.urlopen(base + '/', timeout=10) as r:
+                      body = r.read().decode(); assert r.status == 200 and 'id="app"' in body
+                  refs = set(re.findall(r'(?:\./)?static/[^"\'\s>]+', body))
+                  assert len(refs) >= 2, f'round {rnd}: no static asset refs'
+                  for ref in refs:
+                      with urllib.request.urlopen(base + '/' + ref.removeprefix('./'), timeout=10) as r:
+                          assert r.status == 200 and r.read(), f'round {rnd}: asset failed {ref}'
+                  for p in lucky_css + lucky_js:
+                      with urllib.request.urlopen(base + '/' + p.relative_to(root).as_posix(), timeout=10) as r:
+                          assert r.status == 200 and r.read(), f'round {rnd}: LuckyDraw asset failed'
+                  line = f'[STATIC SMOKE PASS] round={rnd} refs={len(refs)} lucky_css={lucky_css[0].name} lucky_js={lucky_js[0].name}'
+                  print(line, flush=True); smoke_lines.append(line)
+              finally:
+                  server.shutdown(); server.server_close(); t.join()
+          pathlib.Path('dist/SMOKE_RESULT.txt').write_text('\n'.join(smoke_lines) + '\n')
+          PY
+      - name: Package validated dist artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ezdist"
+          tar -C dist -czf "$RUNNER_TEMP/ezdist/ez-theme-dist.tar.gz" .
+          mkdir -p "$RUNNER_TEMP/ezdist/dist"
+          cp dist/index.html dist/SMOKE_RESULT.txt "$RUNNER_TEMP/ezdist/dist/"
+          printf 'source_ref=%s\nsource_commit=%s\nrun_id=%s\nsmoke=three-static-rounds:PASS\n' \
+            '${{ inputs.source_ref }}' "$(cat dist/SOURCE_COMMIT)" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/ezdist/INFO.txt"
+          (cd "$RUNNER_TEMP/ezdist" && sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS)
+          cat "$RUNNER_TEMP/ezdist/SHA256SUMS"
+      - name: Upload validated artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ez-theme-dist-${{ github.run_id }}
+          path: ${{ runner.temp }}/ezdist/
+          retention-days: 5
+          if-no-files-found: error
