@@ -621,7 +621,7 @@ jobs:
           python3 - <<'PYEOF'
           import os, urllib.request
           url=f"https://api.vercel.com/v1/projects/{os.environ['PROJ_ID']}/rollback/{os.environ['PREVIOUS_DEPLOYMENT_ID']}"
-          req=urllib.request.Request(url, data=b"", method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci"})
+          req=urllib.request.Request(url, data=b"{}", method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci", "Content-Type":"application/json", "Accept":"application/json"})
           with urllib.request.urlopen(req, timeout=45) as r:
               print(f"DEMO_ROLLBACK_STATUS={r.status}")
           PYEOF
