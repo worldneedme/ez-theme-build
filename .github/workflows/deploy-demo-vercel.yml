@@ -116,6 +116,30 @@ jobs:
           print(f'DEMO_BASELINE_OK index={index_sha} lucky_css={css_sha}')
           PY
 
+      - name: Capture previous DEMO production deployment for rollback
+        id: previous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          req = urllib.request.Request(
+              f"https://api.vercel.com/v6/deployments?projectId={os.environ['PROJ_ID']}&target=production&limit=20",
+              headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"},
+          )
+          with urllib.request.urlopen(req, timeout=25) as r:
+              obj = json.loads(r.read().decode("utf-8", errors="replace"))
+          candidates = [d for d in obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
+          assert candidates, "No READY previous production deployment; refusing DEMO deploy"
+          previous = candidates[0]
+          did = previous.get("uid") or previous.get("id")
+          assert did, "Previous deployment has no id"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"deployment_id={did}\n")
+          print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
+          PYEOF
+
       - name: Upload dist & create production deployment on Vercel DEMO
         id: deploy
         env:
@@ -516,3 +540,86 @@ jobs:
           path: ${{ runner.temp }}/demo-lucky-screenshots/
           retention-days: 5
           if-no-files-found: warn
+
+      - name: Mandatory WebKit iPhone page acceptance (production and DEMO)
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/release-pages.cjs" <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { webkit, devices } = require('playwright');
+          (async () => {
+            const demo = process.env.DEMO_URL.replace(/\/$/, '');
+            if (demo !== 'https://ez1105-hark-demo.vercel.app') throw new Error('Unexpected DEMO host');
+            const targets = [
+              ['production', 'https://v1.wonderx.link'],
+              ['demo', demo],
+            ];
+            const routes = ['/', '/login', '/shop', '/lucky'];
+            const browser = await webkit.launch({ headless: true });
+            try {
+              fs.mkdirSync(path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots'), { recursive: true });
+              for (const [label, base] of targets) {
+                const context = await browser.newContext({ ...devices['iPhone 13'] });
+                const page = await context.newPage();
+                const consoleErrors = [];
+                const pageErrors = [];
+                page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+                page.on('pageerror', err => pageErrors.push(err.message));
+                const response = await page.goto(`${base}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+                if (!response || response.status() !== 200) throw new Error(`${label} document status ${response && response.status()}`);
+                for (const route of routes) {
+                  const beforeConsole = consoleErrors.length;
+                  const beforePage = pageErrors.length;
+                  await page.evaluate(hash => { location.hash = `#${hash}`; }, route);
+                  await page.waitForTimeout(1400);
+                  const state = await page.evaluate(() => {
+                    const app = document.querySelector('#app');
+                    const text = app ? (app.innerText || app.textContent || '').trim() : '';
+                    const rect = app ? app.getBoundingClientRect() : { width: 0, height: 0 };
+                    return { textLength: text.length, width: rect.width, height: rect.height, url: location.href };
+                  });
+                  if (state.textLength < 2 || state.width < 2 || state.height < 2) throw new Error(`${label} ${route} rendered blank`);
+                  if (consoleErrors.length !== beforeConsole || pageErrors.length !== beforePage) throw new Error(`${label} ${route} console/page errors: ${consoleErrors.length-beforeConsole}/${pageErrors.length-beforePage}`);
+                  if (route === '/lucky') {
+                    const out = path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots', `${label}-iphone13-lucky-390x844.png`);
+                    await page.screenshot({ path: out, fullPage: true, timeout: 15000 });
+                    fs.appendFileSync(path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots', 'RELEASE_ACCEPTANCE.txt'), `${label} ${route} ${state.url} text=${state.textLength} screenshot=${out}\n`);
+                  }
+                  console.log(`[WEBKIT PASS] ${label} ${route} status=200 rendered=${state.textLength}x`);
+                }
+                await context.close();
+              }
+            } finally { await browser.close(); }
+          })().catch(err => { console.error(err.message); process.exit(1); });
+          EOF
+          NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" node "$RUNNER_TEMP/release-pages.cjs"
+
+      - name: Upload production and DEMO WebKit acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ez-theme-release-acceptance-${{ github.run_id }}
+          path: ${{ runner.temp }}/demo-lucky-screenshots/
+          retention-days: 5
+          if-no-files-found: warn
+
+      - name: Roll back DEMO alias if any deployment acceptance step failed
+        if: ${{ failure() && steps.previous.outputs.deployment_id != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.deployment_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import os, urllib.request
+          url=f"https://api.vercel.com/v1/projects/{os.environ['PROJ_ID']}/rollback/{os.environ['PREVIOUS_DEPLOYMENT_ID']}"
+          req=urllib.request.Request(url, data=b"", method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci"})
+          with urllib.request.urlopen(req, timeout=45) as r:
+              print(f"DEMO_ROLLBACK_STATUS={r.status}")
+          PYEOF
