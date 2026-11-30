@@ -120,6 +120,33 @@ jobs:
           })().catch(e => { console.error(e); process.exit(1); });
           EOF
           NODE_PATH="$RUNNER_TEMP/compare-playwright/node_modules" node "$RUNNER_TEMP/compare.cjs"
+      - name: Roll back DEMO only if WebKit proves a regression
+        if: ${{ failure() }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          OLD_DEPLOYMENT_ID: ${{ inputs.expected_demo_deployment_id }}
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/iphone-compare/comparison.json"
+          if [ ! -s "$REPORT" ]; then echo 'No completed comparison report; no regression was established; leaving alias unchanged.'; exit 0; fi
+          HAS_REGRESSION=$(python3 - "$REPORT" <<'PY'
+          import json, pathlib, sys
+          d=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          for item in d.get('regressions', []): print('REGRESSION=' + item)
+          print('true' if d.get('regressions') else 'false')
+          PY
+          )
+          if [ "${HAS_REGRESSION##*$'\n'}" != true ]; then echo 'No WebKit regression recorded; alias remains on the new DEMO deployment.'; exit 0; fi
+          printf '%s\n' "$HAS_REGRESSION" | sed '$d'
+          python3 - <<'PY'
+          import json, os, urllib.request
+          alias='ez1105-hark-demo.vercel.app'
+          did=os.environ['OLD_DEPLOYMENT_ID']
+          req=urllib.request.Request(f'https://api.vercel.com/v2/deployments/{did}/aliases',data=json.dumps({'alias':alias}).encode(),method='POST',headers={'Authorization':f"Bearer {os.environ['VERCEL_TOKEN']}",'Content-Type':'application/json','Accept':'application/json'})
+          with urllib.request.urlopen(req,timeout=45) as r: result=json.loads(r.read().decode())
+          assert result.get('alias')==alias, result
+          print(f"DEMO_ROLLBACK_ALIAS={alias} deployment={did} previous={result.get('oldDeploymentId')}")
+          PY
       - name: Upload comparison report and screenshots
         if: always()
         uses: actions/upload-artifact@v4
