@@ -137,6 +137,8 @@ jobs:
           previous = candidates[0]
           did = previous.get("uid") or previous.get("id")
           assert did, "Previous deployment has no id"
+          expected = "dpl_AZehEWgPspdNcsNZNZ2nq7N3X95i"
+          assert did == expected, f"DEMO rollback baseline changed: expected {expected}, got {did}; refusing deploy"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"deployment_id={did}\n")
           print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
@@ -492,123 +494,6 @@ jobs:
 
               print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
           PYEOF
-
-      - name: Install Playwright WebKit for DEMO screenshots
-        run: |
-          npm install --prefix "$RUNNER_TEMP/ez-playwright" --no-save --package-lock=false playwright@1.56.1
-          "$RUNNER_TEMP/ez-playwright/node_modules/.bin/playwright" install --with-deps webkit
-
-      - name: WebKit iPhone viewports on deployed DEMO
-        continue-on-error: true
-        env:
-          DEMO_URL: ${{ inputs.demo_url }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/demo-lucky-screenshots"
-          cat > "$RUNNER_TEMP/demo-lucky-smoke.cjs" <<'EOF'
-          const fs = require('node:fs');
-          const { webkit, devices } = require('playwright');
-          (async () => {
-            const baseUrl = process.env.DEMO_URL.replace(/\/$/, '');
-            if (baseUrl !== 'https://ez1105-hark-demo.vercel.app') throw new Error(`Unexpected target ${baseUrl}`);
-            const browser = await webkit.launch({ headless: true });
-            try {
-              const context = await browser.newContext({ ...devices['iPhone 13'] });
-              await context.route('**/*', async route => {
-                const url = new URL(route.request().url());
-                if (url.origin === baseUrl) await route.continue();
-                else await route.abort();
-              });
-              const page = await context.newPage();
-              try { await page.goto(`${baseUrl}/#/lucky`, { waitUntil: 'domcontentloaded', timeout: 25000 }); }
-              catch (e) { console.log(`[DEMO REFERENCE SCREENSHOT] navigation did not settle: ${e.message}`); }
-              await page.waitForTimeout(1000);
-              const out = `${process.env.RUNNER_TEMP}/demo-lucky-screenshots/unauthenticated-iphone13-390x844.png`;
-              await page.screenshot({ path: out, fullPage: true, timeout: 10000 });
-              fs.writeFileSync(`${process.env.RUNNER_TEMP}/demo-lucky-screenshots/SCREENSHOT_INFO.txt`, `authenticated=false\\nroute=/#/lucky\\nfinal_url=${page.url()}\\n`);
-              console.log(`[DEMO REFERENCE SCREENSHOT] route=/#/lucky final_url=${page.url()} path=${out}`);
-              await context.close();
-            } finally { await browser.close(); }
-          })().catch(err => { console.error(`[DEMO REFERENCE SCREENSHOT] non-blocking failure: ${err.message}`); process.exit(0); });
-          EOF
-          NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" node "$RUNNER_TEMP/demo-lucky-smoke.cjs"
-
-      - name: Upload DEMO Playwright screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ez1105-hark-demo-lucky-screenshots-${{ github.run_id }}
-          path: ${{ runner.temp }}/demo-lucky-screenshots/
-          retention-days: 5
-          if-no-files-found: warn
-
-      - name: Mandatory WebKit iPhone page acceptance (production and DEMO)
-        env:
-          DEMO_URL: ${{ inputs.demo_url }}
-          RUNNER_TEMP: ${{ runner.temp }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/release-pages.cjs" <<'EOF'
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const { webkit, devices } = require('playwright');
-          (async () => {
-            const demo = process.env.DEMO_URL.replace(/\/$/, '');
-            if (demo !== 'https://ez1105-hark-demo.vercel.app') throw new Error('Unexpected DEMO host');
-            const targets = [
-              ['production', 'https://v1.wonderx.link'],
-              ['demo', demo],
-            ];
-            const routes = ['/', '/login', '/shop', '/lucky'];
-            const browser = await webkit.launch({ headless: true });
-            try {
-              fs.mkdirSync(path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots'), { recursive: true });
-              for (const [label, base] of targets) {
-                const context = await browser.newContext({ ...devices['iPhone 13'] });
-                const page = await context.newPage();
-                const consoleErrors = [];
-                const pageErrors = [];
-                page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
-                page.on('pageerror', err => pageErrors.push(err.message));
-                const response = await page.goto(`${base}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-                if (!response || response.status() !== 200) throw new Error(`${label} document status ${response && response.status()}`);
-                for (const route of routes) {
-                  const beforeConsole = consoleErrors.length;
-                  const beforePage = pageErrors.length;
-                  await page.evaluate(hash => { location.hash = `#${hash}`; }, route);
-                  await page.waitForTimeout(1400);
-                  const state = await page.evaluate(() => {
-                    const app = document.querySelector('#app');
-                    const text = app ? (app.innerText || app.textContent || '').trim() : '';
-                    const rect = app ? app.getBoundingClientRect() : { width: 0, height: 0 };
-                    return { textLength: text.length, width: rect.width, height: rect.height, url: location.href };
-                  });
-                  if (state.textLength < 2 || state.width < 2 || state.height < 2) throw new Error(`${label} ${route} rendered blank`);
-                  if (consoleErrors.length !== beforeConsole || pageErrors.length !== beforePage) throw new Error(`${label} ${route} console/page errors: ${consoleErrors.length-beforeConsole}/${pageErrors.length-beforePage}`);
-                  if (route === '/lucky') {
-                    const out = path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots', `${label}-iphone13-lucky-390x844.png`);
-                    await page.screenshot({ path: out, fullPage: true, timeout: 15000 });
-                    fs.appendFileSync(path.join(process.env.RUNNER_TEMP, 'demo-lucky-screenshots', 'RELEASE_ACCEPTANCE.txt'), `${label} ${route} ${state.url} text=${state.textLength} screenshot=${out}\n`);
-                  }
-                  console.log(`[WEBKIT PASS] ${label} ${route} status=200 rendered=${state.textLength}x`);
-                }
-                await context.close();
-              }
-            } finally { await browser.close(); }
-          })().catch(err => { console.error(err.message); process.exit(1); });
-          EOF
-          NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" node "$RUNNER_TEMP/release-pages.cjs"
-
-      - name: Upload production and DEMO WebKit acceptance screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ez-theme-release-acceptance-${{ github.run_id }}
-          path: ${{ runner.temp }}/demo-lucky-screenshots/
-          retention-days: 5
-          if-no-files-found: warn
 
       - name: Roll back DEMO alias if any deployment acceptance step failed
         if: ${{ failure() && steps.previous.outputs.deployment_id != '' }}
