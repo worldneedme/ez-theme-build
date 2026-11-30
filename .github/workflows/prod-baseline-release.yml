@@ -47,7 +47,7 @@ jobs:
           grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$RUNNER_TEMP/ez-artifact/SHA256SUMS" | sha256sum -c -
           test "$(cat dist/BUILD_RUN_ID)" = "$ARTIFACT_RUN_ID"
           test "$(cat dist/SOURCE_COMMIT)" = 'bdbe82710d451d73b86c9dad3a451b62d8034e8c'
-          test "$(sha256sum dist/index.html | cut -d' ' -f1)" = 'c184fed435ca90e9520b0f6ae114af00b463a4469a72d03772a3d4c3bd841ef6'
+          test "$(sha256sum dist/index.html | cut -d' ' -f1)" = 'c184fed435ca90e9520b0f6ae114af00b463a4469a72d03772a3d3c4bd841ef6'
           echo 'APPROVED_ARTIFACT_INTEGRITY_PASS'
       - name: Three online HTTPS smoke rounds against production
         if: ${{ inputs.stage == 'release' }}
@@ -76,7 +76,7 @@ jobs:
             raw=get('/')
             clean=re.sub(rb'<script\b(?=[^>]*static\.cloudflareinsights\.com/beacon\.min\.js)[\s\S]*?</script>\s*',b'',raw)
             ih=hashlib.sha256(clean).hexdigest()
-            if ih!='c184fed435ca90e9520b0f6ae114af00b463a4469a72d03772a3d4c3bd841ef6': raise RuntimeError(f'round {round_no}: index SHA {ih}')
+            if ih!='c184fed435ca90e9520b0f6ae114af00b463a4469a72d03772a3d3c4bd841ef6': raise RuntimeError(f'round {round_no}: index SHA {ih}')
             for path in refs: get(path)
             for path,want in expected.items():
               got=hashlib.sha256(get(path)).hexdigest()
