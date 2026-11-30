@@ -46,7 +46,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$RUNNER_TEMP/ez-artifact/SHA256SUMS" | sha256sum -c -
           test "$(cat dist/BUILD_RUN_ID)" = "$ARTIFACT_RUN_ID"
-          test "$(cat dist/SOURCE_COMMIT)" = '5c698fc6aa2b35aff3faef5939998fb5a67919c3'
+          test "$(cat dist/SOURCE_COMMIT)" = 'bdbe82710d451d73b86c9dad3a451b62d8034e8c'
           test "$(sha256sum dist/index.html | cut -d' ' -f1)" = 'c184fed435ca90e9520b0f6ae114af00b463a4469a72d03772a3d4c3bd841ef6'
           echo 'APPROVED_ARTIFACT_INTEGRITY_PASS'
       - name: Three online HTTPS smoke rounds against production
