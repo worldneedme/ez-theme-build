@@ -41,7 +41,7 @@ permissions:
 jobs:
   deploy-demo:
     name: Deploy Dist & 3-Round Live HTTPS Smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout private dist branch
