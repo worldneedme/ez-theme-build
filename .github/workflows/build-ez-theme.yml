@@ -25,7 +25,7 @@ permissions:
 jobs:
   build-and-smoke:
     name: Build & 3-Round Smoke Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout private source
@@ -212,8 +212,8 @@ jobs:
 
       - name: Install Playwright WebKit on GitHub runner
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps webkit
+          npm install --prefix "$RUNNER_TEMP/ez-playwright" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/ez-playwright/node_modules/.bin/playwright" install --with-deps webkit
 
       - name: Playwright WebKit lucky layout — 3 independent rounds
         shell: bash
@@ -313,7 +313,7 @@ jobs:
           EOF
           for round in 1 2 3; do
             mkdir -p "/tmp/ezdist-screenshots/round-$round"
-            NODE_PATH="$GITHUB_WORKSPACE/node_modules" SMOKE_ROUND="$round" node /tmp/lucky-layout-smoke.cjs
+            NODE_PATH="$RUNNER_TEMP/ez-playwright/node_modules" SMOKE_ROUND="$round" node /tmp/lucky-layout-smoke.cjs
           done
           printf 'round=1 PASS\nround=2 PASS\nround=3 PASS\nviewports=390x844,375x844,430x844\nengine=WebKit\n' > /tmp/ezdist-screenshots/PLAYWRIGHT_RESULT.txt
 
