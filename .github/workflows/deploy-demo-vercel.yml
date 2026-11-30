@@ -68,12 +68,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd /tmp/ez-theme-build-artifact
+          artifact_dir=/tmp/ez-theme-build-artifact
+          cd "$artifact_dir"
+          grep -E '  (ez-theme-dist\.tar\.gz|screenshots/.*)$' SHA256SUMS | sha256sum -c -
           mkdir -p "$GITHUB_WORKSPACE/dist"
           tar -xzf ez-theme-dist.tar.gz -C "$GITHUB_WORKSPACE/dist"
-          sha256sum -c SHA256SUMS
-          cp INFO.txt SHA256SUMS "$GITHUB_WORKSPACE/"
           cd "$GITHUB_WORKSPACE"
+          grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$artifact_dir/SHA256SUMS" | sha256sum -c -
+          cp "$artifact_dir/INFO.txt" "$artifact_dir/SHA256SUMS" "$GITHUB_WORKSPACE/"
 
       - name: Verify dist integrity
         shell: bash
