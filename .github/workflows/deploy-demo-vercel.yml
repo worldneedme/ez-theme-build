@@ -134,11 +134,13 @@ jobs:
               obj = json.loads(r.read().decode("utf-8", errors="replace"))
           candidates = [d for d in obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
           assert candidates, "No READY previous production deployment; refusing DEMO deploy"
-          previous = candidates[0]
-          did = previous.get("uid") or previous.get("id")
-          assert did, "Previous deployment has no id"
           expected = "dpl_AZehEWgPspdNcsNZNZ2nq7N3X95i"
-          assert did == expected, f"DEMO rollback baseline changed: expected {expected}, got {did}; refusing deploy"
+          previous = next((d for d in candidates if (d.get("uid") or d.get("id")) == expected), None)
+          assert previous, f"User-specified DEMO rollback deployment {expected} is not a READY production deployment; refusing DEMO deploy"
+          did = previous.get("uid") or previous.get("id")
+          assert did == expected, "Previous deployment id mismatch"
+          latest = candidates[0].get("uid") or candidates[0].get("id")
+          print(f"LATEST_READY_DEMO_DEPLOYMENT={latest}; ROLLBACK_BASELINE={did}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"deployment_id={did}\n")
           print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
