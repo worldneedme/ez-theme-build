@@ -513,7 +513,7 @@ jobs:
                   }
                 });
                 const page = await context.newPage();
-                await page.goto(`${baseUrl}/lucky`, { waitUntil: 'domcontentloaded' });
+                await page.goto(`${baseUrl}/#/lucky`, { waitUntil: 'domcontentloaded' });
                 await page.locator('.lucky-draw-page').waitFor({ state: 'visible' });
                 await page.locator('.prize-row').first().waitFor({ state: 'visible' });
                 await page.waitForFunction(() => document.querySelectorAll('.prize-row').length >= 4);
