@@ -69,9 +69,9 @@ jobs:
         run: |
           set -euo pipefail
           cd /tmp/ez-theme-build-artifact
-          sha256sum -c SHA256SUMS
           mkdir -p "$GITHUB_WORKSPACE/dist"
           tar -xzf ez-theme-dist.tar.gz -C "$GITHUB_WORKSPACE/dist"
+          sha256sum -c SHA256SUMS
           cp INFO.txt SHA256SUMS "$GITHUB_WORKSPACE/"
           cd "$GITHUB_WORKSPACE"
 
@@ -344,7 +344,7 @@ jobs:
           target = 'https://v1.wonderx.link/ez/ez/api/v1/passport/auth/login'
           demo_origin = os.environ['DEMO_URL'].rstrip('/')
           assert demo_origin == 'https://ez1105-hark-demo.vercel.app', f'Refusing unexpected DEMO origin: {demo_origin}'
-          origins = [demo_origin]
+          origins = ['https://v1.wonderx.link', demo_origin]
           for origin in origins:
               req = urllib.request.Request(target, method='OPTIONS', headers={
                   'Origin': origin,
