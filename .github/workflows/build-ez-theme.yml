@@ -48,6 +48,13 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Ensure compiled artifact contains no source maps or source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          leaked=$(find dist -type f \( -name '*.map' -o -name '*.vue' -o -name '*.ts' \) -print -quit)
+          test -z "$leaked" || { echo "Refusing source-bearing dist artifact: $leaked"; exit 1; }
+
       - name: Run 3-round dist HTTP & bundle smoke tests
         shell: bash
         run: |
