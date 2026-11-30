@@ -1,0 +1,97 @@
+name: Diagnose Vercel DEMO Deployment Files
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        required: true
+        default: '46465151019'
+        type: string
+      new_deployment_id:
+        required: true
+        default: dpl_3LoYabknP2kJBeGE1HryJgG2pMBv
+        type: string
+      old_deployment_id:
+        required: true
+        default: dpl_AZehEWgPspdNcsNZNZ2nq7N3X95i
+        type: string
+      project_id:
+        required: true
+        default: prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download validated artifact only
+        uses: actions/download-artifact@v4
+        with:
+          name: ez-theme-dist-${{ inputs.artifact_run_id }}
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/bundle
+      - name: List Vercel deployment files and compare artifact
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NEW_ID: ${{ inputs.new_deployment_id }}
+          OLD_ID: ${{ inputs.old_deployment_id }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vercel-file-diagnostic/dist"
+          tar -xzf "$RUNNER_TEMP/bundle/ez-theme-dist.tar.gz" -C "$RUNNER_TEMP/vercel-file-diagnostic/dist"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, urllib.request
+          token=os.environ['VERCEL_TOKEN']; root=pathlib.Path(os.environ['RUNNER_TEMP'])/'vercel-file-diagnostic'/'dist'
+          def api(path):
+              req=urllib.request.Request('https://api.vercel.com'+path,headers={'Authorization':f'Bearer {token}','Accept':'application/json','User-Agent':'ez-demo-diagnostic'})
+              with urllib.request.urlopen(req,timeout=35) as r: return json.loads(r.read().decode('utf-8','replace'))
+          skip_root={'BUILD_RUN_ID','SOURCE_COMMIT','SMOKE_RESULT.txt'}; skip_exts=('.zip','.rar','.7z','.tar.gz')
+          expected={}
+          for p in root.rglob('*'):
+              if not p.is_file(): continue
+              rel=p.relative_to(root).as_posix()
+              if rel in skip_root or any(rel.lower().endswith(ext) for ext in skip_exts): continue
+              expected[rel]=hashlib.sha1(p.read_bytes()).hexdigest()
+          def flatten(nodes,prefix=''):
+              out={}
+              for node in nodes or []:
+                  path=f'{prefix}/{node["name"]}'.strip('/')
+                  if node.get('type')=='file': out[path]=node.get('uid')
+                  elif node.get('type')=='directory': out.update(flatten(node.get('children',[]),path))
+              return out
+          def one(dep_id):
+              tree=api(f'/v6/deployments/{dep_id}/files')
+              if isinstance(tree,dict): tree=tree.get('files',tree.get('fileTree',[]))
+              actual=flatten(tree)
+              missing=sorted(set(expected)-set(actual)); extra=sorted(set(actual)-set(expected))
+              matching=[p for p in expected.keys() & actual.keys() if expected[p]==actual[p]]
+              mismatched=[p for p in expected.keys() & actual.keys() if expected[p]!=actual[p]]
+              info=api(f'/v13/deployments/{dep_id}')
+              allowed=['id','url','readyState','target','createdAt','framework','buildCommand','installCommand','outputDirectory','rootDirectory','cleanUrls','trailingSlash','rewrites','redirects','routes','projectSettings','alias']
+              summary={k:info.get(k) for k in allowed if k in info}
+              return {'id':dep_id,'expected_count':len(expected),'actual_count':len(actual),'missing':missing,'extra':extra,'uid_matching_sha1_count':len(matching),'uid_not_matching_sha1':mismatched[:80],'sample_actual':dict(list(actual.items())[:20]),'deployment_config':summary}
+          result={'artifact_file_count':len(expected),'artifact_files':expected,'new':one(os.environ['NEW_ID']),'old':one(os.environ['OLD_ID'])}
+          project=api(f'/v9/projects/{os.environ["PROJECT_ID"]}')
+          keys=['id','name','framework','rootDirectory','outputDirectory','buildCommand','installCommand','devCommand','commandForIgnoringBuildStep','nodeVersion','cleanUrls','trailingSlash','rewrites','redirects','routes']
+          result['project_settings']={k:project.get(k) for k in keys if k in project}
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'vercel-file-diagnostic'/'report.json'
+          out.write_text(json.dumps(result,indent=2),encoding='utf-8')
+          for label in ['new','old']:
+              x=result[label]; print(f"{label.upper()} id={x['id']} actual={x['actual_count']} expected={x['expected_count']} missing={len(x['missing'])} extra={len(x['extra'])} uid_matches_sha1={x['uid_matching_sha1_count']} sha1_diffs={len(x['uid_not_matching_sha1'])}")
+              print(f"{label.upper()} missing_sample={x['missing'][:12]} extra_sample={x['extra'][:12]}")
+              print(f"{label.upper()} config={json.dumps(x['deployment_config'],sort_keys=True)}")
+          print('PROJECT_SETTINGS='+json.dumps(result['project_settings'],sort_keys=True))
+          PY
+      - name: Upload Vercel file diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-demo-file-tree-${{ github.run_id }}
+          path: ${{ runner.temp }}/vercel-file-diagnostic/
+          retention-days: 5
+          if-no-files-found: error
