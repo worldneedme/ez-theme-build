@@ -57,7 +57,7 @@ jobs:
       - name: Verify archive, unpack, and verify complete manifest
         env:
           ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
-          EXPECTED_SOURCE_COMMIT: '5c698fc6aa2b35aff3faef5939998fb5a67919c3'
+          EXPECTED_SOURCE_COMMIT: 'bdbe82710d451d73b86c9dad3a451b62d8034e8c'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/ez-artifact"
