@@ -13,6 +13,10 @@ on:
         required: true
         default: 'ez1122-dist'
         type: string
+  push:
+    branches: [main]
+    paths:
+      - '.github/build-request'
 
 permissions:
   contents: read
@@ -23,11 +27,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Checkout this repo (for the Gemini request file)
+        uses: actions/checkout@v4
+        with:
+          path: ez-theme-build
+
+      - name: Resolve inputs (dispatch or Gemini request file)
+        id: resolve
+        run: |
+          if [ -n "${{ inputs.source_ref }}" ]; then
+            echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
+            echo "dist_branch=${{ inputs.dist_branch }}" >> "$GITHUB_OUTPUT"
+          else
+            src=$(sed -n '1p' ez-theme-build/.github/build-request | tr -d '[:space:]')
+            dst=$(sed -n '2p' ez-theme-build/.github/build-request | tr -d '[:space:]')
+            if [ -z "$src" ]; then echo "build-request: missing source_ref on line 1" >&2; exit 1; fi
+            if [ -z "$dst" ]; then dst="ez1122-dist"; fi
+            echo "source_ref=$src" >> "$GITHUB_OUTPUT"
+            echo "dist_branch=$dst" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout private source
         uses: actions/checkout@v4
         with:
           repository: worldneedme/EZ-Theme-Private
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ steps.resolve.outputs.source_ref }}
           ssh-key: ${{ secrets.SOURCE_READ_KEY }}
           persist-credentials: false
 
@@ -210,13 +234,13 @@ jobs:
           cd /tmp/ezdist-stage
           sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
           printf 'run=%s\nref=%s\nsource_commit=%s\nsmoke=round-1+2+3:PASS\nbuilt=%s\n' \
-            "$GITHUB_RUN_ID" "${{ inputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
+            "$GITHUB_RUN_ID" "${{ steps.resolve.outputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
           ls -lh
 
       - name: Publish privately to EZ-Theme-Private distribution branch
         env:
           WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
-          DIST_BRANCH: ${{ inputs.dist_branch }}
+          DIST_BRANCH: ${{ steps.resolve.outputs.dist_branch }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/distssh
@@ -229,7 +253,7 @@ jobs:
           git config user.email "ci-dist-bot@users.noreply.github.com"
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
-          git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ inputs.source_ref }}"
+          git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
           git push -q -f origin "$DIST_BRANCH"
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
