@@ -192,9 +192,15 @@ for (const layout of ['split', 'center']) {
     await agreement.check();
     await expect(agreement).toBeChecked();
     await expect(submit).toBeEnabled();
+    await expect(form.locator('#password')).toHaveValue(password);
+    await expect(form.locator('#confirmPassword')).toHaveValue(password + '-different');
+    const invalidControls = await form.locator('input:invalid').evaluateAll(inputs =>
+      inputs.map(input => ({ id: input.id, reason: input.validationMessage })));
+    expect(invalidControls).toEqual([]);
     await submit.click();
-    await expect(form.locator('.form-group').filter({ has: page.locator('#confirmPassword') }).locator('.error-message')).toBeVisible();
+    await expect(page).toHaveURL(/#\/register$/);
     expect(fixture.writes).not.toContain('/passport/auth/register');
+    await expect(form.getByText('Passwords do not match', { exact: true })).toBeVisible();
     await expect(submit).toBeInViewport();
     await saveScreenshot(page, testInfo, 'register-bottom');
     await form.locator('#confirmPassword').fill(password);
