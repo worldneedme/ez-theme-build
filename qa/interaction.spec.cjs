@@ -289,8 +289,12 @@ async function checkPlanTypography(details) {
     await expect(gradient).not.toHaveAttribute('style', /.+/);
   } else {
     await expect(gradient).toHaveCSS('background-image', /^linear-gradient\(/);
-    await expect(gradient).toHaveCSS('background-clip', 'text');
-    await expect(gradient).toHaveCSS('-webkit-text-fill-color', 'rgba(0, 0, 0, 0)');
+    const computedClip = await gradient.evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.getPropertyValue('background-clip'), style.getPropertyValue('-webkit-background-clip')];
+    });
+    expect(computedClip).toContain('text');
+    await expect(gradient).toHaveCSS('-webkit-text-fill-color', /^(?:transparent|rgba\(0, 0, 0, 0\))$/);
     await expect(gradient).toHaveCSS('font-family', /Georgia/);
     await expect(gradient).toHaveCSS('font-size', '16px');
     await expect(gradient).toHaveCSS('font-weight', '700');
