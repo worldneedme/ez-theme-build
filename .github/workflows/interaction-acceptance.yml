@@ -26,7 +26,7 @@ jobs:
             source_commit: 6a76902407163530e9a997163e7be6ac688c8e15
             run_id: '47826925567'
           - name: isolated-source
-            source_commit: 8b4035bceee26afde2c80ae969bebb9c2ceb052f
+            source_commit: 2f0192979f543e7001c34aa13525ef986307e537
             source: true
         browser: [webkit, chromium]
         theme: [light, dark]

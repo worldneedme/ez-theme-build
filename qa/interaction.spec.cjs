@@ -34,11 +34,39 @@ const notices = [{
   created_at: 1788220800, updated_at: 1788220800, tags: []
 }];
 
-async function useFixtures(page, layout = 'split') {
+function installChatwootFixture() {
+  window.chatwootSDK = {
+    run() {
+      const holder = document.createElement('div');
+      holder.id = 'cw-bubble-holder';
+      holder.className = 'woot--bubble-holder';
+      holder.innerHTML = `
+        <button type="button" class="woot-widget-bubble woot-elements--right woot-widget-bubble-color--lighter"
+          aria-label="Open chat window" style="position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;border-radius:50%;background:#fcee0a">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h7a9 9 0 0 0 0-18Z"/></svg>
+        </button>
+        <div class="woot-widget-holder" role="dialog" aria-label="Fixture chat" hidden
+          style="position:fixed;right:20px;bottom:84px;z-index:2147483000">
+          <button type="button">Close chat</button>
+        </div>`;
+      const [launcher, panel] = holder.children;
+      launcher.addEventListener('click', () => { panel.hidden = false; });
+      panel.firstElementChild.addEventListener('click', () => { panel.hidden = true; });
+      document.body.appendChild(holder);
+      window.$chatwoot = {
+        toggleBubbleVisibility(visibility) { holder.hidden = visibility === 'hide'; },
+        setUser() {},
+        setCustomAttributes() {}
+      };
+    }
+  };
+}
+
+async function useFixtures(page, layout = 'split', chatwoot = false) {
   const writes = [];
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(({ origin, theme, layout }) => {
+  await page.addInitScript(({ origin, theme, layout, chatwoot }) => {
     if (location.origin !== origin) return;
     if (!localStorage.getItem('theme')) localStorage.setItem('theme', theme);
     localStorage.setItem('language', 'en-US');
@@ -59,11 +87,15 @@ async function useFixtures(page, layout = 'split') {
           PANEL_TYPE: 'Xiao-V2board',
           DASHBOARD_CONFIG: { ...value.DASHBOARD_CONFIG, showOnlineDevicesLimit: true },
           AUTH_LAYOUT_CONFIG: { ...value.AUTH_LAYOUT_CONFIG, layoutType: layout },
-          AUTH_CONFIG: { ...value.AUTH_CONFIG, autoAgreeTerms: false, popup: { enabled: false } }
+          AUTH_CONFIG: { ...value.AUTH_CONFIG, autoAgreeTerms: false, popup: { enabled: false } },
+          ...(chatwoot && { CUSTOMER_SERVICE_CONFIG: {
+            enabled: true, type: 'chatwoot', embedMode: 'embed',
+            customHtml: `const BASE_URL = '${origin}/fixture-chatwoot'; const inbox = { websiteToken: 'fixture-chat' };`
+          } })
         };
       }
     });
-  }, { origin, theme, layout });
+  }, { origin, theme, layout, chatwoot });
 
   await page.context().route('**/*', async route => {
     const request = route.request();
@@ -71,6 +103,13 @@ async function useFixtures(page, layout = 'split') {
     // The next step never sends login, registration, orders, or telemetry to network hosts.
     if (url.origin !== origin) {
       await route.fulfill({ status: 204 });
+      return;
+    }
+    if (chatwoot && url.pathname === '/fixture-chatwoot/packs/js/sdk.js') {
+      await route.fulfill({
+        contentType: 'application/javascript',
+        body: `(${installChatwootFixture.toString()})();`
+      });
       return;
     }
     if (!url.pathname.startsWith('/fixture-api/')) {
@@ -168,7 +207,8 @@ async function login(page) {
 test('login form submits into a real dashboard and the subscription card responds', async ({ page, isMobile }, testInfo) => {
   // The first source visit in WebKit also loads and initializes the chart module.
   test.setTimeout(60_000);
-  const fixture = await useFixtures(page);
+  const chatwoot = fixedSource || target === 'qa-before';
+  const fixture = await useFixtures(page, 'split', chatwoot);
   await login(page);
   expect(fixture.writes).toContain('/passport/auth/login');
   if (isMobile) {
@@ -186,6 +226,35 @@ test('login form submits into a real dashboard and the subscription card respond
   await notice.locator('.popup-close-btn').click();
   await expect(notice).toBeHidden();
   await saveScreenshot(page, testInfo, 'dashboard');
+  if (chatwoot) {
+    const bubble = page.getByRole('button', { name: 'Open chat window' });
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveCSS('position', 'fixed');
+    if (fixedSource) {
+      const tint = theme === 'dark' ? 'rgba(31, 47, 69, 0.52)' : 'rgba(223, 237, 252, 0.56)';
+      await expect(bubble).toHaveCSS('background-color', tint);
+      await expect(bubble).toHaveCSS('background-image', /^radial-gradient\(/);
+      await expect(bubble).toHaveCSS('border-top-width', '1px');
+      const { backdrop, iconColor } = await bubble.evaluate(button => {
+        const style = getComputedStyle(button);
+        return { backdrop: style.backdropFilter || style.webkitBackdropFilter, iconColor: style.color };
+      });
+      expect(backdrop).toContain('blur(14px)');
+      await expect(bubble.locator('path')).toHaveCSS('fill', iconColor);
+    } else {
+      await expect(bubble).toHaveCSS('background-image', 'none');
+    }
+    const { width, height } = page.viewportSize();
+    await page.screenshot({
+      path: testInfo.outputPath('chatwoot-launcher.jpg'), quality: 80, animations: 'disabled',
+      clip: { x: width - 276, y: height - 200, width: 276, height: 200 }
+    });
+    const panel = page.getByRole('dialog', { name: 'Fixture chat' });
+    await bubble.click();
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Close chat' }).click();
+    await expect(panel).toBeHidden();
+  }
   if (!isMobile) {
     const card = page.locator('.subscription-card');
     await expect(card).toHaveAttribute('data-desktop-plan-tier', '6');
