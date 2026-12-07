@@ -182,7 +182,8 @@ for (const layout of ['split', 'center']) {
     await saveScreenshot(page, testInfo, 'login');
     await page.locator('a[href="#/register"]').first().click();
     await expect(page).toHaveURL(/#\/register$/);
-    const form = page.locator('.auth-form');
+    const form = page.locator('form.auth-form:has(#confirmPassword)');
+    await expect(form).toBeVisible();
     await form.locator('#email').fill(email);
     await form.locator('#password').fill(password);
     await form.locator('#confirmPassword').fill(password + '-different');
