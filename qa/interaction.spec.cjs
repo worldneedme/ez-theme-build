@@ -206,6 +206,13 @@ test('login form submits into a real dashboard and the subscription card respond
     expect(layers.image).toContain('tier-card-4-ultra.svg');
     expect(layers.bodyLayer).toBeGreaterThan(layers.artworkLayer);
     expect(layers.backdrop).toBe(fixedSource ? 'blur(6px)' : 'none');
+    if (fixedSource) {
+      const adjacent = card.locator('.subscription-info > .info-item-main');
+      const expectedBackground = theme === 'dark'
+        ? await adjacent.evaluate(tile => getComputedStyle(tile).backgroundColor)
+        : 'rgba(242, 248, 255, 0.56)';
+      await expect(device).toHaveCSS('background-color', expectedBackground);
+    }
     await saveScreenshot(card, testInfo, 'dashboard-device-glass');
   }
   const chart = page.locator('.traffic-chart');
