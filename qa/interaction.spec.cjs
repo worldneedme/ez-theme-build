@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
 
-const origin = 'http://127.0.0.1:4173';
+const runnerOrigin = 'http://127.0.0.1:4173';
+const origin = process.env.QA_APP_ORIGIN;
+const serveSource = process.env.QA_SERVE_SOURCE === '1';
 const theme = process.env.QA_THEME;
 const email = 'preview@example.test';
 const password = 'fixture-password-2026';
@@ -11,7 +13,7 @@ const commonConfig = {
 };
 const user = { email, plan_id: 101, balance: 0, commission_balance: 0 };
 const plan = {
-  id: 101, name: 'Fixture Ultra', content: '<p><strong>Fixture feature</strong></p><p>推荐</p>',
+  id: 101, name: 'Fixture Ultra', content: '<p id="fixture-plan-id" style="padding: 2px"><strong>Fixture feature</strong></p><p>推荐</p>',
   transfer_enable: 100, month_price: 1000, quarter_price: 2500,
   half_year_price: null, year_price: null, two_year_price: null, three_year_price: null,
   onetime_price: null, reset_price: null, capacity_limit: null
@@ -62,7 +64,16 @@ async function useFixtures(page, layout = 'split') {
       return;
     }
     if (!url.pathname.startsWith('/fixture-api/')) {
-      await route.continue();
+      if (serveSource) {
+        await route.continue();
+      } else {
+        // Resolve the designated preview origin entirely on the runner, even for navigations.
+        const localUrl = new URL(runnerOrigin);
+        localUrl.pathname = url.pathname;
+        localUrl.search = url.search;
+        const response = await route.fetch({ url: localUrl.href, maxRedirects: 0 });
+        await route.fulfill({ response });
+      }
       return;
     }
 
@@ -142,6 +153,12 @@ test('login form submits into a real dashboard and the subscription card respond
     await subscription.locator('.info-item-main').click();
     await expect(subscription).toHaveClass(/mobile-collapsed/);
   }
+  await page.locator('.notice-nav .btn-notice').nth(1).click();
+  const notice = page.locator('.notice-modal');
+  await expect(notice).toContainText('Fixture announcement details');
+  await saveScreenshot(page, testInfo, 'dashboard-notice');
+  await notice.locator('.popup-close-btn').click();
+  await expect(notice).toBeHidden();
   await saveScreenshot(page, testInfo, 'dashboard');
   expect(fixture.pageErrors).toEqual([]);
 });
@@ -188,4 +205,34 @@ test('bottom navigation leads to shop, filter changes cards, purchase opens orde
   await saveScreenshot(page, testInfo, 'order-confirm');
   expect(fixture.writes).not.toContain('/user/order/save');
   expect(fixture.pageErrors).toEqual([]);
+});
+
+test('plan descriptions preserve rich text while enforcing the attribute allow-list', async ({ page }) => {
+  test.skip(!serveSource, 'The immutable reference builds predate the HTML fix.');
+  await useFixtures(page);
+  await login(page);
+  await page.locator('.slide-tabs-nav a[href="#/shop"]').click();
+  const card = page.locator('.plans-wrapper .plan-card').first();
+  const details = card.locator('.html-content');
+  await expect(details.locator('strong')).toHaveText('Fixture feature');
+  await expect(details.locator('#fixture-plan-id, [style]')).toHaveCount(0);
+  await expect(card.locator('.plan-recommend-pill')).toHaveText('推荐');
+  await card.locator('.btn-purchase').click();
+  const orderDetails = page.locator('.order-confirm-container .html-content');
+  await expect(orderDetails.locator('strong')).toHaveText('Fixture feature');
+  await expect(orderDetails.locator('#fixture-plan-id, [style]')).toHaveCount(0);
+});
+
+test('snow pauses and resumes when reduced motion changes mid-session', async ({ page }) => {
+  test.skip(!serveSource, 'The immutable reference builds predate the motion fix.');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await useFixtures(page);
+  await login(page);
+  const snow = page.locator('.winter-snow-origin');
+  await expect(snow).toHaveClass(/is-active/);
+  await expect(snow).not.toHaveClass(/is-paused/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(snow).toHaveClass(/is-paused/);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(snow).not.toHaveClass(/is-paused/);
 });

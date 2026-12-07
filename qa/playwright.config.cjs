@@ -1,7 +1,8 @@
 const { defineConfig, devices } = require('@playwright/test');
 const path = require('node:path');
 
-const origin = 'http://127.0.0.1:4173';
+const runnerOrigin = 'http://127.0.0.1:4173';
+const serveSource = process.env.QA_SERVE_SOURCE === '1';
 
 module.exports = defineConfig({
   testDir: __dirname,
@@ -15,7 +16,7 @@ module.exports = defineConfig({
   timeout: 35_000,
   expect: { timeout: 8_000 },
   use: {
-    baseURL: origin,
+    baseURL: process.env.QA_APP_ORIGIN,
     locale: 'en-US',
     timezoneId: 'UTC',
     colorScheme: process.env.QA_THEME,
@@ -29,9 +30,12 @@ module.exports = defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }
   ],
   webServer: {
-    command: 'node qa/serve-dist.cjs',
+    command: serveSource
+      ? 'npm --prefix site run dev -- --host 127.0.0.1 --port 4173 --strictPort'
+      : 'node qa/serve-dist.cjs',
     cwd: path.resolve(__dirname, '..'),
-    url: origin,
+    url: runnerOrigin,
+    timeout: 120_000,
     reuseExistingServer: false
   }
 });
