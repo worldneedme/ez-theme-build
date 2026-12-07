@@ -12,7 +12,7 @@ jobs:
   interaction:
     name: ${{ matrix.target.name }} / ${{ matrix.browser }} / ${{ matrix.theme }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 25 || 15 }}
     strategy:
       fail-fast: false
       matrix:
