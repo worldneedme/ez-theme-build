@@ -71,8 +71,15 @@ async function useFixtures(page, layout = 'split') {
         const localUrl = new URL(runnerOrigin);
         localUrl.pathname = url.pathname;
         localUrl.search = url.search;
-        const response = await route.fetch({ url: localUrl.href, maxRedirects: 0 });
-        await route.fulfill({ response });
+        try {
+          const response = await route.fetch({ url: localUrl.href, maxRedirects: 0 });
+          await route.fulfill({ response });
+        } catch (error) {
+          // A lazy asset can finish after Playwright has started closing the test context.
+          if (!page.isClosed() && !/Test ended|Target page, context or browser has been closed/.test(error.message)) {
+            throw error;
+          }
+        }
       }
       return;
     }
@@ -210,6 +217,7 @@ for (const layout of ['split', 'center']) {
     await submit.click();
     await expect(page).toHaveURL(/#\/dashboard$/);
     await expect(page.locator('.subscription-card')).toContainText(plan.name);
+    await expect(page.locator('.traffic-chart canvas').first()).toBeAttached({ timeout: 15_000 });
     expect(fixture.writes.filter(path => path === '/passport/auth/register')).toHaveLength(1);
     expect(fixture.pageErrors).toEqual([]);
   });
