@@ -82,6 +82,7 @@ async function useFixtures(page, layout = 'split') {
     let data;
     switch (endpoint) {
       case '/passport/auth/login':
+      case '/passport/auth/register':
         data = session;
         break;
       case '/user/checkLogin':
@@ -187,13 +188,20 @@ for (const layout of ['split', 'center']) {
     await form.locator('#confirmPassword').fill(password + '-different');
     const submit = form.locator('button[type="submit"]');
     await expect(submit).toBeDisabled();
-    await form.locator('.agreement-checkbox .checkmark').click();
+    const agreement = form.locator('.agreement-checkbox').getByRole('checkbox');
+    await agreement.check();
+    await expect(agreement).toBeChecked();
     await expect(submit).toBeEnabled();
     await submit.click();
     await expect(form.locator('.form-group').filter({ has: page.locator('#confirmPassword') }).locator('.error-message')).toBeVisible();
     expect(fixture.writes).not.toContain('/passport/auth/register');
     await expect(submit).toBeInViewport();
     await saveScreenshot(page, testInfo, 'register-bottom');
+    await form.locator('#confirmPassword').fill(password);
+    await submit.click();
+    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page.locator('.subscription-card')).toContainText(plan.name);
+    expect(fixture.writes.filter(path => path === '/passport/auth/register')).toHaveLength(1);
     expect(fixture.pageErrors).toEqual([]);
   });
 }
