@@ -1,0 +1,191 @@
+const { test, expect } = require('@playwright/test');
+
+const origin = 'http://127.0.0.1:4173';
+const theme = process.env.QA_THEME;
+const email = 'preview@example.test';
+const password = 'fixture-password-2026';
+const session = { token: 'fixture-token', auth_data: 'fixture-auth' };
+const commonConfig = {
+  is_email_verify: 0, is_invite_force: 0, is_recaptcha: 0, email_whitelist_suffix: [],
+  currency: 'USD', currency_symbol: '$'
+};
+const user = { email, plan_id: 101, balance: 0, commission_balance: 0 };
+const plan = {
+  id: 101, name: 'Fixture Ultra', content: '<p><strong>Fixture feature</strong></p><p>推荐</p>',
+  transfer_enable: 100, month_price: 1000, quarter_price: 2500,
+  half_year_price: null, year_price: null, two_year_price: null, three_year_price: null,
+  onetime_price: null, reset_price: null, capacity_limit: null
+};
+const oneTimePlan = {
+  ...plan, id: 102, name: 'Fixture One-time', month_price: null, quarter_price: null, onetime_price: 500
+};
+const notices = [{
+  id: 201, title: 'Fixture announcement', content: '<p>Fixture announcement details</p>',
+  created_at: 1788220800, updated_at: 1788220800, tags: []
+}];
+
+async function useFixtures(page, layout = 'split') {
+  const writes = [];
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.addInitScript(({ origin, theme, layout }) => {
+    if (location.origin !== origin) return;
+    if (!localStorage.getItem('theme')) localStorage.setItem('theme', theme);
+    localStorage.setItem('language', 'en-US');
+    // The browser uses an in-memory API fixture; the checked-out dist stays byte-identical.
+    let fixtureConfig;
+    Object.defineProperty(window, 'EZ_CONFIG', {
+      configurable: true,
+      get: () => fixtureConfig,
+      set: (value) => {
+        fixtureConfig = {
+          ...value,
+          API_MIDDLEWARE_ENABLED: false,
+          API_BASE_URLS: [],
+          API_CONFIG: {
+            ...value.API_CONFIG, urlMode: 'static',
+            staticBaseUrl: [origin + '/fixture-api'], showCheckBackend: false
+          },
+          AUTH_LAYOUT_CONFIG: { ...value.AUTH_LAYOUT_CONFIG, layoutType: layout },
+          AUTH_CONFIG: { ...value.AUTH_CONFIG, popup: { enabled: false } }
+        };
+      }
+    });
+  }, { origin, theme, layout });
+
+  await page.context().route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    // The next step never sends login, registration, orders, or telemetry to network hosts.
+    if (url.origin !== origin) {
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    if (!url.pathname.startsWith('/fixture-api/')) {
+      await route.continue();
+      return;
+    }
+
+    const endpoint = url.pathname.slice('/fixture-api'.length);
+    if (request.method() !== 'GET') writes.push(endpoint);
+    let data;
+    switch (endpoint) {
+      case '/passport/auth/login':
+        data = session;
+        break;
+      case '/user/checkLogin':
+        data = { is_login: true };
+        break;
+      case '/guest/comm/config':
+      case '/user/comm/config':
+        data = commonConfig;
+        break;
+      case '/user/info':
+        data = user;
+        break;
+      case '/user/getSubscribe':
+        data = { ...user, plan, u: 128, d: 256, transfer_enable: 107374182400 };
+        break;
+      case '/user/getStat':
+        data = [0, 0, 0];
+        break;
+      case '/user/notice/fetch':
+        data = notices;
+        break;
+      case '/user/plan/fetch':
+        data = url.searchParams.has('id') ? plan : [plan, oneTimePlan];
+        break;
+      default:
+        data = {};
+    }
+    await route.fulfill({ json: { data } });
+  });
+  return { writes, pageErrors };
+}
+
+async function reach(page, hash) {
+  await page.goto('/#/' + hash, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#app')).not.toBeEmpty();
+  const body = page.locator('body');
+  if (theme === 'dark') await expect(body).toHaveClass(/\bdark-theme\b/);
+  else await expect(body).not.toHaveClass(/\bdark-theme\b/);
+}
+
+async function saveScreenshot(page, testInfo, name) {
+  await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+}
+
+async function login(page) {
+  await reach(page, 'login');
+  await page.locator('#email').fill(email);
+  const field = page.locator('#password');
+  await field.fill(password);
+  const toggle = page.locator('.password-toggle').first();
+  await toggle.click();
+  await expect(field).toHaveAttribute('type', 'text');
+  await toggle.click();
+  await expect(field).toHaveAttribute('type', 'password');
+  await page.locator('.auth-form button[type="submit"]').click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  await expect(page.locator('.subscription-card')).toContainText(plan.name);
+}
+
+test('login form submits into a real dashboard and the subscription card responds', async ({ page, isMobile }, testInfo) => {
+  const fixture = await useFixtures(page);
+  await login(page);
+  expect(fixture.writes).toContain('/passport/auth/login');
+  if (isMobile) {
+    const subscription = page.locator('.subscription-card .subscription-info');
+    await expect(subscription).toHaveClass(/mobile-collapsed/);
+    await subscription.locator('.info-item-main').click();
+    await expect(subscription).not.toHaveClass(/mobile-collapsed/);
+    await subscription.locator('.info-item-main').click();
+    await expect(subscription).toHaveClass(/mobile-collapsed/);
+  }
+  await saveScreenshot(page, testInfo, 'dashboard');
+  expect(fixture.pageErrors).toEqual([]);
+});
+
+for (const layout of ['split', 'center']) {
+  test('register validates mismatched passwords and keeps the submit control reachable (' + layout + ')', async ({ page }, testInfo) => {
+    const fixture = await useFixtures(page, layout);
+    await reach(page, 'login');
+    await expect(page.locator('.auth-form')).toBeVisible();
+    await saveScreenshot(page, testInfo, 'login');
+    await page.locator('a[href="#/register"]').first().click();
+    await expect(page).toHaveURL(/#\/register$/);
+    const form = page.locator('.auth-form');
+    await form.locator('#email').fill(email);
+    await form.locator('#password').fill(password);
+    await form.locator('#confirmPassword').fill(password + '-different');
+    const submit = form.locator('button[type="submit"]');
+    await expect(submit).toBeDisabled();
+    await form.locator('.agreement-checkbox .checkmark').click();
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(form.locator('.form-group').filter({ has: page.locator('#confirmPassword') }).locator('.error-message')).toBeVisible();
+    expect(fixture.writes).not.toContain('/passport/auth/register');
+    await expect(submit).toBeInViewport();
+    await saveScreenshot(page, testInfo, 'register-bottom');
+    expect(fixture.pageErrors).toEqual([]);
+  });
+}
+
+test('bottom navigation leads to shop, filter changes cards, purchase opens order confirmation', async ({ page }, testInfo) => {
+  const fixture = await useFixtures(page);
+  await login(page);
+  await page.locator('.slide-tabs-nav a[href="#/shop"]').click();
+  await expect(page).toHaveURL(/#\/shop$/);
+  const cards = page.locator('.plans-wrapper .plan-card');
+  await expect(cards).toHaveCount(2);
+  await page.locator('.filter-toggle-wrapper .filter-option').nth(1).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('Fixture feature');
+  await saveScreenshot(page, testInfo, 'shop');
+  await cards.first().locator('.btn-purchase').click();
+  await expect(page).toHaveURL(/#\/order-confirm\?[^#]*\bid=101\b/);
+  await expect(page.locator('.order-confirm-container')).toContainText(plan.name);
+  await saveScreenshot(page, testInfo, 'order-confirm');
+  expect(fixture.writes).not.toContain('/user/order/save');
+  expect(fixture.pageErrors).toEqual([]);
+});

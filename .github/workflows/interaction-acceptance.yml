@@ -1,0 +1,85 @@
+name: EZ Theme isolated interaction acceptance
+
+on:
+  push:
+    branches: [qa/interaction-acceptance]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interaction:
+    name: ${{ matrix.target.name }} / ${{ matrix.browser }} / ${{ matrix.theme }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: production-baseline
+            dist_commit: 72d084914c3ea11b38e08538028697bc618d7eff
+            source_commit: 31a29c493639bc551399665dcc6d10e361af9c29
+            run_id: '47769370893'
+          - name: demo-candidate
+            dist_commit: 5201a0562bcd479f7228240a4692fe78f0c3fcff
+            source_commit: 6a76902407163530e9a997163e7be6ac688c8e15
+            run_id: '47826925567'
+        browser: [webkit, chromium]
+        theme: [light, dark]
+    env:
+      QA_DIST: ${{ github.workspace }}/site/dist
+      QA_THEME: ${{ matrix.theme }}
+      QA_TARGET: ${{ matrix.target.name }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned existing private dist
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ matrix.target.dist_commit }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          persist-credentials: false
+          path: site
+
+      - name: Verify bundle provenance and integrity
+        working-directory: site
+        env:
+          DIST_COMMIT: ${{ matrix.target.dist_commit }}
+          SOURCE_COMMIT: ${{ matrix.target.source_commit }}
+          EXPECTED_RUN: ${{ matrix.target.run_id }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$DIST_COMMIT"
+          test "$(cat dist/SOURCE_COMMIT)" = "$SOURCE_COMMIT"
+          test "$(cat dist/BUILD_RUN_ID)" = "$EXPECTED_RUN"
+          sha256sum -c SHA256SUMS
+          printf 'Verified %s from source %s and build %s\n' "$DIST_COMMIT" "$SOURCE_COMMIT" "$EXPECTED_RUN"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned Playwright and browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ez-qa" --no-save --package-lock=false @playwright/test@1.56.1
+          "$RUNNER_TEMP/ez-qa/node_modules/.bin/playwright" install --with-deps "$BROWSER"
+
+      - name: Exercise isolated browser scenarios
+        env:
+          BROWSER: ${{ matrix.browser }}
+          NODE_PATH: ${{ runner.temp }}/ez-qa/node_modules
+        run: "$RUNNER_TEMP/ez-qa/node_modules/.bin/playwright test --config qa/playwright.config.cjs --project \"$BROWSER\""
+
+      - name: Keep screenshots, traces and results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: interaction-${{ matrix.target.name }}-${{ matrix.browser }}-${{ matrix.theme }}
+          path: qa/test-results/
+          retention-days: 5
