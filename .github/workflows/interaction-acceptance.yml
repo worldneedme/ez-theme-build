@@ -26,7 +26,7 @@ jobs:
             source_commit: 6a76902407163530e9a997163e7be6ac688c8e15
             run_id: '47826925567'
           - name: isolated-source
-            source_commit: 71b8bff0d1dcae4e38783fd16e60db453189e4c0
+            source_commit: 348a845adc835c013a17dd6d26293885da21c48e
             source: true
         browser: [webkit, chromium]
         theme: [light, dark]
@@ -95,10 +95,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           if test -d qa/test-results; then
-            find qa/test-results -type f \( -name '*.png' -o -name 'report.json' \) -print0 | sort -z | xargs -0 -r sha256sum | tee -a "$GITHUB_STEP_SUMMARY"
+            find qa/test-results -type f \( -name '*.png' -o -name '*.jpg' -o -name 'report.json' \) -print0 | sort -z | xargs -0 -r sha256sum | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Keep screenshots, traces and results
+        id: qa-artifacts
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -106,3 +107,26 @@ jobs:
           name: interaction-${{ matrix.target.name }}-${{ matrix.browser }}-${{ matrix.theme }}
           path: qa/test-results/
           retention-days: 5
+
+      - name: Preserve source screenshots in private run logs if artifact storage is full
+        if: ${{ !cancelled() && matrix.target.source && steps.qa-artifacts.outcome == 'failure' }}
+        run: |
+          python3 - <<'PYTHON'
+          import base64
+          import io
+          import pathlib
+          import zipfile
+
+          root = pathlib.Path('qa/test-results')
+          screenshots = sorted(root.glob('attachments/**/*.jpg'))
+          if not screenshots:
+              raise SystemExit(0)
+
+          archive = io.BytesIO()
+          with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as package:
+              for screenshot in screenshots:
+                  package.write(screenshot, screenshot.relative_to(root))
+          encoded = base64.b64encode(archive.getvalue()).decode('ascii')
+          for start in range(0, len(encoded), 4096):
+              print('EZ_QA_SCREENSHOTS ' + encoded[start:start + 4096])
+          PYTHON

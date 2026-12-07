@@ -49,7 +49,7 @@ async function useFixtures(page, layout = 'split') {
             staticBaseUrl: [origin + '/fixture-api'], showCheckBackend: false
           },
           AUTH_LAYOUT_CONFIG: { ...value.AUTH_LAYOUT_CONFIG, layoutType: layout },
-          AUTH_CONFIG: { ...value.AUTH_CONFIG, popup: { enabled: false } }
+          AUTH_CONFIG: { ...value.AUTH_CONFIG, autoAgreeTerms: false, popup: { enabled: false } }
         };
       }
     });
@@ -100,6 +100,12 @@ async function useFixtures(page, layout = 'split') {
       case '/user/getStat':
         data = [0, 0, 0];
         break;
+      case '/user/stat/getTrafficLog':
+        data = [
+          { record_at: 1788220800, u: 100 * 1024 ** 2, d: 600 * 1024 ** 2 },
+          { record_at: 1788307200, u: 150 * 1024 ** 2, d: 800 * 1024 ** 2 }
+        ];
+        break;
       case '/user/notice/fetch':
         data = notices;
         break;
@@ -123,7 +129,7 @@ async function reach(page, hash) {
 }
 
 async function saveScreenshot(page, testInfo, name) {
-  await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+  await page.screenshot({ path: testInfo.outputPath(name + '.jpg'), quality: 55, animations: 'disabled' });
 }
 
 async function login(page) {
@@ -160,6 +166,10 @@ test('login form submits into a real dashboard and the subscription card respond
   await notice.locator('.popup-close-btn').click();
   await expect(notice).toBeHidden();
   await saveScreenshot(page, testInfo, 'dashboard');
+  const chart = page.locator('.traffic-chart canvas').first();
+  await expect(chart).toBeVisible();
+  await chart.scrollIntoViewIfNeeded();
+  await saveScreenshot(page, testInfo, 'dashboard-chart');
   expect(fixture.pageErrors).toEqual([]);
 });
 
@@ -193,6 +203,11 @@ test('bottom navigation leads to shop, filter changes cards, purchase opens orde
   await login(page);
   await page.locator('.slide-tabs-nav a[href="#/shop"]').click();
   await expect(page).toHaveURL(/#\/shop$/);
+  const shopNotice = page.locator('dialog.shop-popup-layer[open]');
+  await expect(shopNotice).toBeVisible();
+  await saveScreenshot(page, testInfo, 'shop-notice');
+  await shopNotice.locator('.popup-action-btn').click();
+  await expect(shopNotice).toBeHidden();
   const cards = page.locator('.plans-wrapper .plan-card');
   await expect(cards).toHaveCount(2);
   await page.locator('.filter-toggle-wrapper .filter-option').nth(1).click();
@@ -212,11 +227,15 @@ test('plan descriptions preserve rich text while enforcing the attribute allow-l
   await useFixtures(page);
   await login(page);
   await page.locator('.slide-tabs-nav a[href="#/shop"]').click();
+  const shopNotice = page.locator('dialog.shop-popup-layer[open]');
+  await expect(shopNotice).toBeVisible();
+  await shopNotice.locator('.popup-action-btn').click();
+  await expect(shopNotice).toBeHidden();
   const card = page.locator('.plans-wrapper .plan-card').first();
   const details = card.locator('.html-content');
   await expect(details.locator('strong')).toHaveText('Fixture feature');
   await expect(details.locator('#fixture-plan-id, [style]')).toHaveCount(0);
-  await expect(card.locator('.plan-recommend-pill')).toHaveText('推荐');
+  await expect(card.locator('.shop-recommend-pill')).toHaveText('推荐');
   await card.locator('.btn-purchase').click();
   const orderDetails = page.locator('.order-confirm-container .html-content');
   await expect(orderDetails.locator('strong')).toHaveText('Fixture feature');
