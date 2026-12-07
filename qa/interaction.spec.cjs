@@ -149,6 +149,8 @@ async function login(page) {
 }
 
 test('login form submits into a real dashboard and the subscription card responds', async ({ page, isMobile }, testInfo) => {
+  // The first source visit in WebKit also loads and initializes the chart module.
+  test.setTimeout(60_000);
   const fixture = await useFixtures(page);
   await login(page);
   expect(fixture.writes).toContain('/passport/auth/login');
@@ -167,8 +169,8 @@ test('login form submits into a real dashboard and the subscription card respond
   await notice.locator('.popup-close-btn').click();
   await expect(notice).toBeHidden();
   await saveScreenshot(page, testInfo, 'dashboard');
-  const chart = page.locator('.traffic-chart canvas').first();
-  await expect(chart).toBeVisible();
+  const chart = page.locator('.traffic-chart');
+  await expect(chart.locator('canvas').first()).toBeVisible();
   await chart.scrollIntoViewIfNeeded();
   await saveScreenshot(page, testInfo, 'dashboard-chart');
   expect(fixture.pageErrors).toEqual([]);
