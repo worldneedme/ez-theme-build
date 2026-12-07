@@ -26,17 +26,30 @@ jobs:
             source_commit: 6a76902407163530e9a997163e7be6ac688c8e15
             run_id: '47826925567'
           - name: isolated-source
-            source_commit: 782d112c93dae96b4d27e291d5438354245d14f4
+            source_commit: 85c0b9ac0cea7f706ff3ceecfe8b424800727006
             source: true
         browser: [webkit, chromium]
         theme: [light, dark]
+        include:
+          - target:
+              name: qa-before
+              source_commit: 782d112c93dae96b4d27e291d5438354245d14f4
+              source: true
+            browser: chromium
+            theme: light
+          - target:
+              name: qa-before
+              source_commit: 782d112c93dae96b4d27e291d5438354245d14f4
+              source: true
+            browser: chromium
+            theme: dark
     env:
       QA_DIST: ${{ github.workspace }}/site/dist
       QA_THEME: ${{ matrix.theme }}
       QA_TARGET: ${{ matrix.target.name }}
       QA_APP_ORIGIN: ${{ matrix.target.source && 'http://127.0.0.1:4173' || 'https://ez1105-hark-demo.vercel.app' }}
       QA_SERVE_SOURCE: ${{ matrix.target.source && '1' || '0' }}
-      QA_REPEATS: ${{ matrix.target.source && '3' || '1' }}
+      QA_REPEATS: ${{ matrix.target.name == 'isolated-source' && '3' || '1' }}
 
     steps:
       - uses: actions/checkout@v4

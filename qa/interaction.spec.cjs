@@ -3,6 +3,8 @@ const { test, expect } = require('@playwright/test');
 const runnerOrigin = 'http://127.0.0.1:4173';
 const origin = process.env.QA_APP_ORIGIN;
 const serveSource = process.env.QA_SERVE_SOURCE === '1';
+const target = process.env.QA_TARGET;
+const fixedSource = target === 'isolated-source';
 const theme = process.env.QA_THEME;
 const email = 'preview@example.test';
 const password = 'fixture-password-2026';
@@ -13,7 +15,13 @@ const commonConfig = {
 };
 const user = { email, plan_id: 101, balance: 0, commission_balance: 0 };
 const plan = {
-  id: 101, name: 'Fixture Ultra', content: '<p id="fixture-plan-id" style="padding: 2px"><strong>Fixture feature</strong></p><p>推荐</p>',
+  id: 101, name: 'Fixture Ultra',
+  content: [
+    '<p id="fixture-plan-id" style="padding: 2px"><strong>Fixture feature</strong></p>',
+    '<p><span class="fixture-route" style="background: linear-gradient(95deg, rgb(0, 98, 176), #8c245e); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font: 700 16px Georgia, serif; display: inline-block; padding: 7px">高速线路 · Premium routes</span></p>',
+    '<p><span class="fixture-fallback" style="background-image: url(/fixture-assets/texture.png); background-clip: text; color: transparent; -webkit-text-fill-color: transparent; font-weight: 600; position: relative">备用线路 · Backup routes</span></p>',
+    '<p>推荐</p>'
+  ].join(''),
   transfer_enable: 100, month_price: 1000, quarter_price: 2500,
   half_year_price: null, year_price: null, two_year_price: null, three_year_price: null,
   onetime_price: null, reset_price: null, capacity_limit: null
@@ -48,6 +56,8 @@ async function useFixtures(page, layout = 'split') {
             ...value.API_CONFIG, urlMode: 'static',
             staticBaseUrl: [origin + '/fixture-api'], showCheckBackend: false
           },
+          PANEL_TYPE: 'Xiao-V2board',
+          DASHBOARD_CONFIG: { ...value.DASHBOARD_CONFIG, showOnlineDevicesLimit: true },
           AUTH_LAYOUT_CONFIG: { ...value.AUTH_LAYOUT_CONFIG, layoutType: layout },
           AUTH_CONFIG: { ...value.AUTH_CONFIG, autoAgreeTerms: false, popup: { enabled: false } }
         };
@@ -103,7 +113,7 @@ async function useFixtures(page, layout = 'split') {
         data = user;
         break;
       case '/user/getSubscribe':
-        data = { ...user, plan, u: 128, d: 256, transfer_enable: 107374182400 };
+        data = { ...user, plan, u: 128, d: 256, transfer_enable: 107374182400, alive_ip: 1, device_limit: 8 };
         break;
       case '/user/getStat':
         data = [0, 0, 0];
@@ -176,6 +186,28 @@ test('login form submits into a real dashboard and the subscription card respond
   await notice.locator('.popup-close-btn').click();
   await expect(notice).toBeHidden();
   await saveScreenshot(page, testInfo, 'dashboard');
+  if (!isMobile) {
+    const card = page.locator('.subscription-card');
+    await expect(card).toHaveAttribute('data-desktop-plan-tier', '6');
+    const device = card.locator('.subscription-info > .info-item').filter({ hasText: '1 / 8' });
+    await expect(device).toBeVisible();
+    const layers = await device.evaluate(tile => {
+      const card = tile.closest('.subscription-card');
+      const artwork = getComputedStyle(card, '::before');
+      const body = getComputedStyle(card.querySelector(':scope > .card-body'));
+      const glass = getComputedStyle(tile);
+      return {
+        image: artwork.backgroundImage,
+        artworkLayer: Number(artwork.zIndex),
+        bodyLayer: Number(body.zIndex),
+        backdrop: glass.backdropFilter || glass.webkitBackdropFilter
+      };
+    });
+    expect(layers.image).toContain('tier-card-4-ultra.svg');
+    expect(layers.bodyLayer).toBeGreaterThan(layers.artworkLayer);
+    expect(layers.backdrop).toBe(fixedSource ? 'blur(6px)' : 'none');
+    await saveScreenshot(card, testInfo, 'dashboard-device-glass');
+  }
   const chart = page.locator('.traffic-chart');
   await expect(chart.locator('canvas').first()).toBeVisible();
   await chart.scrollIntoViewIfNeeded();
@@ -247,8 +279,35 @@ test('bottom navigation leads to shop, filter changes cards, purchase opens orde
   expect(fixture.pageErrors).toEqual([]);
 });
 
-test('plan descriptions preserve rich text while enforcing the attribute allow-list', async ({ page }) => {
-  test.skip(!serveSource, 'The immutable reference builds predate the HTML fix.');
+async function checkPlanTypography(details) {
+  await expect(details.locator('strong')).toHaveText('Fixture feature');
+  const gradient = details.locator('.fixture-route');
+  await expect(gradient).toBeVisible();
+
+  if (target === 'qa-before') {
+    await expect(gradient).toHaveCSS('background-image', 'none');
+    await expect(gradient).not.toHaveAttribute('style', /.+/);
+  } else {
+    await expect(gradient).toHaveCSS('background-image', /^linear-gradient\(/);
+    await expect(gradient).toHaveCSS('background-clip', 'text');
+    await expect(gradient).toHaveCSS('-webkit-text-fill-color', 'rgba(0, 0, 0, 0)');
+    await expect(gradient).toHaveCSS('font-family', /Georgia/);
+    await expect(gradient).toHaveCSS('font-size', '16px');
+    await expect(gradient).toHaveCSS('font-weight', '700');
+  }
+
+  if (serveSource) await expect(details.locator('#fixture-plan-id')).toHaveCount(0);
+  if (fixedSource) {
+    await expect(gradient).not.toHaveAttribute('style', /padding/);
+    const fallback = details.locator('.fixture-fallback');
+    await expect(fallback).toHaveCSS('background-image', 'none');
+    await expect(fallback).toHaveCSS('font-weight', '600');
+    await expect(fallback).not.toHaveAttribute('style', /position|background-clip|text-fill-color|transparent/);
+  }
+}
+
+test('compares plan gradients and typography in both shop and order confirmation', async ({ page }, testInfo) => {
+  test.skip(target === 'production-baseline', 'The pre-fix source and prior DEMO serve as the typography comparisons.');
   await useFixtures(page);
   await login(page);
   await page.locator('.slide-tabs-nav a[href="#/shop"]').click();
@@ -258,13 +317,13 @@ test('plan descriptions preserve rich text while enforcing the attribute allow-l
   await expect(shopNotice).toBeHidden();
   const card = page.locator('.plans-wrapper .plan-card').first();
   const details = card.locator('.html-content');
-  await expect(details.locator('strong')).toHaveText('Fixture feature');
-  await expect(details.locator('#fixture-plan-id, [style]')).toHaveCount(0);
+  await checkPlanTypography(details);
   await expect(card.locator('.shop-recommend-pill')).toHaveText('推荐');
+  await saveScreenshot(details, testInfo, 'shop-plan-typography');
   await card.locator('.btn-purchase').click();
   const orderDetails = page.locator('.order-confirm-container .html-content');
-  await expect(orderDetails.locator('strong')).toHaveText('Fixture feature');
-  await expect(orderDetails.locator('#fixture-plan-id, [style]')).toHaveCount(0);
+  await checkPlanTypography(orderDetails);
+  await saveScreenshot(orderDetails, testInfo, 'order-plan-typography');
 });
 
 test('snow pauses and resumes when reduced motion changes mid-session', async ({ page }) => {
