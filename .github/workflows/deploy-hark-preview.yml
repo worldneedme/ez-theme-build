@@ -8,6 +8,11 @@ on:
         required: true
         default: 'ez1122-dist-hark'
         type: string
+      existing_deploy_id:
+        description: 'Existing Vercel deploy ID'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +35,7 @@ jobs:
       - name: Upload dist & create Vercel preview deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          EXISTING_ID: ${{ inputs.existing_deploy_id }}
         shell: bash
         run: |
           python3 - << 'PYEOF'
@@ -72,37 +78,42 @@ jobs:
                       raise
               raise RuntimeError(f"Upload failed: {rel}")
 
-          files_payload = []
-          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-              for res in ex.map(upload_one, entries):
-                  files_payload.append(res)
+          existing_id = os.environ.get("EXISTING_ID", "").strip()
+          if existing_id:
+              did = existing_id
+              url = ""
+          else:
+              files_payload = []
+              with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+                  for res in ex.map(upload_one, entries):
+                      files_payload.append(res)
 
-          dep_body = json.dumps({
-              "name": proj_name,
-              "project": proj_id,
-              "files": files_payload,
-              "projectSettings": {"framework": None}
-          }).encode("utf-8")
+              dep_body = json.dumps({
+                  "name": proj_name,
+                  "project": proj_id,
+                  "files": files_payload,
+                  "projectSettings": {"framework": None}
+              }).encode("utf-8")
 
-          req = urllib.request.Request(
-              "https://api.vercel.com/v13/deployments", data=dep_body, method="POST",
-              headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "User-Agent": "ez-preview-ci"}
-          )
-          with urllib.request.urlopen(req, timeout=60) as r:
-              dep = json.loads(r.read().decode("utf-8"))
+              req = urllib.request.Request(
+                  "https://api.vercel.com/v13/deployments", data=dep_body, method="POST",
+                  headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "User-Agent": "ez-preview-ci"}
+              )
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  dep = json.loads(r.read().decode("utf-8"))
 
-          did = dep.get("id") or dep.get("uid")
-          url = dep.get("url", "")
-          for _ in range(40):
-              req = urllib.request.Request(f"https://api.vercel.com/v13/deployments/{did}", headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-preview-ci"})
-              with urllib.request.urlopen(req, timeout=25) as r:
-                  st = json.loads(r.read().decode("utf-8"))
-              if st.get("readyState") == "READY":
-                  url = st.get("url", url)
-                  break
-              if st.get("readyState") in ("ERROR", "CANCELED"):
-                  raise RuntimeError(f"Vercel deploy failed: {st}")
-              time.sleep(3)
+              did = dep.get("id") or dep.get("uid")
+              url = dep.get("url", "")
+              for _ in range(40):
+                  req = urllib.request.Request(f"https://api.vercel.com/v13/deployments/{did}", headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-preview-ci"})
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      st = json.loads(r.read().decode("utf-8"))
+                  if st.get("readyState") == "READY":
+                      url = st.get("url", url)
+                      break
+                  if st.get("readyState") in ("ERROR", "CANCELED"):
+                      raise RuntimeError(f"Vercel deploy failed: {st}")
+                  time.sleep(3)
 
           alias = "ez1105-hark-minimal.vercel.app"
           areq = urllib.request.Request(
