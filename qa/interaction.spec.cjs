@@ -211,24 +211,9 @@ test('login form submits into a real dashboard and the subscription card respond
   const fixture = await useFixtures(page, 'split', chatwoot);
   await login(page);
   expect(fixture.writes).toContain('/passport/auth/login');
-  if (isMobile) {
-    const subscription = page.locator('.subscription-card .subscription-info');
-    await expect(subscription).toHaveClass(/mobile-collapsed/);
-    await subscription.locator('.info-item-main').click();
-    await expect(subscription).not.toHaveClass(/mobile-collapsed/);
-    await subscription.locator('.info-item-main').click();
-    await expect(subscription).toHaveClass(/mobile-collapsed/);
-  }
-  await page.locator('.notice-nav .btn-notice').nth(1).click();
-  const notice = page.locator('.notice-modal');
-  await expect(notice).toContainText('Fixture announcement details');
-  await saveScreenshot(page, testInfo, 'dashboard-notice');
-  await notice.locator('.popup-close-btn').click();
-  await expect(notice).toBeHidden();
-  await saveScreenshot(page, testInfo, 'dashboard');
   if (chatwoot) {
     const bubble = page.getByRole('button', { name: 'Open chat window' });
-    await expect(bubble).toBeVisible();
+    await expect(bubble).toBeInViewport();
     await expect(bubble).toHaveCSS('position', 'fixed');
     if (fixedSource) {
       const tint = theme === 'dark' ? 'rgba(31, 47, 69, 0.52)' : 'rgba(223, 237, 252, 0.56)';
@@ -255,6 +240,21 @@ test('login form submits into a real dashboard and the subscription card respond
     await panel.getByRole('button', { name: 'Close chat' }).click();
     await expect(panel).toBeHidden();
   }
+  if (isMobile) {
+    const subscription = page.locator('.subscription-card .subscription-info');
+    await expect(subscription).toHaveClass(/mobile-collapsed/);
+    await subscription.locator('.info-item-main').click();
+    await expect(subscription).not.toHaveClass(/mobile-collapsed/);
+    await subscription.locator('.info-item-main').click();
+    await expect(subscription).toHaveClass(/mobile-collapsed/);
+  }
+  await page.locator('.notice-nav .btn-notice').nth(1).click();
+  const notice = page.locator('.notice-modal');
+  await expect(notice).toContainText('Fixture announcement details');
+  await saveScreenshot(page, testInfo, 'dashboard-notice');
+  await notice.locator('.popup-close-btn').click();
+  await expect(notice).toBeHidden();
+  await saveScreenshot(page, testInfo, 'dashboard');
   if (!isMobile) {
     const card = page.locator('.subscription-card');
     await expect(card).toHaveAttribute('data-desktop-plan-tier', '6');
