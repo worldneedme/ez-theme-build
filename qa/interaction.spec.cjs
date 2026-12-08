@@ -152,7 +152,7 @@ async function useFixtures(page, layout = 'split', chatwoot = false) {
         data = user;
         break;
       case '/user/getSubscribe':
-        data = { ...user, plan, u: 128, d: 256, transfer_enable: 107374182400, alive_ip: 1, device_limit: 8 };
+        data = { ...user, plan, u: 128, d: 256, transfer_enable: 107374182400, reset_day: 12, alive_ip: 1, device_limit: 8 };
         break;
       case '/user/getStat':
         data = [0, 0, 0];
@@ -258,7 +258,9 @@ test('login form submits into a real dashboard and the subscription card respond
   if (!isMobile) {
     const card = page.locator('.subscription-card');
     await expect(card).toHaveAttribute('data-desktop-plan-tier', '6');
-    const device = card.locator('.subscription-info > .info-item').filter({ hasText: '1 / 8' });
+    const tiles = card.locator('.subscription-info > .info-item');
+    await expect(tiles).toHaveCount(5);
+    const device = tiles.filter({ hasText: '1 / 8' });
     await expect(device).toBeVisible();
     const layers = await device.evaluate(tile => {
       const card = tile.closest('.subscription-card');
@@ -282,7 +284,28 @@ test('login form submits into a real dashboard and the subscription card respond
         : 'rgba(242, 248, 255, 0.56)';
       await expect(device).toHaveCSS('background-color', expectedBackground);
     }
-    await saveScreenshot(card, testInfo, 'dashboard-device-glass');
+    const captureCard = name => card.screenshot({ path: testInfo.outputPath(name + '.jpg'), quality: 95, animations: 'disabled' });
+    await captureCard('dashboard-device-glass');
+    if (process.env.QA_SUBSCRIPTION_PROBE === '1' && theme === 'dark') {
+      const layout = await card.evaluate(card => {
+        const origin = card.getBoundingClientRect();
+        return {
+          background: getComputedStyle(card).backgroundColor,
+          tiles: [...card.querySelectorAll('.subscription-info > .info-item')].map(tile => {
+            const rect = tile.getBoundingClientRect();
+            return { x: rect.x - origin.x, y: rect.y - origin.y, width: rect.width, height: rect.height,
+              background: getComputedStyle(tile).backgroundColor };
+          })
+        };
+      });
+      console.log('EZ_SUBSCRIPTION_LAYOUT', JSON.stringify(layout));
+      const noArt = await page.addStyleTag({ content: '.subscription-card[data-desktop-plan-tier]::before { visibility: hidden !important; }' });
+      await captureCard('dashboard-no-silk');
+      await noArt.evaluate(style => style.remove());
+      const noFrost = await page.addStyleTag({ content: '.subscription-device-limit { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }' });
+      await captureCard('dashboard-no-device-frost');
+      await noFrost.evaluate(style => style.remove());
+    }
   }
   const chart = page.locator('.traffic-chart');
   await expect(chart.locator('canvas').first()).toBeVisible();
