@@ -17,11 +17,32 @@ jobs:
       fail-fast: false
       matrix:
         target:
+          - name: production-baseline
+            dist_commit: 72d084914c3ea11b38e08538028697bc618d7eff
+            source_commit: 31a29c493639bc551399665dcc6d10e361af9c29
+            run_id: '47769370893'
+          - name: demo-candidate
+            dist_commit: 5201a0562bcd479f7228240a4692fe78f0c3fcff
+            source_commit: 6a76902407163530e9a997163e7be6ac688c8e15
+            run_id: '47826925567'
           - name: isolated-source
-            source_commit: 2f0192979f543e7001c34aa13525ef986307e537
+            source_commit: 7f12acbff67004821201a0a3fbe5fbe82efee7f8
             source: true
-        browser: [chromium]
+        browser: [webkit, chromium]
         theme: [light, dark]
+        include:
+          - target:
+              name: qa-before
+              source_commit: 782d112c93dae96b4d27e291d5438354245d14f4
+              source: true
+            browser: chromium
+            theme: light
+          - target:
+              name: qa-before
+              source_commit: 782d112c93dae96b4d27e291d5438354245d14f4
+              source: true
+            browser: chromium
+            theme: dark
     env:
       QA_DIST: ${{ github.workspace }}/site/dist
       QA_THEME: ${{ matrix.theme }}
@@ -29,7 +50,6 @@ jobs:
       QA_APP_ORIGIN: ${{ matrix.target.source && 'http://127.0.0.1:4173' || 'https://ez1105-hark-demo.vercel.app' }}
       QA_SERVE_SOURCE: ${{ matrix.target.source && '1' || '0' }}
       QA_REPEATS: ${{ matrix.target.name == 'isolated-source' && '3' || '1' }}
-      QA_SUBSCRIPTION_PROBE: '1'
 
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +103,7 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
           NODE_PATH: ${{ runner.temp }}/ez-qa/node_modules
-        run: "$RUNNER_TEMP/ez-qa/node_modules/.bin/playwright test --config qa/playwright.config.cjs --project \"$BROWSER\" --grep 'login form submits'"
+        run: "$RUNNER_TEMP/ez-qa/node_modules/.bin/playwright test --config qa/playwright.config.cjs --project \"$BROWSER\" --repeat-each \"$QA_REPEATS\""
 
       - name: Record screenshot and report checksums
         if: ${{ !cancelled() }}

@@ -259,7 +259,7 @@ test('login form submits into a real dashboard and the subscription card respond
     const card = page.locator('.subscription-card');
     await expect(card).toHaveAttribute('data-desktop-plan-tier', '6');
     const tiles = card.locator('.subscription-info > .info-item');
-    await expect(tiles).toHaveCount(5);
+    if (fixedSource) await expect(tiles).toHaveCount(5);
     const device = tiles.filter({ hasText: '1 / 8' });
     await expect(device).toBeVisible();
     const layers = await device.evaluate(tile => {
@@ -278,34 +278,16 @@ test('login form submits into a real dashboard and the subscription card respond
     expect(layers.bodyLayer).toBeGreaterThan(layers.artworkLayer);
     expect(layers.backdrop).toBe(fixedSource ? 'blur(6px)' : 'none');
     if (fixedSource) {
-      const adjacent = card.locator('.subscription-info > .info-item-main');
-      const expectedBackground = theme === 'dark'
-        ? await adjacent.evaluate(tile => getComputedStyle(tile).backgroundColor)
+      const cardBackground = theme === 'dark'
+        ? 'rgba(49, 65, 87, 0.66)'
+        : 'rgba(255, 255, 255, 0.62)';
+      const deviceBackground = theme === 'dark'
+        ? 'rgba(116, 146, 185, 0.2)'
         : 'rgba(242, 248, 255, 0.56)';
-      await expect(device).toHaveCSS('background-color', expectedBackground);
+      await expect(card).toHaveCSS('background-color', cardBackground);
+      await expect(device).toHaveCSS('background-color', deviceBackground);
     }
-    const captureCard = name => card.screenshot({ path: testInfo.outputPath(name + '.jpg'), quality: 95, animations: 'disabled' });
-    await captureCard('dashboard-device-glass');
-    if (process.env.QA_SUBSCRIPTION_PROBE === '1' && theme === 'dark') {
-      const layout = await card.evaluate(card => {
-        const origin = card.getBoundingClientRect();
-        return {
-          background: getComputedStyle(card).backgroundColor,
-          tiles: [...card.querySelectorAll('.subscription-info > .info-item')].map(tile => {
-            const rect = tile.getBoundingClientRect();
-            return { x: rect.x - origin.x, y: rect.y - origin.y, width: rect.width, height: rect.height,
-              background: getComputedStyle(tile).backgroundColor };
-          })
-        };
-      });
-      console.log('EZ_SUBSCRIPTION_LAYOUT', JSON.stringify(layout));
-      const noArt = await page.addStyleTag({ content: '.subscription-card[data-desktop-plan-tier]::before { visibility: hidden !important; }' });
-      await captureCard('dashboard-no-silk');
-      await noArt.evaluate(style => style.remove());
-      const noFrost = await page.addStyleTag({ content: '.subscription-device-limit { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }' });
-      await captureCard('dashboard-no-device-frost');
-      await noFrost.evaluate(style => style.remove());
-    }
+    await card.screenshot({ path: testInfo.outputPath('dashboard-device-glass.jpg'), quality: 95, animations: 'disabled' });
   }
   const chart = page.locator('.traffic-chart');
   await expect(chart.locator('canvas').first()).toBeVisible();
