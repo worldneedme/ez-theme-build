@@ -1,0 +1,403 @@
+name: Deploy Loyalty Plan A DEMO Preview & 3-Round E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      dist_branch:
+        description: 'Private distribution branch (default: ez1122-dist-loyalty-demo)'
+        required: true
+        default: 'ez1122-dist-loyalty-demo'
+        type: string
+      alias_host:
+        description: 'Dedicated Vercel preview alias host'
+        required: true
+        default: 'ez1105-loyalty-demo.vercel.app'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-and-e2e:
+    name: Deploy Preview & 3-Round Playwright E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout private dist branch
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.dist_branch }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify dist integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in INFO.txt SHA256SUMS dist/index.html dist/SOURCE_COMMIT dist/SMOKE_RESULT.txt; do
+            test -s "$f" || { echo "Missing required file: $f"; exit 1; }
+          done
+          cat INFO.txt
+          cat dist/SMOKE_RESULT.txt
+          grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
+          bad=$(find dist -type f \( -iname 'password.php' -o -iname '.env' -o -iname '.env.*' \))
+          if [ -n "$bad" ]; then
+            echo "Forbidden file found in dist: $bad"
+            exit 1
+          fi
+          echo "DIST_INTEGRITY_OK"
+
+      - name: Deploy preview to Vercel (429-safe delta + inline fallback)
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          ALIAS_HOST: ${{ inputs.alias_host }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import time
+          import urllib.error
+          import urllib.request
+
+          tok = os.environ["VERCEL_TOKEN"].strip()
+          alias = os.environ["ALIAS_HOST"].strip()
+          proj_id = "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS"
+          proj_name = "ez1105-hark-demo"
+          assert alias != "ez1105-hark-demo.vercel.app", "Refusing to overwrite main DEMO production alias"
+          assert alias != "ez1105-hark-minimal.vercel.app", "Refusing to overwrite hark minimal preview alias"
+
+          dist_dir = pathlib.Path("dist").resolve()
+          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt"}
+          skip_exts = (".zip", ".rar", ".7z", ".tar.gz")
+
+          entries = []
+          by_sha = {}
+          for p in sorted(dist_dir.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(dist_dir).as_posix()
+              if rel in skip_root or any(rel.lower().endswith(ext) for ext in skip_exts):
+                  continue
+              data = p.read_bytes()
+              sha1 = hashlib.sha1(data).hexdigest()
+              item = {"file": rel, "data": data, "sha": sha1, "size": len(data)}
+              entries.append(item)
+              by_sha.setdefault(sha1, []).append(item)
+
+          print(f"Prepared {len(entries)} files ({len(by_sha)} unique SHA-1s)", flush=True)
+
+          def post_deployment(files_payload):
+              dep_body = json.dumps({
+                  "name": proj_name,
+                  "project": proj_id,
+                  "files": files_payload,
+                  "projectSettings": {
+                      "framework": None,
+                      "buildCommand": None,
+                      "installCommand": None,
+                      "outputDirectory": None,
+                  },
+              }).encode("utf-8")
+              req = urllib.request.Request(
+                  "https://api.vercel.com/v13/deployments",
+                  data=dep_body,
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {tok}",
+                      "Content-Type": "application/json",
+                      "User-Agent": "ez-loyalty-demo-ci",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as r:
+                      return 200, json.loads(r.read().decode("utf-8", errors="replace"))
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode("utf-8", errors="replace")
+                  try:
+                      parsed = json.loads(raw)
+                  except Exception:
+                      parsed = {"raw": raw[:500]}
+                  return e.code, parsed
+
+          inline_shas = set()
+
+          def build_files_payload():
+              out = []
+              for item in entries:
+                  if item["sha"] in inline_shas:
+                      out.append({
+                          "file": item["file"],
+                          "data": base64.b64encode(item["data"]).decode("ascii"),
+                          "encoding": "base64",
+                      })
+                  else:
+                      out.append({
+                          "file": item["file"],
+                          "sha": item["sha"],
+                          "size": item["size"],
+                      })
+              return out
+
+          status, resp = post_deployment(build_files_payload())
+          if status != 200:
+              err = resp.get("error", {}) if isinstance(resp, dict) else {}
+              missing = err.get("missing") or []
+              if status == 400 and err.get("code") == "missing_files" and missing:
+                  print(f"Vercel requested {len(missing)} missing files (delta only!)", flush=True)
+                  rate_limited = False
+                  uploaded = 0
+                  for sha1 in missing:
+                      if rate_limited:
+                          inline_shas.add(sha1)
+                          continue
+                      sample = by_sha[sha1][0]
+                      req = urllib.request.Request(
+                          "https://api.vercel.com/v2/files",
+                          data=sample["data"],
+                          method="POST",
+                          headers={
+                              "Authorization": f"Bearer {tok}",
+                              "Content-Type": "application/octet-stream",
+                              "Content-Length": str(sample["size"]),
+                              "x-vercel-digest": sha1,
+                              "User-Agent": "ez-loyalty-demo-ci",
+                          },
+                      )
+                      try:
+                          with urllib.request.urlopen(req, timeout=45) as r:
+                              uploaded += 1
+                      except urllib.error.HTTPError as e:
+                          if e.code == 409:
+                              uploaded += 1
+                          elif e.code == 429:
+                              print(f"Vercel /v2/files HTTP 429 encountered after {uploaded} uploads; switching remaining {len(missing) - uploaded} missing files to inline base64", flush=True)
+                              rate_limited = True
+                              inline_shas.add(sha1)
+                          else:
+                              body = e.read().decode("utf-8", errors="replace")[:200]
+                              print(f"Vercel /v2/files HTTP {e.code} ({body}); falling back to inline base64 for {sample['file']}", flush=True)
+                              inline_shas.add(sha1)
+                  print(f"Delta summary: uploaded={uploaded}, inlined={len(inline_shas)}", flush=True)
+                  status, resp = post_deployment(build_files_payload())
+              if status != 200:
+                  raise RuntimeError(f"Vercel deployment creation failed HTTP {status}: {json.dumps(resp)[:500]}")
+
+          did = resp.get("id") or resp.get("uid")
+          url = resp.get("url", "")
+          assert did, f"Missing deployment id in response: {resp}"
+          print(f"DEPLOY_ID={did} RAW_URL={url}", flush=True)
+
+          for attempt in range(45):
+              req = urllib.request.Request(
+                  f"https://api.vercel.com/v13/deployments/{did}",
+                  headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-loyalty-demo-ci"},
+              )
+              with urllib.request.urlopen(req, timeout=25) as r:
+                  st = json.loads(r.read().decode("utf-8", errors="replace"))
+              state = st.get("readyState")
+              if state == "READY":
+                  url = st.get("url", url)
+                  break
+              if state in ("ERROR", "CANCELED"):
+                  raise RuntimeError(f"Vercel deployment failed: {st}")
+              time.sleep(2)
+          else:
+              raise RuntimeError(f"Timed out waiting for deployment {did} READY")
+
+          preview_url = f"https://{url}" if url and not url.startswith("http") else url
+          areq = urllib.request.Request(
+              f"https://api.vercel.com/v2/deployments/{did}/aliases",
+              data=json.dumps({"alias": alias}).encode("utf-8"),
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {tok}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "ez-loyalty-demo-ci",
+              },
+          )
+          try:
+              with urllib.request.urlopen(areq, timeout=30) as ar:
+                  aresp = json.loads(ar.read().decode("utf-8", errors="replace"))
+              print(f"ALIAS_ASSIGNED={aresp.get('alias')} old={aresp.get('oldDeploymentId')}", flush=True)
+              preview_url = f"https://{alias}"
+          except urllib.error.HTTPError as e:
+              print(f"ALIAS_WARN HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:250]}", flush=True)
+
+          expected_index_sha = hashlib.sha256((dist_dir / "index.html").read_bytes()).hexdigest()
+          for attempt in range(25):
+              try:
+                  req = urllib.request.Request(
+                      f"{preview_url}/?_ready={did}_{attempt}",
+                      headers={"Cache-Control": "no-cache", "User-Agent": "ez-loyalty-demo-ci"},
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      body = r.read()
+                      got_sha = hashlib.sha256(body).hexdigest()
+                      if r.status == 200 and got_sha == expected_index_sha:
+                          print(f"PREVIEW_READY url={preview_url} index_sha256={got_sha}", flush=True)
+                          break
+              except Exception as e:
+                  print(f"WAIT_PREVIEW attempt={attempt+1}: {e}", flush=True)
+              time.sleep(2)
+          else:
+              raise RuntimeError(f"Preview URL {preview_url} did not match expected index SHA {expected_index_sha}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"deploy_id={did}\n")
+              out.write(f"preview_url={preview_url}\n")
+              out.write(f"index_sha256={expected_index_sha}\n")
+          PYEOF
+
+      - name: Setup Node.js 22 & Playwright Chromium
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright Chromium for live DEMO E2E
+        run: |
+          mkdir -p /tmp/pw-e2e
+          cd /tmp/pw-e2e
+          npm init -y >/dev/null
+          npm install --no-save playwright >/dev/null
+          npx playwright install --with-deps chromium
+
+      - name: Run 3-round real-browser Playwright E2E on live DEMO
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
+        run: |
+          cat << 'EOF' > /tmp/pw-e2e/run_e2e.mjs
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const baseUrl = process.env.PREVIEW_URL.replace(/\/+$/, '');
+          const deployId = process.env.DEPLOY_ID;
+          const browser = await chromium.launch({ headless: true });
+
+          try {
+            for (let round = 1; round <= 3; round++) {
+              // --- Scenario A: Reward earned (12/12) popup + banner + OrderConfirm pricing + coupon switch ---
+              const ctxReward = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+              const page = await ctxReward.newPage();
+              const pageErrors = [];
+              page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+              await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'networkidle', timeout: 45000 });
+              await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
+
+              const modalOpen = await page.locator('dialog.hark-dialog[open]').count();
+              assert.equal(modalOpen, 1, `round ${round}: expected open HarkDialog modal`);
+              const modalText = await page.locator('[data-testid="loyalty-modal"]').innerText();
+              assert.ok(modalText.includes('已获赠 1 次'), `round ${round}: modal missing earned text: ${modalText}`);
+              assert.ok(modalText.includes('9 折'), `round ${round}: modal missing 9折: ${modalText}`);
+              assert.ok(modalText.includes('2027-01-07'), `round ${round}: modal missing expiry date: ${modalText}`);
+
+              const bannerText = await page.locator('[data-testid="loyalty-banner"]').innerText();
+              assert.ok(bannerText.includes('已获赠 1 次'), `round ${round}: banner missing earned text: ${bannerText}`);
+
+              // Click "去续费" in modal -> OrderConfirm
+              await page.click('[data-testid="loyalty-modal-renew-btn"]');
+              await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
+              const checkoutUrl = page.url();
+              assert.ok(checkoutUrl.includes('/order-confirm'), `round ${round}: did not navigate to /order-confirm: ${checkoutUrl}`);
+
+              // 1-year: 615.60 -> 583.20 (-32.40)
+              const yearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const yearDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+              const yearTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(yearMsg.includes('已自动使用老用户 9 折'), `round ${round}: year msg mismatch: ${yearMsg}`);
+              assert.ok(yearMsg.includes('615.60') && yearMsg.includes('583.20'), `round ${round}: year prices mismatch: ${yearMsg}`);
+              assert.ok(yearDiscount.includes('32.40'), `round ${round}: year discount mismatch: ${yearDiscount}`);
+              assert.ok(yearTotal.includes('583.20'), `round ${round}: year total mismatch: ${yearTotal}`);
+
+              // Month: 54.00 -> 48.60 (-5.40)
+              await page.locator('.period-card', { hasText: '54.00' }).first().click();
+              await page.waitForFunction(() => {
+                const el = document.querySelector('[data-testid="summary-total"]');
+                return el && el.textContent.includes('48.60');
+              }, { timeout: 10000 });
+              const monthMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const monthTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(monthMsg.includes('54.00') && monthMsg.includes('48.60'), `round ${round}: month msg mismatch: ${monthMsg}`);
+              assert.ok(monthTotal.includes('48.60'), `round ${round}: month total mismatch: ${monthTotal}`);
+
+              // 2-year: 1166.40 unchanged (not consumed)
+              await page.locator('.period-card', { hasText: '1166.40' }).first().click();
+              await page.waitForFunction(() => {
+                const el = document.querySelector('[data-testid="summary-total"]');
+                return el && el.textContent.includes('1166.40');
+              }, { timeout: 10000 });
+              const twoYearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const twoYearDiscountCount = await page.locator('[data-testid="summary-discount"]').count();
+              assert.ok(twoYearMsg.includes('不消耗'), `round ${round}: 2-year msg mismatch: ${twoYearMsg}`);
+              assert.equal(twoYearDiscountCount, 0, `round ${round}: 2-year must not apply extra discount`);
+
+              // Back to 1-year + apply coupon SAVE15 -> switches to coupon (550.80, no stacking) -> remove coupon -> restores 583.20
+              await page.locator('.period-card', { hasText: '615.60' }).first().click();
+              await page.waitForFunction(() => {
+                const el = document.querySelector('[data-testid="summary-total"]');
+                return el && el.textContent.includes('583.20');
+              }, { timeout: 10000 });
+              await page.fill('.coupon-field', 'SAVE15');
+              await page.click('.btn-verify');
+              await page.waitForFunction(() => {
+                const el = document.querySelector('[data-testid="summary-total"]');
+                return el && el.textContent.includes('550.80');
+              }, { timeout: 10000 });
+              const couponMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const couponTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(couponMsg.includes('已切换为优惠码抵扣') && couponMsg.includes('自动保留'), `round ${round}: coupon override msg mismatch: ${couponMsg}`);
+              assert.ok(couponTotal.includes('550.80'), `round ${round}: coupon total mismatch: ${couponTotal}`);
+
+              await page.click('.btn-remove-coupon');
+              await page.waitForFunction(() => {
+                const el = document.querySelector('[data-testid="summary-total"]');
+                return el && el.textContent.includes('583.20');
+              }, { timeout: 10000 });
+              const restoredTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(restoredTotal.includes('583.20'), `round ${round}: restored total mismatch: ${restoredTotal}`);
+              assert.equal(pageErrors.length, 0, `round ${round}: reward pageErrors=${pageErrors.join('; ')}`);
+              await ctxReward.close();
+
+              // --- Scenario B: In-progress (9/12 months) progress bar, zero popup ---
+              const ctxProg = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+              const pageProg = await ctxProg.newPage();
+              const progErrors = [];
+              pageProg.on('pageerror', (e) => progErrors.push(String(e)));
+
+              await pageProg.goto(`${baseUrl}/?loyalty_demo=progress#/dashboard`, { waitUntil: 'networkidle', timeout: 45000 });
+              await pageProg.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 });
+              const progModalCount = await pageProg.locator('dialog.hark-dialog[open]').count();
+              const progCounter = await pageProg.locator('[data-testid="loyalty-progress-counter"]').innerText();
+              const progWidth = await pageProg.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
+              assert.equal(progModalCount, 0, `round ${round}: progress mode must not open reward modal`);
+              assert.ok(progCounter.includes('9/12'), `round ${round}: progress counter mismatch: ${progCounter}`);
+              assert.equal(progWidth, '75%', `round ${round}: progress width mismatch: ${progWidth}`);
+              assert.equal(progErrors.length, 0, `round ${round}: progress pageErrors=${progErrors.join('; ')}`);
+              await ctxProg.close();
+
+              console.log(JSON.stringify({
+                event: 'DEMO_E2E_PASS',
+                round,
+                deploy_id: deployId,
+                preview_url: baseUrl,
+                modal_open: true,
+                year_price: '615.60 -> 583.20 (-32.40)',
+                month_price: '54.00 -> 48.60 (-5.40)',
+                two_year_price: '1166.40 (unconsumed)',
+                coupon_switch_SAVE15: '550.80 -> remove -> 583.20',
+                progress_bar: `${progCounter.trim()} (${progWidth})`
+              }));
+            }
+          } finally {
+            await browser.close();
+          }
+          EOF
+          node /tmp/pw-e2e/run_e2e.mjs
