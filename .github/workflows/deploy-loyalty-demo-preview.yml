@@ -8,10 +8,15 @@ on:
         required: true
         default: 'ez1122-dist-loyalty-demo'
         type: string
-      alias_host:
-        description: 'Dedicated Vercel preview alias host'
+      demo_project_name:
+        description: 'Dedicated Vercel DEMO project name (Option A)'
         required: true
-        default: 'ez1105-loyalty-demo.vercel.app'
+        default: 'ez1105-loyalty-plan-a'
+        type: string
+      alias_host:
+        description: 'Dedicated Vercel DEMO public alias host (Option A)'
+        required: true
+        default: 'ez1105-loyalty-plan-a.vercel.app'
         type: string
 
 permissions:
@@ -19,7 +24,7 @@ permissions:
 
 jobs:
   deploy-and-e2e:
-    name: Deploy Preview & 3-Round Playwright E2E
+    name: Deploy Public DEMO & 3-Round Playwright E2E
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -49,10 +54,11 @@ jobs:
           fi
           echo "DIST_INTEGRITY_OK"
 
-      - name: Deploy preview to Vercel (429-safe delta + inline fallback)
+      - name: Deploy public DEMO to Vercel (Option A dedicated project, Option B scoped-token fallback)
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DEMO_PROJECT_NAME: ${{ inputs.demo_project_name }}
           ALIAS_HOST: ${{ inputs.alias_host }}
         shell: bash
         run: |
@@ -67,11 +73,11 @@ jobs:
           import urllib.request
 
           tok = os.environ["VERCEL_TOKEN"].strip()
-          alias = os.environ["ALIAS_HOST"].strip()
-          proj_id = "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS"
-          proj_name = "ez1105-hark-demo"
-          assert alias != "ez1105-hark-demo.vercel.app", "Refusing to overwrite main DEMO production alias"
-          assert alias != "ez1105-hark-minimal.vercel.app", "Refusing to overwrite hark minimal preview alias"
+          opt_a_name = os.environ["DEMO_PROJECT_NAME"].strip()
+          opt_a_alias = os.environ["ALIAS_HOST"].strip()
+          fallback_proj_id = "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS"
+          fallback_proj_name = "ez1105-hark-demo"
+          fallback_alias = "ez1105-hark-demo.vercel.app"
 
           dist_dir = pathlib.Path("dist").resolve()
           skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt"}
@@ -91,40 +97,8 @@ jobs:
               entries.append(item)
               by_sha.setdefault(sha1, []).append(item)
 
-          print(f"Prepared {len(entries)} files ({len(by_sha)} unique SHA-1s)", flush=True)
-
-          def post_deployment(files_payload):
-              dep_body = json.dumps({
-                  "name": proj_name,
-                  "project": proj_id,
-                  "files": files_payload,
-                  "projectSettings": {
-                      "framework": None,
-                      "buildCommand": None,
-                      "installCommand": None,
-                      "outputDirectory": None,
-                  },
-              }).encode("utf-8")
-              req = urllib.request.Request(
-                  "https://api.vercel.com/v13/deployments",
-                  data=dep_body,
-                  method="POST",
-                  headers={
-                      "Authorization": f"Bearer {tok}",
-                      "Content-Type": "application/json",
-                      "User-Agent": "ez-loyalty-demo-ci",
-                  },
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=90) as r:
-                      return 200, json.loads(r.read().decode("utf-8", errors="replace"))
-              except urllib.error.HTTPError as e:
-                  raw = e.read().decode("utf-8", errors="replace")
-                  try:
-                      parsed = json.loads(raw)
-                  except Exception:
-                      parsed = {"raw": raw[:500]}
-                  return e.code, parsed
+          expected_index_sha = hashlib.sha256((dist_dir / "index.html").read_bytes()).hexdigest()
+          print(f"Prepared {len(entries)} files ({len(by_sha)} unique SHA-1s) index_sha256={expected_index_sha}", flush=True)
 
           inline_shas = set()
 
@@ -145,114 +119,199 @@ jobs:
                       })
               return out
 
-          status, resp = post_deployment(build_files_payload())
-          if status != 200:
-              err = resp.get("error", {}) if isinstance(resp, dict) else {}
-              missing = err.get("missing") or []
-              if status == 400 and err.get("code") == "missing_files" and missing:
-                  print(f"Vercel requested {len(missing)} missing files (delta only!)", flush=True)
-                  rate_limited = False
-                  uploaded = 0
-                  for sha1 in missing:
-                      if rate_limited:
-                          inline_shas.add(sha1)
-                          continue
-                      sample = by_sha[sha1][0]
-                      req = urllib.request.Request(
-                          "https://api.vercel.com/v2/files",
-                          data=sample["data"],
-                          method="POST",
-                          headers={
-                              "Authorization": f"Bearer {tok}",
-                              "Content-Type": "application/octet-stream",
-                              "Content-Length": str(sample["size"]),
-                              "x-vercel-digest": sha1,
-                              "User-Agent": "ez-loyalty-demo-ci",
-                          },
-                      )
-                      try:
-                          with urllib.request.urlopen(req, timeout=45) as r:
-                              uploaded += 1
-                      except urllib.error.HTTPError as e:
-                          if e.code == 409:
-                              uploaded += 1
-                          elif e.code == 429:
-                              print(f"Vercel /v2/files HTTP 429 encountered after {uploaded} uploads; switching remaining {len(missing) - uploaded} missing files to inline base64", flush=True)
-                              rate_limited = True
-                              inline_shas.add(sha1)
-                          else:
-                              body = e.read().decode("utf-8", errors="replace")[:200]
-                              print(f"Vercel /v2/files HTTP {e.code} ({body}); falling back to inline base64 for {sample['file']}", flush=True)
-                              inline_shas.add(sha1)
-                  print(f"Delta summary: uploaded={uploaded}, inlined={len(inline_shas)}", flush=True)
-                  status, resp = post_deployment(build_files_payload())
-              if status != 200:
-                  raise RuntimeError(f"Vercel deployment creation failed HTTP {status}: {json.dumps(resp)[:500]}")
-
-          did = resp.get("id") or resp.get("uid")
-          url = resp.get("url", "")
-          assert did, f"Missing deployment id in response: {resp}"
-          print(f"DEPLOY_ID={did} RAW_URL={url}", flush=True)
-
-          for attempt in range(45):
+          def post_deployment(name, project_id=None, target="production"):
+              payload = {
+                  "name": name,
+                  "target": target,
+                  "files": build_files_payload(),
+                  "projectSettings": {
+                      "framework": None,
+                      "buildCommand": None,
+                      "installCommand": None,
+                      "outputDirectory": None,
+                  },
+              }
+              if project_id:
+                  payload["project"] = project_id
               req = urllib.request.Request(
-                  f"https://api.vercel.com/v13/deployments/{did}",
-                  headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-loyalty-demo-ci"},
+                  "https://api.vercel.com/v13/deployments",
+                  data=json.dumps(payload).encode("utf-8"),
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {tok}",
+                      "Content-Type": "application/json",
+                      "User-Agent": "ez-loyalty-demo-ci",
+                  },
               )
-              with urllib.request.urlopen(req, timeout=25) as r:
-                  st = json.loads(r.read().decode("utf-8", errors="replace"))
-              state = st.get("readyState")
-              if state == "READY":
-                  url = st.get("url", url)
-                  break
-              if state in ("ERROR", "CANCELED"):
-                  raise RuntimeError(f"Vercel deployment failed: {st}")
-              time.sleep(2)
-          else:
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as r:
+                      return 200, json.loads(r.read().decode("utf-8", errors="replace"))
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode("utf-8", errors="replace")
+                  try:
+                      parsed = json.loads(raw)
+                  except Exception:
+                      parsed = {"raw": raw[:500]}
+                  return e.code, parsed
+
+          def upload_missing_delta(missing):
+              print(f"Vercel requested {len(missing)} missing files (delta only!)", flush=True)
+              rate_limited = False
+              uploaded = 0
+              for sha1 in missing:
+                  if rate_limited:
+                      inline_shas.add(sha1)
+                      continue
+                  sample = by_sha[sha1][0]
+                  req = urllib.request.Request(
+                      "https://api.vercel.com/v2/files",
+                      data=sample["data"],
+                      method="POST",
+                      headers={
+                          "Authorization": f"Bearer {tok}",
+                          "Content-Type": "application/octet-stream",
+                          "Content-Length": str(sample["size"]),
+                          "x-vercel-digest": sha1,
+                          "User-Agent": "ez-loyalty-demo-ci",
+                      },
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=45):
+                          uploaded += 1
+                  except urllib.error.HTTPError as e:
+                      if e.code == 409:
+                          uploaded += 1
+                      elif e.code == 429:
+                          print(f"Vercel /v2/files HTTP 429 after {uploaded} uploads; switching remaining to inline base64", flush=True)
+                          rate_limited = True
+                          inline_shas.add(sha1)
+                      else:
+                          inline_shas.add(sha1)
+              print(f"Delta summary: uploaded={uploaded}, inlined={len(inline_shas)}", flush=True)
+
+          def wait_ready(did):
+              for _ in range(45):
+                  req = urllib.request.Request(
+                      f"https://api.vercel.com/v13/deployments/{did}",
+                      headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-loyalty-demo-ci"},
+                  )
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      st = json.loads(r.read().decode("utf-8", errors="replace"))
+                  state = st.get("readyState")
+                  if state == "READY":
+                      return st
+                  if state in ("ERROR", "CANCELED"):
+                      raise RuntimeError(f"Vercel deployment {did} failed: {st}")
+                  time.sleep(2)
               raise RuntimeError(f"Timed out waiting for deployment {did} READY")
 
-          preview_url = f"https://{url}" if url and not url.startswith("http") else url
-          areq = urllib.request.Request(
-              f"https://api.vercel.com/v2/deployments/{did}/aliases",
-              data=json.dumps({"alias": alias}).encode("utf-8"),
-              method="POST",
-              headers={
-                  "Authorization": f"Bearer {tok}",
-                  "Content-Type": "application/json",
-                  "User-Agent": "ez-loyalty-demo-ci",
-              },
-          )
-          try:
-              with urllib.request.urlopen(areq, timeout=30) as ar:
-                  aresp = json.loads(ar.read().decode("utf-8", errors="replace"))
-              print(f"ALIAS_ASSIGNED={aresp.get('alias')} old={aresp.get('oldDeploymentId')}", flush=True)
-              preview_url = f"https://{alias}"
-          except urllib.error.HTTPError as e:
-              print(f"ALIAS_WARN HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:250]}", flush=True)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
 
-          expected_index_sha = hashlib.sha256((dist_dir / "index.html").read_bytes()).hexdigest()
-          for attempt in range(25):
-              try:
-                  req = urllib.request.Request(
-                      f"{preview_url}/?_ready={did}_{attempt}",
-                      headers={"Cache-Control": "no-cache", "User-Agent": "ez-loyalty-demo-ci"},
+          opener = urllib.request.build_opener(NoRedirect())
+
+          def check_public_index(base_url, did):
+              for attempt in range(15):
+                  try:
+                      req = urllib.request.Request(
+                          f"{base_url}/?_ready={did}_{attempt}",
+                          headers={"Cache-Control": "no-cache", "User-Agent": "ez-loyalty-demo-ci"},
+                      )
+                      with opener.open(req, timeout=20) as r:
+                          body = r.read()
+                          got_sha = hashlib.sha256(body).hexdigest()
+                          if r.status == 200 and got_sha == expected_index_sha:
+                              return True, r.status, got_sha
+                          print(f"CHECK_PUBLIC {base_url} attempt={attempt+1} status={r.status} sha={got_sha}", flush=True)
+                  except urllib.error.HTTPError as e:
+                      loc = e.headers.get("Location", "")
+                      print(f"CHECK_PUBLIC {base_url} attempt={attempt+1} HTTP {e.code} location={loc[:120]}", flush=True)
+                      if e.code in (301, 302, 307, 401, 403) and "sso-api" in loc:
+                          return False, e.code, "sso_protected"
+                  except Exception as e:
+                      print(f"CHECK_PUBLIC {base_url} attempt={attempt+1} err={e}", flush=True)
+                  time.sleep(2)
+              return False, 0, "timeout"
+
+          def deploy_target(mode_label, name, project_id, alias):
+              status, resp = post_deployment(name, project_id=project_id, target="production")
+              if status == 400 and isinstance(resp, dict) and resp.get("error", {}).get("code") == "missing_files":
+                  upload_missing_delta(resp["error"].get("missing") or [])
+                  status, resp = post_deployment(name, project_id=project_id, target="production")
+              if status != 200:
+                  print(f"{mode_label}_POST_FAILED HTTP {status}: {json.dumps(resp)[:400]}", flush=True)
+                  return None, None, status
+              did = resp.get("id") or resp.get("uid")
+              st = wait_ready(did)
+              aliases = st.get("alias") or []
+              raw_url = st.get("url") or ""
+              print(f"{mode_label}_READY DEPLOY_ID={did} RAW_URL={raw_url} ALIASES={aliases}", flush=True)
+              chosen_host = alias
+              if alias not in aliases:
+                  areq = urllib.request.Request(
+                      f"https://api.vercel.com/v2/deployments/{did}/aliases",
+                      data=json.dumps({"alias": alias}).encode("utf-8"),
+                      method="POST",
+                      headers={
+                          "Authorization": f"Bearer {tok}",
+                          "Content-Type": "application/json",
+                          "User-Agent": "ez-loyalty-demo-ci",
+                      },
                   )
-                  with urllib.request.urlopen(req, timeout=20) as r:
-                      body = r.read()
-                      got_sha = hashlib.sha256(body).hexdigest()
-                      if r.status == 200 and got_sha == expected_index_sha:
-                          print(f"PREVIEW_READY url={preview_url} index_sha256={got_sha}", flush=True)
-                          break
-              except Exception as e:
-                  print(f"WAIT_PREVIEW attempt={attempt+1}: {e}", flush=True)
-              time.sleep(2)
-          else:
-              raise RuntimeError(f"Preview URL {preview_url} did not match expected index SHA {expected_index_sha}")
+                  try:
+                      with urllib.request.urlopen(areq, timeout=30) as ar:
+                          aresp = json.loads(ar.read().decode("utf-8", errors="replace"))
+                          chosen_host = aresp.get("alias") or alias
+                          print(f"{mode_label}_ALIAS_ASSIGNED={chosen_host} old={aresp.get('oldDeploymentId')}", flush=True)
+                  except urllib.error.HTTPError as e:
+                      err_txt = e.read().decode("utf-8", errors="replace")[:250]
+                      print(f"{mode_label}_ALIAS_WARN HTTP {e.code}: {err_txt}", flush=True)
+                      if aliases:
+                          chosen_host = aliases[0]
+                      elif raw_url:
+                          chosen_host = raw_url
+              candidates = []
+              for h in [chosen_host] + list(aliases) + ([raw_url] if raw_url else []):
+                  if h and h not in candidates:
+                      candidates.append(h)
+              for host in candidates:
+                  url = f"https://{host}" if not host.startswith("http") else host
+                  ok, st_code, info = check_public_index(url, did)
+                  if ok:
+                      return did, url, 200
+                  print(f"{mode_label}_CANDIDATE_FAILED url={url} status={st_code} info={info}", flush=True)
+              return did, None, 302
 
+          deploy_mode = "OPTION_A"
+          rollback_id = ""
+          did, preview_url, code = deploy_target("OPTION_A", opt_a_name, None, opt_a_alias)
+
+          if not preview_url:
+              print(f"Option A did not yield a public HTTP 200 URL (code={code}); falling back to Option B ({fallback_alias})", flush=True)
+              deploy_mode = "OPTION_B"
+              req_prev = urllib.request.Request(
+                  f"https://api.vercel.com/v6/deployments?projectId={fallback_proj_id}&target=production&limit=10",
+                  headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-loyalty-demo-ci"},
+              )
+              with urllib.request.urlopen(req_prev, timeout=25) as r:
+                  prev_obj = json.loads(r.read().decode("utf-8", errors="replace"))
+              prev_ready = [d for d in prev_obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
+              if prev_ready:
+                  rollback_id = prev_ready[0].get("uid") or prev_ready[0].get("id") or ""
+              print(f"ROLLBACK_DEMO_DEPLOYMENT_ID={rollback_id}", flush=True)
+              did, preview_url, code = deploy_target("OPTION_B", fallback_proj_name, fallback_proj_id, fallback_alias)
+
+          if not preview_url:
+              raise RuntimeError(f"Both Option A and Option B failed to produce a public HTTP 200 DEMO URL (last_code={code})")
+
+          print(f"DEMO_DEPLOY_MODE={deploy_mode} DEPLOY_ID={did} PREVIEW_URL={preview_url} INDEX_SHA256={expected_index_sha} ROLLBACK_ID={rollback_id}", flush=True)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"deploy_mode={deploy_mode}\n")
               out.write(f"deploy_id={did}\n")
               out.write(f"preview_url={preview_url}\n")
               out.write(f"index_sha256={expected_index_sha}\n")
+              out.write(f"rollback_id={rollback_id}\n")
           PYEOF
 
       - name: Setup Node.js 22 & Playwright Chromium
