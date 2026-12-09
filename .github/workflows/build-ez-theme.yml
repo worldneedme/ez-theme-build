@@ -211,7 +211,10 @@ jobs:
               assert.ok(allCss.includes('doc-detail-container'), 'CSS missing hark-spacing-unify (.doc-detail-container)');
               assert.ok(allCss.includes('invite-cards-container'), 'CSS missing hark-spacing-unify (.invite-cards-container)');
 
-              const line = `[SMOKE PASS] round=${round} checks=10 assets=${refs.length}`;
+              // Check 11: Block Vue 3 scoped :global(html.dark-theme) leaked global selectors
+              assert.ok(!/(?:^|\})html\.dark-theme,body\.dark-theme\{/.test(allCss), 'CSS leaked bare html.dark-theme,body.dark-theme global rule');
+
+              const line = `[SMOKE PASS] round=${round} checks=11 assets=${refs.length}`;
               console.log(line);
               smokeLines.push(line);
             } finally {
