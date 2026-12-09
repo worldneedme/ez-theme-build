@@ -951,6 +951,7 @@ jobs:
                   window.location.hash.startsWith('#/dashboard') &&
                   localStorage.getItem('is_admin') === '1' &&
                   (document.querySelector('#app')?.textContent || '').includes('𝙐𝙡𝙩𝙧𝙖'),
+                null,
                 { timeout: 25000 }
               );
               assert.equal(loginCapturedEmail, 'dahaohui@outlook.com', `round ${round}: login email mismatch`);
@@ -958,14 +959,16 @@ jobs:
               assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: default post-login open must NOT pop loyalty modal`);
               assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: default post-login must NOT show loyalty banner when enabled=false`);
 
-              // 3. Click 1-click capsule -> 满12月弹窗, verify modal content, close & reopen
+              // 3. Click 1-click capsule -> 满12月弹窗, verify modal content, close, switch directly to 9/12进度 on dashboard, then reopen 满12月弹窗
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
               const modalText = await page.locator('[data-testid="loyalty-modal"]').innerText();
               assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
 
               await page.click('.loyalty-modal-close');
-              await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
+              await page.click('[data-testid="loyalty-switch-progress"]');
+              await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 15000 });
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 15000 });
 
@@ -984,23 +987,23 @@ jobs:
 
               // 4b. Month (181.00 -> 162.90, -18.10)
               await page.locator('.period-card', { hasText: '181.00' }).first().click();
-              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('162.90'), { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('162.90'), null, { timeout: 10000 });
               const monthDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
               assert.ok(monthDiscount.includes('18.10'), `round ${round}: month discount=${monthDiscount}`);
 
               // 4c. 2-Year (3909.60, already 9折 -> unconsumed)
               await page.locator('.period-card', { hasText: '3909.60' }).first().click();
-              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('3909.60'), { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('3909.60'), null, { timeout: 10000 });
               assert.equal(await page.locator('[data-testid="summary-discount"]').count(), 0, `round ${round}: 2-year must not consume reward`);
 
               // 4d. Switch back to 1-Year, apply SAVE15 (1846.20) -> remove -> back to 1954.80
               await page.locator('.period-card', { hasText: '2063.40' }).first().click();
-              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
               await page.fill('.coupon-field', 'SAVE15');
               await page.click('.btn-verify');
-              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1846.20'), { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1846.20'), null, { timeout: 10000 });
               await page.click('.btn-remove-coupon');
-              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), { timeout: 10000 });
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
 
               // 5. Capsule -> 9/12进度 on dahaohui's dashboard
               await page.click('[data-testid="loyalty-switch-progress"]');
@@ -1013,7 +1016,7 @@ jobs:
 
               // 6. Capsule -> 正常 (stays logged in as dahaohui, removes loyalty banner)
               await page.click('[data-testid="loyalty-switch-normal"]');
-              await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), { timeout: 15000 });
+              await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), null, { timeout: 15000 });
               const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
               const normalHash = await page.evaluate(() => window.location.hash);
               assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as dahaohui`);
