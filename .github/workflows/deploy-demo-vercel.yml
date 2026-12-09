@@ -981,13 +981,13 @@ jobs:
                 }
               };
               await page.click('[data-testid="loyalty-switch-progress"]');
-              await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 15000 });
+              await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 15000 });
               await dismissShopPopup();
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 15000 });
 
               // 4. Click 去续费 -> OrderConfirm for demo-admin's Plan 7 (Ultra)
-              await page.click('[data-testid="loyalty-banner-renew-btn"]');
+              assert.equal(await page.getAttribute('[data-testid="loyalty-banner-toggle"]','aria-expanded'),'false'); await page.click('[data-testid="loyalty-banner-toggle"]'); await page.waitForTimeout(260); await page.click('[data-testid="loyalty-banner-renew-btn"]');
               await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
               const checkoutHash = await page.evaluate(() => window.location.hash);
               assert.ok(checkoutHash.includes('/order-confirm') && checkoutHash.includes('id=7'), `round ${round}: unexpected checkout route ${checkoutHash}`);
@@ -1021,8 +1021,11 @@ jobs:
 
               // 5. Capsule -> 9/12进度 on /shop
               await page.click('[data-testid="loyalty-switch-progress"]');
-              await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 });
+              await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 });
               await dismissShopPopup();
+              await page.click('[data-testid="loyalty-shop-anchor"]');
+              await page.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 });
+              await page.waitForTimeout(260);
               const progModalCount = await page.locator('dialog.hark-dialog[open] [data-testid="loyalty-modal"]').count();
               const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
               const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
@@ -1067,7 +1070,7 @@ jobs:
                 await setT(mode); await pM.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 }); await pM.waitForTimeout(250);
                 const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; return { hbg: getComputedStyle(document.documentElement).backgroundColor, wt: g('.welcome-card .card-title')?.color, cap: g('.loyalty-demo-capsule')?.backgroundColor, mod: document.querySelectorAll('dialog.hark-dialog[open]').length, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
                 assert.ok(st.mod === 0 && !st.ox && st.hbg !== 'rgb(245, 247, 250)', 'dash ' + mode + ' ' + JSON.stringify(st));
-                if (mode === 'dark') { const [r,g,b] = rgb(st.wt); const [cr,cg,cb] = rgb(st.cap); assert.ok(r>=180&&g>=180&&b>=180, 'DARK dash title: '+st.wt); assert.ok(cr<90&&cg<90&&cb<90, 'DARK cap: '+st.cap); }
+                if (mode === 'dark') { const [r,g,b] = rgb(st.wt); const [cr,cg,cb] = rgb(st.cap); assert.ok(r>=180&&g>=180&&b>=180, 'DARK dash title: '+st.wt); assert.ok(cr<90&&cg<90&&cb<90, 'DARK cap: '+st.cap); } if (mode === 'dark') { const colH = await pM.locator('[data-testid="loyalty-banner"]').evaluate((e) => Math.round(e.getBoundingClientRect().height)); assert.ok(colH <= 96, 'colH '+colH); await pM.click('[data-testid="loyalty-banner-toggle"]'); await pM.waitForTimeout(280); const exp = await pM.evaluate(() => { const b = document.querySelector('[data-testid="loyalty-banner"]')?.getBoundingClientRect(); const btn = document.querySelector('[data-testid="loyalty-banner-renew-btn"]')?.getBoundingClientRect(); return { bW: Math.round(b.width), btnW: Math.round(btn.width), bH: Math.round(b.height) }; }); assert.ok(exp.bH > colH + 30 && exp.btnW >= exp.bW - 40, 'exp '+JSON.stringify({colH,...exp})); st.colH = colH; st.exp = exp; }
                 mRes[mode] = st;
               }
               const mCap = await pM.evaluate(() => { const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect(); const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect(); return { capB: cap ? Math.round(cap.bottom) : null, navT: nav ? Math.round(nav.top) : null }; });
@@ -1075,9 +1078,9 @@ jobs:
               await pM.goto(baseUrl + '/?loyalty_demo=progress#/shop', { waitUntil: 'domcontentloaded', timeout: 45000 });
               const mShop = {};
               for (const mode of ['light', 'dark']) {
-                await setT(mode); await pM.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 }); await pM.waitForTimeout(700);
+                await setT(mode); await pM.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 }); await pM.waitForTimeout(700);
                 const sb = pM.locator('dialog.shop-popup-layer[open] .popup-close-btn'); if (await sb.count()) { await sb.first().click(); await pM.waitForFunction(() => !document.querySelector('dialog.shop-popup-layer[open]'), null, { timeout: 10000 }); }
-                const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; return { stT: g('.shop-container .welcome-card .card-title')?.color, pill: g('.shop-loyalty-card .loyalty-pill--progress')?.color, c: document.querySelector('[data-testid="loyalty-progress-counter"]')?.textContent?.trim(), w: document.querySelector('[data-testid="loyalty-progress-fill"]')?.style.width, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+                await pM.click('[data-testid="loyalty-shop-anchor"]'); await pM.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 }); await pM.waitForTimeout(260); const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; return { stT: g('.shop-container .welcome-card .card-title')?.color, pill: g('.shop-loyalty-drawer .loyalty-pill--progress')?.color, c: document.querySelector('[data-testid="loyalty-progress-counter"]')?.textContent?.trim(), w: document.querySelector('[data-testid="loyalty-progress-fill"]')?.style.width, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
                 assert.ok(st.c && st.c.includes('9/12') && st.w === '75%' && !st.ox, 'shop ' + mode + ' ' + JSON.stringify(st));
                 if (mode === 'dark') { const [r,g,b] = rgb(st.stT); const [pr,pg,pb] = rgb(st.pill); assert.ok(r>=180&&g>=180&&b>=180, 'DARK shop title: '+st.stT); assert.ok(pr>=160&&pg>=160&&pb>=160, 'DARK pill: '+st.pill); }
                 mShop[mode] = st;
