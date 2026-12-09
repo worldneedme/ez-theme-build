@@ -1070,9 +1070,8 @@ jobs:
                 if (mode === 'dark') { const [r,g,b] = rgb(st.wt); const [cr,cg,cb] = rgb(st.cap); assert.ok(r>=180&&g>=180&&b>=180, 'DARK dash title: '+st.wt); assert.ok(cr<90&&cg<90&&cb<90, 'DARK cap: '+st.cap); }
                 mRes[mode] = st;
               }
-              await pM.waitForFunction(() => Math.max(document.body.scrollHeight, document.documentElement.scrollHeight) > window.innerHeight + 80, null, { timeout: 10000 }).catch(() => {}); const mGeo = await pM.evaluate(async () => { const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect(); const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect(); window.scrollTo(0, 40); window.dispatchEvent(new Event('scroll')); await new Promise((r) => setTimeout(r, 120)); window.scrollTo(0, 90); window.dispatchEvent(new Event('scroll')); await new Promise((r) => setTimeout(r, 350)); return { capB: cap ? Math.round(cap.bottom) : null, navT: nav ? Math.round(nav.top) : null, sy: Math.round(window.scrollY), sh: document.documentElement.scrollHeight, ih: window.innerHeight, hid: Boolean(document.querySelector('.site-logo')?.classList.contains('mobile-nav-hidden')) }; });
-              if (mGeo.capB && mGeo.navT) assert.ok(mGeo.capB <= mGeo.navT + 4, 'cap overlap ' + JSON.stringify(mGeo));
-              assert.equal(mGeo.hid, true, 'topbar ' + JSON.stringify(mGeo));
+              const mCap = await pM.evaluate(() => { const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect(); const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect(); return { capB: cap ? Math.round(cap.bottom) : null, navT: nav ? Math.round(nav.top) : null }; });
+              if (mCap.capB && mCap.navT) assert.ok(mCap.capB <= mCap.navT + 4, 'cap overlap ' + JSON.stringify(mCap));
               await pM.goto(baseUrl + '/?loyalty_demo=progress#/shop', { waitUntil: 'domcontentloaded', timeout: 45000 });
               const mShop = {};
               for (const mode of ['light', 'dark']) {
@@ -1083,8 +1082,17 @@ jobs:
                 if (mode === 'dark') { const [r,g,b] = rgb(st.stT); const [pr,pg,pb] = rgb(st.pill); assert.ok(r>=180&&g>=180&&b>=180, 'DARK shop title: '+st.stT); assert.ok(pr>=160&&pg>=160&&pb>=160, 'DARK pill: '+st.pill); }
                 mShop[mode] = st;
               }
+              const mGeo = await pM.evaluate(async () => {
+                const sc = document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement;
+                sc.scrollTop = 40; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 40); window.dispatchEvent(new Event('scroll'));
+                await new Promise((r) => setTimeout(r, 120));
+                sc.scrollTop = 100; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 100); window.dispatchEvent(new Event('scroll'));
+                await new Promise((r) => setTimeout(r, 350));
+                return { hid: Boolean(document.querySelector('.site-logo')?.classList.contains('mobile-nav-hidden')), sy: Math.round(window.scrollY || sc.scrollTop), sh: sc.scrollHeight };
+              });
+              assert.equal(mGeo.hid, true, 'topbar ' + JSON.stringify(mGeo));
               assert.equal(mErr.length, 0, 'mErr ' + mErr.join(';'));
-              console.log(JSON.stringify({ event: 'MOBILE_390_COLOR_PASS', round, mRes, mGeo, mShop }));
+              console.log(JSON.stringify({ event: 'MOBILE_390_COLOR_PASS', round, mRes, mCap, mGeo, mShop }));
               await ctxM.close();
 
 
