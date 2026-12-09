@@ -342,7 +342,7 @@ jobs:
                           "framework": None,
                           "buildCommand": None,
                           "installCommand": None,
-                          "outputDirectory": None,
+                          "outputDirectory": ".",
                       },
                   }).encode("utf-8")
                   for attempt in range(5):
