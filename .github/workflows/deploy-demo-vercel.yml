@@ -969,8 +969,17 @@ jobs:
 
               await page.click('.loyalty-modal-close');
               await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
+              const dismissShopPopup = async () => {
+                await page.waitForTimeout(700);
+                const closeBtn = page.locator('dialog.shop-popup-layer[open] .popup-close-btn');
+                if (await closeBtn.count()) {
+                  await closeBtn.first().click();
+                  await page.waitForFunction(() => document.querySelectorAll('dialog.shop-popup-layer[open]').length === 0, null, { timeout: 10000 });
+                }
+              };
               await page.click('[data-testid="loyalty-switch-progress"]');
               await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 15000 });
+              await dismissShopPopup();
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 15000 });
 
@@ -1007,10 +1016,11 @@ jobs:
               await page.click('.btn-remove-coupon');
               await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
 
-              // 5. Capsule -> 9/12进度 on dahaohui's dashboard
+              // 5. Capsule -> 9/12进度 on /shop
               await page.click('[data-testid="loyalty-switch-progress"]');
               await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 });
-              const progModalCount = await page.locator('dialog.hark-dialog[open]').count();
+              await dismissShopPopup();
+              const progModalCount = await page.locator('dialog.hark-dialog[open] [data-testid="loyalty-modal"]').count();
               const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
               const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
               const progHash = await page.evaluate(() => window.location.hash);
