@@ -628,6 +628,7 @@ jobs:
           npx playwright install --with-deps chromium
           cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
           import assert from 'node:assert/strict';
+          import fs from 'node:fs';
           import crypto from 'node:crypto';
           import { chromium } from 'playwright';
 
@@ -1054,6 +1055,46 @@ jobs:
               await pageDirect.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
               assert.equal(directErrors.length, 0, `round ${round}: unauth direct link pageErrors=${directErrors.join('; ')}`);
               await ctxDirect.close();
+              const ctxM = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
+              const pM = await ctxM.newPage();
+              const mErr = []; pM.on('pageerror', (e) => mErr.push(String(e)));
+              fs.mkdirSync('/tmp/pw-hark-e2e/shots', { recursive: true });
+              await pM.goto(baseUrl + '/?loyalty_demo=reward#/dashboard', { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await pM.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
+              const mRes = {};
+              for (const mode of ['light', 'dark']) {
+                await pM.evaluate((m) => { const d = m === 'dark'; document.documentElement.classList.toggle('dark-theme', d); document.body.classList.toggle('dark-theme', d); const s = d ? '#0f1c2e' : '#3f6fa6'; document.documentElement.style.backgroundColor = s; document.body.style.backgroundColor = s; }, mode);
+                await pM.waitForTimeout(200);
+                if (round === 1) await pM.screenshot({ path: '/tmp/pw-hark-e2e/shots/mob-modal-' + mode + '.png' });
+                const st = await pM.evaluate(() => { const m = document.querySelector('[data-testid="loyalty-modal"]'); const c = m ? getComputedStyle(m) : null; return { hbg: getComputedStyle(document.documentElement).backgroundColor, mbg: c && c.backgroundColor, mr: c && c.borderRadius, ban: document.querySelectorAll('[data-testid="loyalty-banner"]').length, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+                assert.ok(st.ban === 0 && !st.ox && st.hbg !== 'rgb(245, 247, 250)' && st.mbg !== 'rgba(0, 0, 0, 0)' && st.mr === '20px', 'mob ' + mode + ' ' + JSON.stringify(st));
+                mRes[mode] = st;
+              }
+              await pM.click('.loyalty-modal-close');
+              await pM.waitForFunction(() => !document.querySelector('dialog.hark-dialog[open]'), null, { timeout: 10000 });
+              const mGeo = await pM.evaluate(async () => {
+                const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect();
+                const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect();
+                const sc = document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement;
+                sc.scrollTop = 60; sc.dispatchEvent(new Event('scroll')); window.dispatchEvent(new Event('scroll'));
+                await new Promise((r) => setTimeout(r, 350));
+                return { capB: cap ? cap.bottom : null, navT: nav ? nav.top : null, hid: Boolean(document.querySelector('.site-logo')?.classList.contains('mobile-nav-hidden')) };
+              });
+              if (round === 1) await pM.screenshot({ path: '/tmp/pw-hark-e2e/shots/mob-scroll60.png' });
+              if (mGeo.capB && mGeo.navT) assert.ok(mGeo.capB <= mGeo.navT + 4, 'cap overlap ' + JSON.stringify(mGeo));
+              assert.equal(mGeo.hid, true, 'topbar not hidden ' + JSON.stringify(mGeo));
+              await pM.goto(baseUrl + '/?loyalty_demo=progress#/shop', { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await pM.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 });
+              await pM.waitForTimeout(700);
+              const sb = pM.locator('dialog.shop-popup-layer[open] .popup-close-btn');
+              if (await sb.count()) { await sb.first().click(); await pM.waitForFunction(() => !document.querySelector('dialog.shop-popup-layer[open]'), null, { timeout: 10000 }); }
+              if (round === 1) await pM.screenshot({ path: '/tmp/pw-hark-e2e/shots/mob-shop.png' });
+              const sm = await pM.evaluate(() => ({ c: document.querySelector('[data-testid="loyalty-progress-counter"]')?.textContent?.trim(), w: document.querySelector('[data-testid="loyalty-progress-fill"]')?.style.width, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }));
+              assert.ok(sm.c && sm.c.includes('9/12') && sm.w === '75%' && !sm.ox, 'mob shop ' + JSON.stringify(sm));
+              assert.equal(mErr.length, 0, 'mErr ' + mErr.join(';'));
+              console.log(JSON.stringify({ event: 'MOBILE_390_VISUAL_PASS', round, mRes, mGeo, sm }));
+              await ctxM.close();
+
 
               console.log(JSON.stringify({
                 event: 'HARK_DEMO_DAHAOHUI_E2E_PASS',
@@ -1081,6 +1122,15 @@ jobs:
           }
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+
+      - name: Upload mobile visual screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-visual-shots-${{ github.run_id }}
+          path: /tmp/pw-hark-e2e/shots/*.png
+          retention-days: 1
+          if-no-files-found: ignore
 
       - name: Roll back DEMO alias if any deployment acceptance step failed
         if: ${{ failure() && steps.previous.outputs.deployment_id != '' && steps.deploy.outputs.deploy_id != '' }}
