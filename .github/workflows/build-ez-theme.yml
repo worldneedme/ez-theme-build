@@ -166,10 +166,21 @@ jobs:
               assert.equal(landRes.status, 200, 'GET /landing01.html status != 200');
               assert.ok(!landRes.body.includes('cloudflareinsights.com/beacon'), 'cloudflareinsights beacon found');
 
-              // Check 7: No password.php or .env leaked in dist/
+              // Check 7: No .env or credential-bearing password.php/pass.php leaked in dist/ (only 0-secret redirect stubs allowed at exact legacy paths)
+              const allowedRedirectStubs = new Set(['theme/Wxqq123/password.php', 'Wxqq123/pass.php']);
               for (const f of allFiles) {
                 const bn = path.basename(f);
-                assert.ok(!/^(password\.php|\.env(?:\..*)?)$/i.test(bn), `Forbidden file in dist: ${bn}`);
+                const relPosix = path.relative(distDir, f).split(path.sep).join('/');
+                assert.ok(!/^\.env(?:\..*)?$/i.test(bn), `Forbidden env file in dist: ${relPosix}`);
+                if (/^(?:password|pass)\.php$/i.test(bn)) {
+                  assert.ok(allowedRedirectStubs.has(relPosix), `Forbidden PHP file path in dist: ${relPosix}`);
+                  const stubTxt = fs.readFileSync(f, 'utf8');
+                  assert.ok(Buffer.byteLength(stubTxt, 'utf8') <= 256, `Redirect stub too large (${relPosix})`);
+                  assert.ok(stubTxt.includes("window.location.replace('/#/ios-account')"), `Redirect stub missing /#/ios-account target (${relPosix})`);
+                  assert.ok(!/(?:<\?php|REAL_PASSWORD|@|API_MIDDLEWARE_KEY)/i.test(stubTxt), `Redirect stub contains forbidden token (${relPosix})`);
+                  const stubHttp = await fetchLocal(port, '/' + relPosix);
+                  assert.equal(stubHttp.status, 200, `GET /${relPosix} status != 200`);
+                }
               }
 
               // Check 8: Payment QR modal & sibling backdrop regression guards
