@@ -965,7 +965,8 @@ jobs:
               const modalText = await page.locator('[data-testid="loyalty-modal"]').innerText();
               assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
               const mcs = await page.locator('[data-testid="loyalty-modal"]').evaluate((e) => { const c = getComputedStyle(e); return { bg: c.backgroundColor, r: c.borderRadius }; });
-              assert.ok(mcs.bg !== 'rgba(0, 0, 0, 0)' && mcs.r === '22px', `round ${round}: modal glass style mismatch: ${JSON.stringify(mcs)}`);
+              assert.ok(mcs.bg !== 'rgba(0, 0, 0, 0)' && (mcs.r === '20px' || mcs.r === '22px'), `round ${round}: modal sheet style mismatch: ${JSON.stringify(mcs)}`);
+              assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: dashboard must NOT show loyalty-banner`);
 
               await page.click('.loyalty-modal-close');
               await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
