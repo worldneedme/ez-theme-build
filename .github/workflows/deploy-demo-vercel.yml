@@ -967,7 +967,7 @@ jobs:
               const modalText = await page.locator('[data-testid="loyalty-banner"]').innerText();
               assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
               const is2nd = await page.evaluate(() => { const w = document.querySelector('.dashboard-container .welcome-card'); return Boolean(w && w.nextElementSibling === document.querySelector('[data-testid="loyalty-banner"]')); });
-              assert.ok(is2nd, `round ${round}: modal sheet style mismatch: ${JSON.stringify(mcs)}`);
+              assert.ok(is2nd, `round ${round}: modal sheet style mismatch: ${String(is2nd)}`);
               assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: dashboard must NOT show loyalty-banner`);
 
               // no modal
