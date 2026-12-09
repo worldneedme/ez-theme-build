@@ -194,6 +194,7 @@ jobs:
               assert.ok(dashJs.includes('loyalty-modal') && dashJs.includes('loyalty-banner'), 'Dashboard chunk missing loyalty-modal/loyalty-banner');
               assert.ok(ocJs.includes('loyalty-checkout-card') && ocJs.includes('use_renewal_reward'), 'OrderConfirm chunk missing loyalty-checkout-card/use_renewal_reward');
               assert.ok(allJs.includes('/user/order/preview'), 'Built JS missing /user/order/preview endpoint');
+              assert.ok(allJs.includes('loyalty-demo-capsule'), 'Built JS missing loyalty-demo-capsule switcher');
               assert.ok(allCss.includes('loyalty-banner-card') && allCss.includes('loyalty-checkout-card'), 'Built CSS missing loyalty styles');
 
               const line = `[SMOKE PASS] round=${round} checks=11 assets=${refs.length}`;

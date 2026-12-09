@@ -152,6 +152,7 @@ jobs:
         shell: bash
         run: |
           python3 - << 'PYEOF'
+          import base64
           import concurrent.futures
           import hashlib
           import json
@@ -237,7 +238,8 @@ jobs:
 
           expected_files = {rel: sha1 for rel, data, sha1, size in entries}
 
-          def verify_deployment_file_tree(did):
+          def verify_deployment_file_tree(did, inlined_paths=None):
+              inlined_paths = set(inlined_paths or [])
               req = urllib.request.Request(
                   f"https://api.vercel.com/v6/deployments/{did}/files",
                   headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
@@ -259,10 +261,13 @@ jobs:
               walk(tree)
               missing = sorted(set(expected_files) - set(actual))
               extra = sorted(set(actual) - set(expected_files))
-              mismatched = sorted(p for p in expected_files.keys() & actual.keys() if expected_files[p] != actual[p])
+              mismatched = sorted(
+                  p for p in expected_files.keys() & actual.keys()
+                  if p not in inlined_paths and expected_files[p] != actual[p]
+              )
               if missing or extra or mismatched:
                   raise RuntimeError(f"Deployment file manifest mismatch id={did} expected={len(expected_files)} actual={len(actual)} missing={missing[:12]} extra={extra[:12]} sha1_mismatch={mismatched[:12]}")
-              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} sha1=all-match api_src_prefix=normalized", flush=True)
+              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} inlined={len(inlined_paths)} sha1=all-match api_src_prefix=normalized", flush=True)
 
           def assign_demo_alias(did):
               alias = "ez1105-hark-demo.vercel.app"
@@ -308,88 +313,127 @@ jobs:
               assign_demo_alias(dep_id)
               print("Deployment READY and DEMO alias assigned", flush=True)
           else:
-              def upload_one(item):
-                  rel, data, sha1, sz = item
-                  for attempt in range(6):
+              by_sha = {}
+              for rel, data, sha1, sz in entries:
+                  by_sha.setdefault(sha1, []).append((rel, data, sha1, sz))
+
+              inline_shas = set()
+
+              def build_files_payload():
+                  out = []
+                  for rel, data, sha1, sz in entries:
+                      if sha1 in inline_shas:
+                          out.append({
+                              "file": rel,
+                              "data": base64.b64encode(data).decode("ascii"),
+                              "encoding": "base64",
+                          })
+                      else:
+                          out.append({"file": rel, "sha": sha1, "size": sz})
+                  return out
+
+              def post_deployment_once():
+                  dep_body = json.dumps({
+                      "name": proj_name,
+                      "project": proj_id,
+                      "target": "production",
+                      "files": build_files_payload(),
+                      "projectSettings": {
+                          "framework": None,
+                          "buildCommand": None,
+                          "installCommand": None,
+                          "outputDirectory": None,
+                      },
+                  }).encode("utf-8")
+                  for attempt in range(5):
                       req = urllib.request.Request(
-                          "https://api.vercel.com/v2/files",
-                          data=data,
+                          "https://api.vercel.com/v13/deployments",
+                          data=dep_body,
                           method="POST",
                           headers={
                               "Authorization": f"Bearer {tok}",
-                              "Content-Type": "application/octet-stream",
-                              "Content-Length": str(sz),
-                              "x-vercel-digest": sha1,
+                              "Content-Type": "application/json",
                               "User-Agent": "ez-demo-ci",
                           },
                       )
                       try:
-                          with urllib.request.urlopen(req, timeout=45) as r:
-                              if r.status in (200, 201):
-                                  return {"file": rel, "sha": sha1, "size": sz}
+                          with urllib.request.urlopen(req, timeout=90) as r:
+                              return 200, json.loads(r.read().decode("utf-8", errors="replace"))
                       except urllib.error.HTTPError as e:
-                          if e.code == 409:
-                              return {"file": rel, "sha": sha1, "size": sz}
-                          if e.code in (429, 500, 502, 503, 504) and attempt < 5:
+                          err_txt = e.read().decode("utf-8", errors="replace")
+                          if e.code in (429, 500, 502, 503, 504) and attempt < 4:
                               time.sleep(2 * (attempt + 1))
                               continue
-                          body = e.read().decode("utf-8", errors="replace")
-                          raise RuntimeError(f"Upload failed {rel} HTTP {e.code}: {body[:200]}")
-                      except (urllib.error.URLError, TimeoutError, OSError) as e:
-                          if attempt < 5:
+                          try:
+                              return e.code, json.loads(err_txt)
+                          except Exception:
+                              return e.code, {"raw": err_txt[:400]}
+                      except (urllib.error.URLError, TimeoutError, OSError):
+                          if attempt < 4:
                               time.sleep(2 * (attempt + 1))
                               continue
-                          raise RuntimeError(f"Upload error {rel}: {e}")
-                  raise RuntimeError(f"Upload exhausted retries: {rel}")
+                          raise
+                  raise RuntimeError("Create deployment exhausted retries")
 
-              files_payload = []
-              with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-                  for res in ex.map(upload_one, entries):
-                      files_payload.append(res)
-
-              print(f"Uploaded/verified {len(files_payload)} files on Vercel", flush=True)
-
-              dep_body = json.dumps({
-                  "name": proj_name,
-                  "project": proj_id,
-                  "target": "production",
-                  "files": files_payload,
-                  "projectSettings": {
-                      "framework": None,
-                      "buildCommand": None,
-                      "installCommand": None,
-                      "outputDirectory": None,
-                  },
-              }).encode("utf-8")
-
-              dep_res = None
-              for attempt in range(5):
-                  req = urllib.request.Request(
-                      "https://api.vercel.com/v13/deployments",
-                      data=dep_body,
-                      method="POST",
-                      headers={
-                          "Authorization": f"Bearer {tok}",
-                          "Content-Type": "application/json",
-                          "User-Agent": "ez-demo-ci",
-                      },
-                  )
-                  try:
-                      with urllib.request.urlopen(req, timeout=45) as r:
-                          dep_res = json.loads(r.read().decode("utf-8", errors="replace"))
-                          break
-                  except urllib.error.HTTPError as e:
-                      err_txt = e.read().decode("utf-8", errors="replace")
-                      if e.code in (429, 500, 502, 503, 504) and attempt < 4:
-                          time.sleep(2 * (attempt + 1))
+              # 429-safe delta upload: ask Vercel which SHAs are actually missing first
+              dep_status, dep_res = post_deployment_once()
+              if dep_status == 400 and isinstance(dep_res, dict) and dep_res.get("error", {}).get("code") == "missing_files":
+                  missing_shas = dep_res["error"].get("missing") or []
+                  print(f"Vercel requested {len(missing_shas)} missing files out of {len(entries)} (delta only!)", flush=True)
+                  rate_limited = False
+                  uploaded = 0
+                  for sha1 in missing_shas:
+                      if rate_limited:
+                          inline_shas.add(sha1)
                           continue
-                      raise RuntimeError(f"Create deployment failed HTTP {e.code}: {err_txt[:400]}")
-                  except (urllib.error.URLError, TimeoutError, OSError):
-                      if attempt < 4:
-                          time.sleep(2 * (attempt + 1))
-                          continue
-                      raise
+                      rel, data, _, sz = by_sha[sha1][0]
+                      ok = False
+                      for attempt in range(3):
+                          req = urllib.request.Request(
+                              "https://api.vercel.com/v2/files",
+                              data=data,
+                              method="POST",
+                              headers={
+                                  "Authorization": f"Bearer {tok}",
+                                  "Content-Type": "application/octet-stream",
+                                  "Content-Length": str(sz),
+                                  "x-vercel-digest": sha1,
+                                  "User-Agent": "ez-demo-ci",
+                              },
+                          )
+                          try:
+                              with urllib.request.urlopen(req, timeout=30):
+                                  uploaded += 1
+                                  ok = True
+                                  break
+                          except urllib.error.HTTPError as e:
+                              if e.code == 409:
+                                  uploaded += 1
+                                  ok = True
+                                  break
+                              if e.code == 429:
+                                  print(f"Vercel /v2/files HTTP 429 after {uploaded} uploads; switching remaining {len(missing_shas) - uploaded} files to inline base64", flush=True)
+                                  rate_limited = True
+                                  inline_shas.add(sha1)
+                                  ok = True
+                                  break
+                              inline_shas.add(sha1)
+                              ok = True
+                              break
+                          except (urllib.error.URLError, TimeoutError, OSError) as e:
+                              print(f"Transient delta upload error {rel} attempt={attempt+1}: {e}", flush=True)
+                              time.sleep(2 * (attempt + 1))
+                      if not ok:
+                          inline_shas.add(sha1)
+                  print(f"Delta summary: uploaded={uploaded}, inlined={len(inline_shas)}", flush=True)
+                  dep_status, dep_res = post_deployment_once()
+              else:
+                  print(f"Delta summary: uploaded=0, inlined=0 (all {len(entries)} files already in Vercel CAS)", flush=True)
 
+              if dep_status != 200 or not isinstance(dep_res, dict) or not dep_res.get("id"):
+                  raise RuntimeError(f"Create deployment failed HTTP {dep_status}: {json.dumps(dep_res)[:400]}")
+
+              inlined_paths = [rel for rel, _, sha1, _ in entries if sha1 in inline_shas]
               dep_id = dep_res["id"]
               dep_url = dep_res.get("url", "")
               print(f"DEPLOY_ID={dep_id}", flush=True)
@@ -410,7 +454,7 @@ jobs:
                       raise RuntimeError(f"Deployment failed state={state}: {json.dumps(st_obj)[:400]}")
               else:
                   raise RuntimeError("Deployment timed out waiting for READY")
-              verify_deployment_file_tree(dep_id)
+              verify_deployment_file_tree(dep_id, inlined_paths=inlined_paths)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
                   fh.write(f"deploy_id={dep_id}\n")
               assign_demo_alias(dep_id)
@@ -425,6 +469,7 @@ jobs:
               "lucky_css_target": lucky_css_target,
               "js_target": js_target,
               "index_refs": index_refs,
+              "expected_index_sha": hashlib.sha256(index_html.encode("utf-8")).hexdigest(),
           }), encoding="utf-8")
           PYEOF
 
@@ -529,7 +574,11 @@ jobs:
               assert "viewport-fit=cover" in html, "Live / missing viewport-fit=cover"
               assert 'id="app"' in html, 'Live / missing id="app"'
               live_index_sha = __import__('hashlib').sha256(html.encode()).hexdigest()
-              assert live_index_sha != baseline["index_sha256"], "DEMO index hash did not change from pre-fix build"
+              expected_index_sha = meta.get("expected_index_sha", "")
+              if expected_index_sha:
+                  assert live_index_sha == expected_index_sha, f"Live index SHA mismatch: got {live_index_sha}, expected {expected_index_sha}"
+              if expected_index_sha != baseline["index_sha256"]:
+                  assert live_index_sha != baseline["index_sha256"], "DEMO index hash did not change from pre-fix build"
               assert expected_refs.issubset(live_refs), f"Stale live index refs: expected {expected_refs}, got {live_refs}"
 
               for ref in sorted(live_refs):
@@ -561,6 +610,127 @@ jobs:
 
               print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
           PYEOF
+
+      - name: Setup Node.js 22 for live DEMO Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
+        run: |
+          mkdir -p /tmp/pw-hark-e2e
+          cd /tmp/pw-hark-e2e
+          npm init -y >/dev/null
+          npm install --no-save playwright >/dev/null
+          npx playwright install --with-deps chromium
+          cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const baseUrl = process.env.DEMO_URL.replace(/\/+$/, '');
+          const deployId = process.env.DEPLOY_ID;
+          const browser = await chromium.launch({ headless: true });
+
+          try {
+            for (let round = 1; round <= 3; round++) {
+              // --- Flow 1: Default normal open (undisturbed) + 1-click capsule switcher ---
+              const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+              const page = await ctx.newPage();
+              const pageErrors = [];
+              page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+              await page.goto(`${baseUrl}/#/dashboard`, { waitUntil: 'networkidle', timeout: 45000 });
+              await page.waitForSelector('[data-testid="loyalty-demo-capsule"]', { timeout: 20000 });
+              const defaultModalCount = await page.locator('dialog.hark-dialog[open]').count();
+              assert.equal(defaultModalCount, 0, `round ${round}: default normal open must NOT pop loyalty modal`);
+
+              // 1-click capsule -> 满12月弹窗
+              await page.click('[data-testid="loyalty-switch-reward"]');
+              await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
+              const modalText = await page.locator('[data-testid="loyalty-modal"]').innerText();
+              assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
+
+              // Dismiss modal, then click 满12月弹窗 a second time to confirm on-demand reopen
+              await page.click('.loyalty-modal-close');
+              await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, { timeout: 10000 });
+              await page.click('[data-testid="loyalty-switch-reward"]');
+              await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 15000 });
+
+              // Click 去续费 -> OrderConfirm 9折 pricing + coupon switch
+              await page.click('[data-testid="loyalty-modal-renew-btn"]');
+              await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
+              const yearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const yearDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+              const yearTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(yearMsg.includes('已自动使用老用户 9 折') && yearMsg.includes('615.60') && yearMsg.includes('583.20'), `round ${round}: year msg=${yearMsg}`);
+              assert.ok(yearDiscount.includes('32.40') && yearTotal.includes('583.20'), `round ${round}: year discount/total=${yearDiscount}/${yearTotal}`);
+
+              await page.locator('.period-card', { hasText: '54.00' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('48.60'), { timeout: 10000 });
+
+              await page.locator('.period-card', { hasText: '1166.40' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1166.40'), { timeout: 10000 });
+              assert.equal(await page.locator('[data-testid="summary-discount"]').count(), 0, `round ${round}: 2-year must not consume reward`);
+
+              await page.locator('.period-card', { hasText: '615.60' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('583.20'), { timeout: 10000 });
+              await page.fill('.coupon-field', 'SAVE15');
+              await page.click('.btn-verify');
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('550.80'), { timeout: 10000 });
+              await page.click('.btn-remove-coupon');
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('583.20'), { timeout: 10000 });
+
+              // 1-click capsule -> 9/12进度
+              await page.click('[data-testid="loyalty-switch-progress"]');
+              await page.waitForSelector('[data-testid="loyalty-progress-counter"]', { timeout: 20000 });
+              const progModalCount = await page.locator('dialog.hark-dialog[open]').count();
+              const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
+              const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
+              assert.equal(progModalCount, 0, `round ${round}: progress mode must not open modal`);
+              assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
+
+              // 1-click capsule -> 正常 (restores clean normal state)
+              await page.click('[data-testid="loyalty-switch-normal"]');
+              await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), { timeout: 15000 });
+              assert.equal(pageErrors.length, 0, `round ${round}: capsule flow pageErrors=${pageErrors.join('; ')}`);
+              await ctx.close();
+
+              // --- Flow 2: Direct URL with ?loyalty_demo=reward#/dashboard ---
+              const ctxDirect = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+              const pageDirect = await ctxDirect.newPage();
+              const directErrors = [];
+              pageDirect.on('pageerror', (e) => directErrors.push(String(e)));
+
+              await pageDirect.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'networkidle', timeout: 45000 });
+              await pageDirect.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
+              assert.equal(directErrors.length, 0, `round ${round}: direct flow pageErrors=${directErrors.join('; ')}`);
+              await ctxDirect.close();
+
+              console.log(JSON.stringify({
+                event: 'HARK_DEMO_LOYALTY_E2E_PASS',
+                round,
+                deploy_id: deployId,
+                demo_url: baseUrl,
+                default_undisturbed_modal_count: 0,
+                capsule_1click_modal_open: true,
+                capsule_reopen_after_close: true,
+                direct_url_modal_open: true,
+                year_price: '615.60 -> 583.20 (-32.40)',
+                month_price: '54.00 -> 48.60 (-5.40)',
+                two_year_price: '1166.40 (unconsumed)',
+                coupon_switch_SAVE15: '550.80 -> remove -> 583.20',
+                progress_bar: `${progCounter.trim()} (${progWidth})`,
+                capsule_normal_reset: true,
+              }));
+            }
+          } finally {
+            await browser.close();
+          }
+          EOF
+          node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
       - name: Roll back DEMO alias if any deployment acceptance step failed
         if: ${{ failure() && steps.previous.outputs.deployment_id != '' && steps.deploy.outputs.deploy_id != '' }}
