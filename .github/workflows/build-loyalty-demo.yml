@@ -191,7 +191,9 @@ jobs:
               // Check 11: Plan A Loyalty UI markers in built Dashboard & OrderConfirm chunks
               const dashJs = jsFiles.filter((f) => path.basename(f).startsWith('Dashboard.')).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
               const ocJs = jsFiles.filter((f) => path.basename(f).startsWith('OrderConfirm.')).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
-              assert.ok(dashJs.includes('loyalty-modal') && dashJs.includes('loyalty-banner'), 'Dashboard chunk missing loyalty-modal/loyalty-banner');
+              const shopJs = jsFiles.filter((f) => path.basename(f).startsWith('Shop.')).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+              assert.ok(dashJs.includes('loyalty-modal'), 'Dashboard chunk missing loyalty-modal');
+              assert.ok(shopJs.includes('loyalty-banner'), 'Shop chunk missing loyalty-banner');
               assert.ok(ocJs.includes('loyalty-checkout-card') && ocJs.includes('use_renewal_reward'), 'OrderConfirm chunk missing loyalty-checkout-card/use_renewal_reward');
               assert.ok(allJs.includes('/user/order/preview'), 'Built JS missing /user/order/preview endpoint');
               assert.ok(allJs.includes('loyalty-demo-capsule'), 'Built JS missing loyalty-demo-capsule switcher');
