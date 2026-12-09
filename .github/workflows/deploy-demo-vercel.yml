@@ -616,7 +616,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app (dahaohui admin)
+      - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app (demo-admin admin)
         env:
           DEMO_URL: ${{ inputs.demo_url }}
           DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
@@ -698,7 +698,7 @@ jobs:
 
           try {
             for (let round = 1; round <= 3; round++) {
-              // --- Flow 1: Admin dahaohui@outlook.com full authenticated journey (zero production API hits) ---
+              // --- Flow 1: Admin demo-admin@wonderx.preview full authenticated journey (zero production API hits) ---
               const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
               const page = await ctx.newPage();
               const pageErrors = [];
@@ -731,7 +731,7 @@ jobs:
                 if (pathname === '/passport/auth/login') {
                   const body = parsePostBody(req);
                   loginCapturedEmail = body.email || null;
-                  if (body.email !== 'dahaohui@outlook.com') {
+                  if (body.email !== 'demo-admin@wonderx.preview') {
                     await route.fulfill({
                       status: 400,
                       headers: corsHeaders,
@@ -744,9 +744,9 @@ jobs:
                     headers: corsHeaders,
                     body: JSON.stringify({
                       data: {
-                        token: 'demo-sim-token-dahaohui-id1',
+                        token: 'demo-sim-token-demo-admin-id1',
                         is_admin: 1,
-                        auth_data: 'demo-sim-jwt-dahaohui-id1',
+                        auth_data: 'demo-sim-jwt-demo-admin-id1',
                       },
                     }),
                   });
@@ -788,7 +788,7 @@ jobs:
                     body: JSON.stringify({
                       data: {
                         id: 1,
-                        email: 'dahaohui@outlook.com',
+                        email: 'demo-admin@wonderx.preview',
                         is_admin: 1,
                         is_staff: 0,
                         plan_id: 7,
@@ -938,15 +938,15 @@ jobs:
                 });
               });
 
-              // 1. Open #/login and log in as dahaohui@outlook.com
+              // 1. Open #/login and log in as demo-admin@wonderx.preview
               await page.goto(`${baseUrl}/#/login`, { waitUntil: 'domcontentloaded', timeout: 45000 });
               await page.waitForSelector('#email', { timeout: 25000 });
               await page.waitForSelector('[data-testid="loyalty-demo-capsule"]', { timeout: 20000 });
-              await page.fill('#email', 'dahaohui@outlook.com');
+              await page.fill('#email', 'demo-admin@wonderx.preview');
               await page.fill('#password', 'DemoSimOnly_NoProdHit!1');
               await page.click('button[type="submit"]');
 
-              // 2. Verify authenticated #/dashboard for dahaohui (is_admin=1, Plan 7 Ultra) and undisturbed default view
+              // 2. Verify authenticated #/dashboard for demo-admin (is_admin=1, Plan 7 Ultra) and undisturbed default view
               await page.waitForFunction(
                 () =>
                   window.location.hash.startsWith('#/dashboard') &&
@@ -955,7 +955,7 @@ jobs:
                 null,
                 { timeout: 25000 }
               );
-              assert.equal(loginCapturedEmail, 'dahaohui@outlook.com', `round ${round}: login email mismatch`);
+              assert.equal(loginCapturedEmail, 'demo-admin@wonderx.preview', `round ${round}: login email mismatch`);
               await page.waitForTimeout(400);
               assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: default post-login open must NOT pop loyalty modal`);
               assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: default post-login must NOT show loyalty banner when enabled=false`);
@@ -985,7 +985,7 @@ jobs:
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 15000 });
 
-              // 4. Click 去续费 -> OrderConfirm for dahaohui's Plan 7 (Ultra)
+              // 4. Click 去续费 -> OrderConfirm for demo-admin's Plan 7 (Ultra)
               await page.click('[data-testid="loyalty-modal-renew-btn"]');
               await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
               const checkoutHash = await page.evaluate(() => window.location.hash);
@@ -1030,19 +1030,19 @@ jobs:
               assert.equal(progModalCount, 0, `round ${round}: progress mode must not open modal`);
               assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
 
-              // 6. Capsule -> 正常 (stays logged in as dahaohui, removes loyalty banner)
+              // 6. Capsule -> 正常 (stays logged in as demo-admin, removes loyalty banner)
               await page.click('[data-testid="loyalty-switch-normal"]');
               await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), null, { timeout: 15000 });
               const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
               const normalHash = await page.evaluate(() => window.location.hash);
-              assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as dahaohui`);
+              assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as demo-admin`);
               assert.ok((normalHash.startsWith('#/shop') || normalHash.startsWith('#/dashboard')) && !normalHash.includes('loyalty_demo='), `round ${round}: unexpected hash after normal reset: ${normalHash}`);
 
-              // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as dahaohui
+              // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as demo-admin
               await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
               assert.equal(orderSaveAttempted, false, `round ${round}: order/save must never be called`);
-              assert.equal(pageErrors.length, 0, `round ${round}: dahaohui flow pageErrors=${pageErrors.join('; ')}`);
+              assert.equal(pageErrors.length, 0, `round ${round}: demo-admin flow pageErrors=${pageErrors.join('; ')}`);
               await ctx.close();
 
               // --- Flow 2: Unauthenticated direct popup link sanity check ---
@@ -1097,11 +1097,11 @@ jobs:
 
 
               console.log(JSON.stringify({
-                event: 'HARK_DEMO_DAHAOHUI_E2E_PASS',
+                event: 'HARK_DEMO_DEMO_ADMIN_E2E_PASS',
                 round,
                 deploy_id: deployId,
                 demo_url: baseUrl,
-                account: 'dahaohui@outlook.com (id=1, is_admin=1, plan_id=7 Ultra)',
+                account: 'demo-admin@wonderx.preview (id=1, is_admin=1, plan_id=7 Ultra)',
                 auth_mode: 'simulated_e2e_route_no_prod_hit',
                 default_post_login_modal_count: 0,
                 capsule_1click_modal_open: true,
