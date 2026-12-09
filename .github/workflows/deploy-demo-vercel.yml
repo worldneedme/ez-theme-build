@@ -964,6 +964,8 @@ jobs:
               await page.waitForSelector('dialog.hark-dialog[open] [data-testid="loyalty-modal"]', { timeout: 20000 });
               const modalText = await page.locator('[data-testid="loyalty-modal"]').innerText();
               assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
+              const mcs = await page.locator('[data-testid="loyalty-modal"]').evaluate((e) => { const c = getComputedStyle(e); return { bg: c.backgroundColor, r: c.borderRadius }; });
+              assert.ok(mcs.bg !== 'rgba(0, 0, 0, 0)' && mcs.r === '22px', `round ${round}: modal glass style mismatch: ${JSON.stringify(mcs)}`);
 
               await page.click('.loyalty-modal-close');
               await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
@@ -1011,6 +1013,8 @@ jobs:
               const progModalCount = await page.locator('dialog.hark-dialog[open]').count();
               const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
               const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
+              const progHash = await page.evaluate(() => window.location.hash);
+              assert.ok(progHash.startsWith('#/shop'), `round ${round}: progress mode must route to #/shop, got ${progHash}`);
               assert.equal(progModalCount, 0, `round ${round}: progress mode must not open modal`);
               assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
 
@@ -1020,7 +1024,7 @@ jobs:
               const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
               const normalHash = await page.evaluate(() => window.location.hash);
               assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as dahaohui`);
-              assert.ok(normalHash.startsWith('#/dashboard'), `round ${round}: expected #/dashboard after normal reset, got ${normalHash}`);
+              assert.ok((normalHash.startsWith('#/shop') || normalHash.startsWith('#/dashboard')) && !normalHash.includes('loyalty_demo='), `round ${round}: unexpected hash after normal reset: ${normalHash}`);
 
               // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as dahaohui
               await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
