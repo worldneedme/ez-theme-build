@@ -258,6 +258,7 @@ jobs:
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
       - name: Upload dist bundle artifact
+        if: ${{ steps.resolve.outputs.dist_branch == 'ez1122-dist' }}
         uses: actions/upload-artifact@v4
         with:
           name: ez-theme-dist-${{ github.run_id }}
