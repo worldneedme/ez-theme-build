@@ -89,11 +89,21 @@ jobs:
           echo "=== dist/SMOKE_RESULT.txt ==="
           cat dist/SMOKE_RESULT.txt
           grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
-          bad=$(find dist -type f \( -iname 'password.php' -o -iname '.env' -o -iname '.env.*' \))
-          if [ -n "$bad" ]; then
-            echo "Forbidden file found in dist: $bad"
+          bad_env=$(find dist -type f \( -iname '.env' -o -iname '.env.*' \))
+          if [ -n "$bad_env" ]; then
+            echo "Forbidden env file found in dist: $bad_env"
             exit 1
           fi
+          while IFS= read -r -d '' php_f; do
+            rel_p="${php_f#dist/}"
+            if [ "$rel_p" != "theme/Wxqq123/password.php" ] && [ "$rel_p" != "Wxqq123/pass.php" ]; then
+              echo "Forbidden PHP file in dist: $rel_p"; exit 1
+            fi
+            sz=$(wc -c < "$php_f")
+            if [ "$sz" -gt 256 ] || grep -qiE '<\?php|REAL_PASSWORD|API_MIDDLEWARE_KEY|@' "$php_f" || ! grep -q "/#/ios-account" "$php_f"; then
+              echo "Invalid redirect stub content: $rel_p"; exit 1
+            fi
+          done < <(find dist -type f -iname '*.php' -print0)
           echo "INTEGRITY_OK"
 
       - name: Verify current DEMO is the known pre-fix build
@@ -173,7 +183,7 @@ jobs:
           assert proj_id == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
           dist_dir = pathlib.Path("dist").resolve()
 
-          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt"}
+          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt", "theme/Wxqq123/password.php", "Wxqq123/pass.php"}
           skip_exts = (".zip", ".rar", ".7z", ".tar.gz")
 
           entries = []
@@ -185,8 +195,10 @@ jobs:
                   continue
               rel = p.relative_to(dist_dir).as_posix()
               bn = p.name
-              if bn.lower() == "password.php" or bn.lower() == ".env" or bn.lower().startswith(".env."):
-                  raise RuntimeError(f"Forbidden file in dist: {rel}")
+              if bn.lower() == ".env" or bn.lower().startswith(".env."):
+                  raise RuntimeError(f"Forbidden env file in dist: {rel}")
+              if bn.lower().endswith(".php") and rel not in ("theme/Wxqq123/password.php", "Wxqq123/pass.php"):
+                  raise RuntimeError(f"Forbidden PHP file in dist: {rel}")
               if rel in skip_root:
                   continue
               if any(rel.lower().endswith(ext) for ext in skip_exts):
