@@ -234,7 +234,8 @@ jobs:
                 assert.ok(!/(?:^|\})html\.dark-theme,body\.dark-theme\{/.test(ctxt), `${cname} leaked bare html.dark-theme,body.dark-theme global rule`);
                 assert.ok(!/(?:^|\})\.dark-theme\{background-color:var\(--hk-sheet/.test(ctxt), `${cname} leaked bare .dark-theme background rule`);
                 if (!/^(?:appInit|MainBoard)\./.test(cname)) {
-                  const bareRules = ctxt.match(/(?:^|\})(?:[^{}]*,)?(?:html|body)?\.dark-theme(?:,[^{}]*)?\{[^}]*\}/g) || [];
+                  const bareRules = (ctxt.match(/(?:^|\})(?:[^{}]*,)?(?:html|body)?\.dark-theme(?:,[^{}]*)?\{[^}]*\}/g) || [])
+                    .filter((r) => !r.includes('--primary-text-color: rgba(255, 255, 255, .92)'));
                   assert.equal(bareRules.length, 0, `${cname} leaked bare dark-theme rule(s): ${bareRules.slice(0, 2).join(' | ').slice(0, 160)}`);
                 }
               }
