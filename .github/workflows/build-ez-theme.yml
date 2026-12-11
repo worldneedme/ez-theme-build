@@ -223,7 +223,7 @@ jobs:
               assert.ok(allCss.includes('invite-cards-container'), 'CSS missing hark-spacing-unify (.invite-cards-container)');
 
               // Check 11: Block Vue 3 scoped :global() & bare dark-theme global leaks in both src/ and compiled CSS
-              const srcFiles = walk(path.resolve('src')).filter((f) => /\.(?:vue|scss|css)$/i.test(f));
+              const srcFiles = collectFiles(path.resolve('src')).filter((f) => /\.(?:vue|scss|css)$/i.test(f));
               for (const sf of srcFiles) {
                 const stxt = fs.readFileSync(sf, 'utf8');
                 assert.ok(!/:global\s*\(/.test(stxt), `Source contains forbidden :global() selector: ${path.relative(process.cwd(), sf)}`);
