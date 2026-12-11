@@ -222,8 +222,22 @@ jobs:
               assert.ok(allCss.includes('doc-detail-container'), 'CSS missing hark-spacing-unify (.doc-detail-container)');
               assert.ok(allCss.includes('invite-cards-container'), 'CSS missing hark-spacing-unify (.invite-cards-container)');
 
-              // Check 11: Block Vue 3 scoped :global(html.dark-theme) leaked global selectors
-              assert.ok(!/(?:^|\})html\.dark-theme,body\.dark-theme\{/.test(allCss), 'CSS leaked bare html.dark-theme,body.dark-theme global rule');
+              // Check 11: Block Vue 3 scoped :global() & bare dark-theme global leaks in both src/ and compiled CSS
+              const srcFiles = walk(path.resolve('src')).filter((f) => /\.(?:vue|scss|css)$/i.test(f));
+              for (const sf of srcFiles) {
+                const stxt = fs.readFileSync(sf, 'utf8');
+                assert.ok(!/:global\s*\(/.test(stxt), `Source contains forbidden :global() selector: ${path.relative(process.cwd(), sf)}`);
+              }
+              for (const cf of cssFiles) {
+                const cname = path.basename(cf);
+                const ctxt = fs.readFileSync(cf, 'utf8');
+                assert.ok(!/(?:^|\})html\.dark-theme,body\.dark-theme\{/.test(ctxt), `${cname} leaked bare html.dark-theme,body.dark-theme global rule`);
+                assert.ok(!/(?:^|\})\.dark-theme\{background-color:var\(--hk-sheet/.test(ctxt), `${cname} leaked bare .dark-theme background rule`);
+                if (!/^(?:appInit|MainBoard)\./.test(cname)) {
+                  const bareRules = ctxt.match(/(?:^|\})(?:[^{}]*,)?(?:html|body)?\.dark-theme(?:,[^{}]*)?\{[^}]*\}/g) || [];
+                  assert.equal(bareRules.length, 0, `${cname} leaked bare dark-theme rule(s): ${bareRules.slice(0, 2).join(' | ').slice(0, 160)}`);
+                }
+              }
 
               const line = `[SMOKE PASS] round=${round} checks=11 assets=${refs.length}`;
               console.log(line);
