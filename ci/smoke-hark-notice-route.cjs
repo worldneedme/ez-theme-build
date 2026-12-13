@@ -161,12 +161,13 @@ async function watchFrames(page,s) {
       if (!trace.paintedAt || (trace.releasedAt && performance.now()-trace.releasedAt < 325)) requestAnimationFrame(onFrame);
     };
     el.addEventListener('pointerup',() => { trace.releasedAt = performance.now(); },{once:true,capture:true});
-    for (const name of ['animationstart','animationend','animationcancel','click','pointerup']) el.addEventListener(name,e=>{
+    for (const name of ['animationstart','animationend','animationcancel','click','pointerdown','pointerup']) el.addEventListener(name,e=>{
       if (e.currentTarget!==el || (e.animationName && e.target!==el)) return;
       const style = getComputedStyle(el);
       const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
       trace.events.push({ type:name, animation:e.animationName||'', detail:e.detail||0,
         computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt,
+        pressed:el.hasAttribute('data-notice-pressed'), trusted:e.isTrusted,
         y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13) });
     });
     const observer = new MutationObserver(()=>{
@@ -196,8 +197,11 @@ async function verifyOpened(page, chosen, kind, input) {
     return;
   }
   const release = r.events.find(e=>e.type==='pointerup');
-  const pressed = release?.y>3.8 && release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984);
-  const peak = r.frames.filter(f=>f.y<=-1.5 && f.scale>=1.012 &&
+  // A quick touch tap can release before the intended 55ms press ease reaches
+  // its bottom. Verify its true down-state; the separate CDP touch hold test
+  // still verifies the actual compressed pose before exercising the swipe.
+  const pressed = r.events.some(e=>e.type==='pointerdown' && e.pressed && e.trusted);
+  const peak = r.frames.filter(f=>f.y<=-2.2 && f.scale>=1.016 &&
     f.outgoingVisible>=.18 && (f.animation==='hark-notice-rebound' || f.animation==='hark-notice-rebound-peak'))
     .sort((a,b)=>a.at-b.at)[0];
   const ms = n => Number(n.toFixed(1));
@@ -209,7 +213,7 @@ async function verifyOpened(page, chosen, kind, input) {
   console.log('[HARK NOTICE HANDOFF MEASURE]',JSON.stringify(sample));
   if (!release || !pressed || (['candidate','reference'].includes(kind) && !peak))
     console.error('[NOTICE HANDOFF TRACE]',JSON.stringify({sample,events:r.events,frames:r.frames}));
-  assert(release && pressed,'real press and physical pointer release must be observable');
+  assert(release?.trusted && pressed,'real press and physical pointer release must be observable');
   if (kind === 'reference') {
     assert(peak,'locked reference must exercise actual old recoil');
     assert(r.events.some(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-settle'));
