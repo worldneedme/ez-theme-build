@@ -149,7 +149,7 @@ async function watchFrames(page,s) {
       const style=getComputedStyle(el);
       const matrix=new DOMMatrixReadOnly(style.transform==='none'?undefined:style.transform);
       trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt, y:matrix.m42, scale:Math.hypot(matrix.m11,matrix.m12,matrix.m13)});
-      if(name==='animationend'&&e.animationName==='hark-notice-rebound')trace.animationEnds++;
+      if(name==='animationend'&&e.animationName==='hark-notice-rebound-settle')trace.animationEnds++;
     });
     const observer = new MutationObserver(()=>{
       if (document.querySelector(details)) {
@@ -176,9 +176,11 @@ async function verifyOpened(page, chosen, animate, input) {
     if (r.releasedAt) assert(r.openedAt-r.releasedAt<100,'reduced motion should open promptly');
     return;
   }
-  const finished=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound');
+  const finished=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-settle');
   const release=r.events.find(e=>e.type==='pointerup');
-  const peak=finished&&r.frames.filter(f=>f.y<finished.y-1.45 && f.scale>finished.scale+.0135)
+  const peakEnd=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-peak');
+  const settleStart=r.events.find(e=>e.type==='animationstart'&&e.animation==='hark-notice-rebound-settle');
+  const peak=finished&&peakEnd&&settleStart&&r.frames.filter(f=>f.animation==='hark-notice-rebound-peak' && f.at>=peakEnd.at-.6 && f.y<finished.y-1.45 && f.scale>finished.scale+.0135)
     .sort((a,b)=>a.y-b.y)[0];
   const overshoot=Boolean(peak);
   const isSettled=finished&&finished.y>=-.6&&finished.y<=4.7&&finished.scale>=.976&&finished.scale<=1.005;
@@ -188,13 +190,16 @@ async function verifyOpened(page, chosen, animate, input) {
   assert(r.openedAt-r.releasedAt>=195, 'did not let the rebound finish before opening');
   assert(r.openedAt-r.releasedAt >= finished.at, 'opened before callback for final visual pose');
   assert(release&&release.y>3.8&&release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
-  assert(overshoot,'did not pass beyond resting position');
+  assert(peakEnd && settleStart && settleStart.at>=peakEnd.at, 'CSS must paint its peak before the genuine settle phase');
+  assert.equal(release.duration,'0.09s');
+  assert.equal(finished.duration,'0.12s');
+  assert(overshoot,'did not paint enough overshoot before the settle phase');
   assert(isSettled,'did not return to resting scale and position on completion');
   const ms=value=>Number(value.toFixed(1));
   const gaps=r.frames.slice(1).map((f,i)=>f.at-r.frames[i].at);
   console.log('[HARK NOTICE MOTION MEASURE]',JSON.stringify({
     mode:online?'online':'compiled', engine:page.context().browser().browserType().name(), input, card:chosen.id,
-    cssMs:230, pointerToEndMs:ms(finished.at), pointerToDetailsMs:ms(r.openedAt-r.releasedAt),
+    cssPhasesMs:[90,120], paintBridgeMs:ms(settleStart.at-peakEnd.at), pointerToPeakMs:ms(peakEnd.at), pointerToEndMs:ms(finished.at), pointerToDetailsMs:ms(r.openedAt-r.releasedAt),
     maxFrameGapMs:ms(Math.max(0,...gaps)), overshootPx:ms(finished.y-peak.y), overshootScalePct:ms((peak.scale-finished.scale)*100)
   }));
 }
