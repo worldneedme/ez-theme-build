@@ -373,30 +373,13 @@ jobs:
           grep -Fx 'source_commit=d3aa0dd9f469e82db59b00d6903b82ae2c751613' INFO.txt
           grep -Fx 'run=49140019024' INFO.txt
           grep -Fx 'smoke=round-1+2+3:PASS' INFO.txt
-          grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/deploy-demo-vercel.yml
-    with:
-      dist_branch: ${{ needs.verify-prior-tested-artifact.outputs.dist_sha || needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: 'd3aa0dd9f469e82db59b00d6903b82ae2c751613'
-      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
-      vercel_project_name: 'ez1105-hark-demo'
-      demo_url: 'https://ez1105-hark-demo.vercel.app'
-      upload_visual_artifact: false
-      verify_notice_rebound: true
-      expected_previous_deploy_id: 'dpl_FzymXwg4ZMnTGQmc7X91JCCPP5Hv'
-    secrets:
-      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
- SHA256SUMS | sha256sum -c -
+          awk '$2=="dist/index.html" || $2=="dist/SMOKE_RESULT.txt"' SHA256SUMS | sha256sum -c -
           python3 - <<'PY'
           import json,os,urllib.request
-          prefix='https://api.github.com/repos/worldneedme/ez-theme-build/actions/'
           headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
           def get(relative):
-              with urllib.request.urlopen(urllib.request.Request(prefix+relative,headers=headers),timeout=20) as r:
+              url='https://api.github.com/repos/worldneedme/ez-theme-build/actions/'+relative
+              with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=20) as r:
                   return json.load(r)
           run=get('runs/49140019024')
           assert run['head_sha']=='d3e08176af8d7fbcdeafa184e8e79ac1686f6215' and run['status']=='completed'
@@ -424,7 +407,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
-      dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
+      dist_branch: ${{ needs.verify-prior-tested-artifact.outputs.dist_sha || needs.build-and-smoke.outputs.dist_sha }}
       expected_source_commit: 'd3aa0dd9f469e82db59b00d6903b82ae2c751613'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
