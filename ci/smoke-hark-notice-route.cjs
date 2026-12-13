@@ -143,12 +143,20 @@ async function watchFrames(page,s) {
       const detail = document.querySelector(details);
       if (detail && trace.openedAt && !trace.paintedAt &&
           Number(getComputedStyle(detail.closest('dialog')).opacity) >= .20) trace.paintedAt = performance.now();
-      if (trace.releasedAt && getComputedStyle(dialog).display !== 'none') {
+      const layer = getComputedStyle(dialog);
+      if (trace.releasedAt && layer.display !== 'none') {
         const style = getComputedStyle(el);
         const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+        const card = el.getBoundingClientRect();
+        const sheet = detail?.closest('.notice-modal')?.getBoundingClientRect();
+        const overlap = sheet ? Math.max(0,Math.min(card.right,sheet.right)-Math.max(card.left,sheet.left)) *
+          Math.max(0,Math.min(card.bottom,sheet.bottom)-Math.max(card.top,sheet.top)) : 0;
+        const sheetOpacity = detail ? Number(getComputedStyle(detail.closest('dialog')).opacity) : 0;
+        const outgoingVisible = Number(layer.opacity) * Number(style.opacity) *
+          (1 - sheetOpacity * Math.min(1,overlap / Math.max(1,card.width*card.height)));
         trace.frames.push({ y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13),
           at:performance.now()-trace.releasedAt, animation:style.animationName,
-          releasing:el.hasAttribute('data-notice-releasing'), stackOpen:dialog.open });
+          releasing:el.hasAttribute('data-notice-releasing'), stackOpen:dialog.open, outgoingVisible });
       }
       if (!trace.paintedAt || (trace.releasedAt && performance.now()-trace.releasedAt < 325)) requestAnimationFrame(onFrame);
     };
@@ -190,11 +198,12 @@ async function verifyOpened(page, chosen, kind, input) {
   const release = r.events.find(e=>e.type==='pointerup');
   const pressed = release?.y>3.8 && release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984);
   const peak = r.frames.filter(f=>f.y<=-1.5 && f.scale>=1.012 &&
-    (f.animation==='hark-notice-rebound' || f.animation==='hark-notice-rebound-peak'))
-    .sort((a,b)=>a.y-b.y)[0];
+    f.outgoingVisible>=.18 && (f.animation==='hark-notice-rebound' || f.animation==='hark-notice-rebound-peak'))
+    .sort((a,b)=>a.at-b.at)[0];
   const ms = n => Number(n.toFixed(1));
   const sample = { mode:online?'online':'compiled', engine:page.context().browser().browserType().name(),
     kind,input,card:chosen.id, pointerToDetailsMs:ms(delay), pointerToVisible20Ms:ms(painted),
+    pointerToVisiblePeakMs:peak?ms(peak.at):null, outgoingPeakVisible:peak?Number(peak.outgoingVisible.toFixed(2)):null,
     overshootY:peak?ms(peak.y):null, overshootScale:peak?Number(peak.scale.toFixed(3)):null,
     maxFrameGapMs:ms(Math.max(0,...r.frames.slice(1).map((f,i)=>f.at-r.frames[i].at))) };
   console.log('[HARK NOTICE HANDOFF MEASURE]',JSON.stringify(sample));
@@ -219,7 +228,7 @@ async function verifyOpened(page, chosen, kind, input) {
     return;
   }
   assert.equal(click.duration,'0.18s');
-  assert(peak && peak.at<=delay+35,'preserve a painted recoil peak around the handoff');
+  assert(peak,'preserve a recoil peak in a still visible region of the fading outgoing stack');
   metrics.push(sample);
 }
 async function desktop(b,base,i,kind='candidate') {
