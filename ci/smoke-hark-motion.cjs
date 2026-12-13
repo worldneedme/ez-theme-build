@@ -66,7 +66,7 @@ async function until(p,s,want) {
     const e=document.querySelector(s), c=getComputedStyle(e);
     const m=new DOMMatrixReadOnly(c.transform==='none' ? undefined : c.transform);
     const v=want.k==='scale'?Math.hypot(m.m11,m.m12):want.k==='y'?m.m42:m.m41;
-    return Math.abs(v-want.v)<.004;
+    return Math.abs(v-want.v)<(want.k==='scale' ? .0008 : .004);
   }, {s,want}, {timeout:2000});
 }
 async function setup(b, opts={}) {
@@ -117,6 +117,7 @@ async function desktop(b) {
     for(const s of ['#notice-one','#notice-two']){
       await p.locator(s).hover();
       await until(p,s,{k:'scale',v:.995});
+      await until(p,s,{k:'y',v:1});
       const hover=await style(p,s);
       within(hover.y,1,'notice hover down',.04);
       await p.waitForFunction(selector=>Math.abs(Number(getComputedStyle(document.querySelector(selector),'::after').opacity)-.68)<.02,s);

@@ -18,6 +18,7 @@ on:
     paths:
       - '.github/build-request'
       - '.github/workflows/build-ez-theme.yml'
+      - 'ci/smoke-hark-motion.cjs'
 
 concurrency:
   group: ez-faq-masonry-${{ github.ref }}
