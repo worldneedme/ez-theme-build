@@ -140,6 +140,7 @@ async function touch(b, realTouch) {
   try {
     assert(await p.evaluate(()=>matchMedia('(hover:none) and (pointer:coarse)').matches));
     await p.locator('#doc-card').tap();
+    await until(p,'#doc-card',{k:'y',v:0});
     within((await style(p,'#doc-card')).y,0,'touch has no synthetic card hover');
     for (const s of ['#notice-one','#notice-two']){
       if(realTouch){
@@ -153,6 +154,7 @@ async function touch(b, realTouch) {
           await until(p,s,{k:'scale',v:1});
         } finally {await cdp.detach();}
       } else await p.locator(s).tap();
+      await until(p,s,{k:'scale',v:1});
       within((await style(p,s)).scale,1,'notice does not stick on touch');
       await p.waitForFunction(selector=>Math.abs(Number(getComputedStyle(document.querySelector(selector),'::after').opacity)-1)<.02,s);
     }
