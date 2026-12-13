@@ -88,7 +88,7 @@ jobs:
   deploy-demo:
     name: Deploy Dist & 3-Round Live HTTPS Smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - name: Checkout private dist branch
         if: ${{ inputs.artifact_run_id == '' }}
@@ -287,7 +287,7 @@ jobs:
             launch_chromium
           fi
 
-      - name: Read the prior Hark DEMO iOS import options before switching its alias
+      - name: Read b6eef65 notice timing and iOS behavior on the same runner before switching
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'
@@ -295,6 +295,7 @@ jobs:
           NOTICE_BASE_URL: ${{ inputs.demo_url }}
           NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
           NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+          NOTICE_REFERENCE_METRICS: ${{ runner.temp }}/hark-notice-reference.json
         run: node notice-ci/ci/smoke-hark-notice-route.cjs
 
       - name: Upload dist & create production deployment on Vercel DEMO
@@ -1322,13 +1323,14 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
-      - name: Verify notice rebound on the live Dashboard (3 Chromium rounds)
+      - name: Measure fast notice handoff and iOS on the live Dashboard (3 Chromium rounds)
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'
           NOTICE_BASE_URL: ${{ inputs.demo_url }}
           NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
           NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+          NOTICE_REFERENCE_METRICS: ${{ runner.temp }}/hark-notice-reference.json
         run: node notice-ci/ci/smoke-hark-notice-route.cjs
 
       - name: Upload mobile visual screenshots

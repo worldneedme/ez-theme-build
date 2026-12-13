@@ -132,29 +132,39 @@ async function probe(page,s,kind) {
     return false;
   },{s,kind},{timeout:4500});
 }
+const metrics = [];
+const metricsFile = process.env.NOTICE_REFERENCE_METRICS;
 async function watchFrames(page,s) {
-  await page.evaluate(({s,stack,details})=>{
-    const el=document.querySelector(s);
-    window.__noticeMotion = { frames:[], events:[], releasedAt:0, openedAt:0, animationEnds:0 };
-    const trace = window.__noticeMotion;
+  await page.evaluate(({s, stack, details}) => {
+    const el = document.querySelector(s);
+    const dialog = el.closest('dialog');
+    const trace = window.__noticeMotion = { frames:[], events:[], releasedAt:0, openedAt:0, paintedAt:0 };
     const onFrame = () => {
-      if (!el.closest('dialog')?.open) return;
-      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt, animation:getComputedStyle(el).animationName, releasing:el.hasAttribute('data-notice-releasing')});
-      requestAnimationFrame(onFrame);
+      const detail = document.querySelector(details);
+      if (detail && trace.openedAt && !trace.paintedAt &&
+          Number(getComputedStyle(detail.closest('dialog')).opacity) >= .20) trace.paintedAt = performance.now();
+      if (trace.releasedAt && getComputedStyle(dialog).display !== 'none') {
+        const style = getComputedStyle(el);
+        const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+        trace.frames.push({ y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13),
+          at:performance.now()-trace.releasedAt, animation:style.animationName,
+          releasing:el.hasAttribute('data-notice-releasing'), stackOpen:dialog.open });
+      }
+      if (!trace.paintedAt || (trace.releasedAt && performance.now()-trace.releasedAt < 325)) requestAnimationFrame(onFrame);
     };
-    el.addEventListener('pointerup',()=>{trace.releasedAt=performance.now();},{once:true,capture:true});
-    for (const name of ['animationstart','animationend','animationcancel','click','pointerup','pointercancel']) el.addEventListener(name,e=>{
+    el.addEventListener('pointerup',() => { trace.releasedAt = performance.now(); },{once:true,capture:true});
+    for (const name of ['animationstart','animationend','animationcancel','click','pointerup']) el.addEventListener(name,e=>{
       if (e.currentTarget!==el || (e.animationName && e.target!==el)) return;
-      const style=getComputedStyle(el);
-      const matrix=new DOMMatrixReadOnly(style.transform==='none'?undefined:style.transform);
-      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt, y:matrix.m42, scale:Math.hypot(matrix.m11,matrix.m12,matrix.m13)});
-      if(name==='animationend'&&e.animationName==='hark-notice-rebound-settle')trace.animationEnds++;
+      const style = getComputedStyle(el);
+      const m = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+      trace.events.push({ type:name, animation:e.animationName||'', detail:e.detail||0,
+        computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt,
+        y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13) });
     });
     const observer = new MutationObserver(()=>{
       if (document.querySelector(details)) {
         trace.openedAt=performance.now();
-        trace.stackClosed = !document.querySelector(stack);
+        trace.stackClosed=!document.querySelector(stack);
         observer.disconnect();
       }
     });
@@ -162,48 +172,57 @@ async function watchFrames(page,s) {
     requestAnimationFrame(onFrame);
   },{s,stack:STACK,details:DETAILS});
 }
-async function verifyOpened(page, chosen, animate, input) {
+async function verifyOpened(page, chosen, kind, input) {
   await page.locator(DETAILS).waitFor({state:'visible'});
   assert.equal(await page.locator(DETAILS).count(),1);
   assert.equal(await page.locator(DETAILS).innerText(),chosen.title);
   assert.equal(await page.locator(STACK).count(),0);
-  await page.waitForFunction(()=>window.__noticeMotion?.openedAt>0);
+  await page.waitForFunction(()=>window.__noticeMotion?.openedAt>0 && window.__noticeMotion?.paintedAt>0);
   const r=await page.evaluate(()=>({ ...window.__noticeMotion, writes:window.__noticeWrites }));
   assert.equal(r.stackClosed,true);
-  assert.deepEqual(r.writes,[ [seenKey(A),'1'],[seenKey(B),'1'] ]);
-  if (!animate) {
-    assert.equal(r.animationEnds,0);
-    if (r.releasedAt) assert(r.openedAt-r.releasedAt<100,'reduced motion should open promptly');
+  assert.deepEqual(r.writes,[[seenKey(A),'1'],[seenKey(B),'1']]);
+  const delay = r.openedAt-r.releasedAt, painted = r.paintedAt-r.releasedAt;
+  if (kind === 'instant') {
+    assert(!r.events.some(e=>e.type==='animationstart' && e.animation.includes('notice-rebound')));
+    if (r.releasedAt) assert(delay<140,'reduced motion should open without use of the normal 96ms handoff');
     return;
   }
-  const finished=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-settle');
-  const release=r.events.find(e=>e.type==='pointerup');
-  const peakEnd=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-peak');
-  const settleStart=r.events.find(e=>e.type==='animationstart'&&e.animation==='hark-notice-rebound-settle');
-  const peak=finished&&peakEnd&&settleStart&&r.frames.filter(f=>f.animation==='hark-notice-rebound-peak' && f.at>=peakEnd.at-.6 && f.y<finished.y-1.45 && f.scale>finished.scale+.0135)
+  const release = r.events.find(e=>e.type==='pointerup');
+  const pressed = release?.y>3.8 && release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984);
+  const peak = r.frames.filter(f=>f.y<=-1.5 && f.scale>=1.012 &&
+    (f.animation==='hark-notice-rebound' || f.animation==='hark-notice-rebound-peak'))
     .sort((a,b)=>a.y-b.y)[0];
-  const overshoot=Boolean(peak);
-  const isSettled=finished&&finished.y>=-.6&&finished.y<=4.7&&finished.scale>=.976&&finished.scale<=1.005;
-  if (r.animationEnds !== 1 || !release || !overshoot || !isSettled)
-    console.error('[NOTICE REBOUND TRACE]', JSON.stringify({when:r.openedAt-r.releasedAt, events:r.events, frames:r.frames, chosen:chosen.id}));
-  assert.equal(r.animationEnds,1,'actual CSS animation must complete before the details open');
-  assert(r.openedAt-r.releasedAt>=195, 'did not let the rebound finish before opening');
-  assert(r.openedAt-r.releasedAt >= finished.at, 'opened before callback for final visual pose');
-  assert(release&&release.y>3.8&&release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
-  assert(peakEnd && settleStart && settleStart.at>=peakEnd.at, 'CSS must paint its peak before the genuine settle phase');
-  assert.equal(release.duration,'0.09s');
-  assert.equal(finished.duration,'0.12s');
-  assert(overshoot,'did not paint enough overshoot before the settle phase');
-  assert(isSettled,'did not return to resting scale and position on completion');
-  const ms=value=>Number(value.toFixed(1));
-  const gaps=r.frames.slice(1).map((f,i)=>f.at-r.frames[i].at);
-  console.log('[HARK NOTICE MOTION MEASURE]',JSON.stringify({
-    mode:online?'online':'compiled', engine:page.context().browser().browserType().name(), input, card:chosen.id,
-    cssPhasesMs:[90,120], paintBridgeMs:ms(settleStart.at-peakEnd.at), pointerToPeakMs:ms(peakEnd.at), pointerToEndMs:ms(finished.at), pointerToDetailsMs:ms(r.openedAt-r.releasedAt),
-    maxFrameGapMs:ms(Math.max(0,...gaps)), overshootPx:ms(finished.y-peak.y), overshootScalePct:ms((peak.scale-finished.scale)*100)
-  }));
+  const ms = n => Number(n.toFixed(1));
+  const sample = { mode:online?'online':'compiled', engine:page.context().browser().browserType().name(),
+    kind,input,card:chosen.id, pointerToDetailsMs:ms(delay), pointerToVisible20Ms:ms(painted),
+    overshootY:peak?ms(peak.y):null, overshootScale:peak?Number(peak.scale.toFixed(3)):null,
+    maxFrameGapMs:ms(Math.max(0,...r.frames.slice(1).map((f,i)=>f.at-r.frames[i].at))) };
+  console.log('[HARK NOTICE HANDOFF MEASURE]',JSON.stringify(sample));
+  if (!release || !pressed || (['candidate','reference'].includes(kind) && !peak))
+    console.error('[NOTICE HANDOFF TRACE]',JSON.stringify({sample,events:r.events,frames:r.frames}));
+  assert(release && pressed,'real press and physical pointer release must be observable');
+  if (kind === 'reference') {
+    assert(peak,'locked reference must exercise actual old recoil');
+    assert(r.events.some(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound-settle'));
+    metrics.push(sample);
+    return;
+  }
+  assert(delay>=62 && delay<=270,'pointer-up → open details must fit 270ms CI budget (96ms requested handoff)');
+  assert(painted<=420,'pointer-up → first measured 20% detail opacity must fit 420ms CI budget');
+  const click = r.events.find(e=>e.type==='click');
+  assert(click?.detail>0,'use genuine pointer activation, never synthetic click');
+  assert.equal(click.computed,'hark-notice-rebound');
+  const ended = r.events.find(e=>e.type==='animationend' && e.animation==='hark-notice-rebound');
+  assert(!ended || delay<ended.at,'detail must not depend on animation completion');
+  if (kind==='slow-css') {
+    assert.equal(click.duration,'0.8s','stall trial did not really delay the CSS');
+    return;
+  }
+  assert.equal(click.duration,'0.18s');
+  assert(peak && peak.at<=delay+35,'preserve a painted recoil peak around the handoff');
+  metrics.push(sample);
 }
-async function desktop(b,base,i) {
+async function desktop(b,base,i,kind='candidate') {
   const [ctx,p]=await open(b,base,{});
   try {
     const s=q(i), hoverPoint=await center(p,s);
@@ -233,12 +252,13 @@ async function desktop(b,base,i) {
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
     const clickPoint=await center(p,s);
     await p.mouse.move(clickPoint.x,clickPoint.y);
+    if (kind==='slow-css') await p.addStyleTag({content:'.notice-stack .notice-stack-card[data-notice-releasing] { animation-duration:800ms !important; }'});
     await watchFrames(p,s);
     await p.mouse.down(); await probe(p,s,'press'); await p.mouse.up();
-    await verifyOpened(p,i?B:A,true,'mouse');
+    await verifyOpened(p,i?B:A,kind,'mouse');
   } finally {await ctx.close();}
 }
-async function touch(b,base,name,i) {
+async function touch(b,base,name,i,kind='candidate') {
   const [ctx,p]=await open(b,base,{viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   try {
     const s=q(i), point=await center(p,s);
@@ -254,7 +274,7 @@ async function touch(b,base,name,i) {
     }
     await watchFrames(p,s);
     await p.touchscreen.tap(point.x,point.y);
-    await verifyOpened(p,i?B:A,true,'touch');
+    await verifyOpened(p,i?B:A,kind,'touch');
   } finally {await ctx.close();}
 }
 async function instant(b,base,kind,i) {
@@ -270,7 +290,7 @@ async function instant(b,base,kind,i) {
       await p.mouse.move(point.x,point.y); await probe(p,s,'rest');
       await p.mouse.down(); await probe(p,s,'rest'); await p.mouse.up();
     }
-    await verifyOpened(p,i?B:A,false);
+    await verifyOpened(p,i?B:A,'instant');
   } finally {await ctx.close();}
 }
 async function deliberateBackdrop(b,base) {
@@ -366,7 +386,17 @@ async function imports(b,base) {
     for(const [name,engine] of engines){
       const b=await engine.launch({headless:true});
       try {
-        if (baseline) { await imports(b,base); continue; }
+        if (baseline) {
+          await imports(b,base);
+          assert(metricsFile && name==='chromium','the locked prior online comparison uses this same runner and Chromium');
+          for (let round=1; round<=3; round++) {
+            await desktop(b,base,0,'reference'); await desktop(b,base,1,'reference');
+            await touch(b,base,name,round%2,'reference');
+          }
+          fs.writeFileSync(metricsFile,JSON.stringify(metrics));
+          continue;
+        }
+        await desktop(b,base,0,'slow-css');
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);
@@ -376,6 +406,25 @@ async function imports(b,base) {
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}
+    }
+    if (online && !baseline) {
+      assert(metricsFile,'online candidate comparison needs its same-runner reference');
+      const before=JSON.parse(fs.readFileSync(metricsFile,'utf8'));
+      const median = arr => arr.sort((a,b)=>a-b)[Math.floor(arr.length/2)];
+      for (const input of ['mouse','touch']) {
+        const old=before.filter(m=>m.input===input), next=metrics.filter(m=>m.input===input);
+        const n = input==='mouse' ? 6 : 3;
+        assert.equal(old.length,n,'each prior sample must exist');
+        assert.equal(next.length,n,'each candidate sample must exist');
+        for (const key of ['pointerToDetailsMs','pointerToVisible20Ms']) {
+          const oldTime=median(old.map(x=>x[key])), nextTime=median(next.map(x=>x[key]));
+          assert(nextTime<=oldTime*.78,`${input} ${key}: must improve median by ≥22%, got ${oldTime} → ${nextTime}`);
+          console.log('[HARK NOTICE SAME-RUNNER COMPARISON]',JSON.stringify({
+            input,measure:key,referenceValues:old.map(x=>x[key]),candidateValues:next.map(x=>x[key]),
+            referenceMedianMs:oldTime,candidateMedianMs:nextTime
+          }));
+        }
+      }
     }
   } finally {await close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
