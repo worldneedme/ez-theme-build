@@ -218,7 +218,10 @@ async function desktop(b,base,i) {
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
     const dragStart=await center(p,s);
     await p.mouse.move(dragStart.x,dragStart.y); await p.mouse.down();
-    await p.mouse.move(3,3,{steps:8}); await p.mouse.up();
+    await probe(p,s,'press');
+    await p.mouse.move(3,3,{steps:6});
+    await p.waitForTimeout(800); // intentionally hold past the former 700 ms expiry
+    await p.mouse.up();
     await p.waitForTimeout(280);
     assert.equal(await p.locator(STACK).count(),1,'drag released on backdrop dismissed the notice stack');
     assert.equal(await p.locator(DETAILS).count(),0);
@@ -263,6 +266,15 @@ async function instant(b,base,kind,i) {
       await p.mouse.down(); await probe(p,s,'rest'); await p.mouse.up();
     }
     await verifyOpened(p,i?B:A,false);
+  } finally {await ctx.close();}
+}
+async function deliberateBackdrop(b,base) {
+  const [ctx,p]=await open(b,base,{});
+  try {
+    await p.mouse.click(3,3);
+    await p.locator(STACK).waitFor({state:'hidden'});
+    assert.equal(await p.locator(DETAILS).count(),0);
+    assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
   } finally {await ctx.close();}
 }
 async function imports(b,base) {
@@ -353,10 +365,10 @@ async function imports(b,base) {
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);
-          await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2);
+          await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
-          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
+          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}
     }
