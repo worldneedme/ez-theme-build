@@ -14,9 +14,10 @@ on:
         default: 'ez1122-dist'
         type: string
   push:
-    branches: [main]
+    branches: [main, ci/ez1122-faq-row-order-20261213]
     paths:
       - '.github/build-request'
+      - '.github/workflows/build-ez-theme.yml'
 
 concurrency:
   group: ez-faq-masonry-${{ github.ref }}
@@ -30,6 +31,8 @@ jobs:
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      dist_sha: ${{ steps.publish.outputs.dist_sha }}
     steps:
       - name: Checkout this repo (for the Gemini request file)
         uses: actions/checkout@v4
@@ -39,7 +42,10 @@ jobs:
       - name: Resolve inputs (dispatch or Gemini request file)
         id: resolve
         run: |
-          if [ -n "${{ inputs.source_ref }}" ]; then
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-faq-row-order-20261213 ]; then
+            echo "source_ref=979e626074449b216a9ba9d0ec8dd1e2c2b03de9" >> "$GITHUB_OUTPUT"
+            echo "dist_branch=ez1122-dist-faq-row-order-20261213" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
             echo "dist_branch=${{ inputs.dist_branch }}" >> "$GITHUB_OUTPUT"
           else
@@ -283,6 +289,7 @@ jobs:
           ls -lh
 
       - name: Publish privately to EZ-Theme-Private distribution branch
+        id: publish
         env:
           WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
           DIST_BRANCH: ${{ steps.resolve.outputs.dist_branch }}
@@ -299,7 +306,12 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          git push -q -f origin "$DIST_BRANCH"
+          if [[ "$DIST_BRANCH" == "ez1122-dist-faq-row-order-20261213" ]]; then
+            git push -q origin "HEAD:refs/heads/$DIST_BRANCH"
+          else
+            git push -q -f origin "$DIST_BRANCH"
+          fi
+          echo "dist_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
       - name: Upload dist bundle artifact
@@ -314,3 +326,21 @@ jobs:
             /tmp/ezdist-stage/dist/SMOKE_RESULT.txt
           retention-days: 5
           if-no-files-found: error
+
+  deploy-row-order-to-hark-demo:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-faq-row-order-20261213' }}
+    needs: build-and-smoke
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-demo-vercel.yml
+    with:
+      dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
+      expected_source_commit: '979e626074449b216a9ba9d0ec8dd1e2c2b03de9'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      upload_visual_artifact: false
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

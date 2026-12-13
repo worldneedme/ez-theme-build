@@ -34,6 +34,46 @@ on:
         default: ''
         type: string
 
+  workflow_call:
+    inputs:
+      dist_branch:
+        description: 'Private distribution branch (default: ez1122-dist)'
+        required: true
+        type: string
+      vercel_project_id:
+        description: 'Vercel project ID'
+        required: true
+        type: string
+      vercel_project_name:
+        description: 'Vercel project name'
+        required: true
+        type: string
+      demo_url:
+        description: 'Live Vercel DEMO URL'
+        required: true
+        type: string
+      smoke_only_deploy_id:
+        description: 'Optional existing Vercel deployment ID to verify & smoke test without re-uploading'
+        required: false
+        default: ''
+        type: string
+      artifact_run_id:
+        description: 'Build workflow run id whose validated artifact will be deployed'
+        required: false
+        default: ''
+        type: string
+      expected_source_commit:
+        required: true
+        type: string
+      upload_visual_artifact:
+        default: false
+        type: boolean
+    secrets:
+      SOURCE_READ_KEY:
+        required: true
+      VERCEL_TOKEN:
+        required: true
+
 permissions:
   contents: read
   actions: read
@@ -78,12 +118,17 @@ jobs:
           cp "$artifact_dir/INFO.txt" "$artifact_dir/SHA256SUMS" "$GITHUB_WORKSPACE/"
 
       - name: Verify dist integrity
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
         shell: bash
         run: |
           set -euo pipefail
           for f in INFO.txt SHA256SUMS dist/index.html dist/SOURCE_COMMIT dist/SMOKE_RESULT.txt; do
             test -s "$f" || { echo "Missing required file: $f"; exit 1; }
           done
+          if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+            test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
+          fi
           echo "=== INFO.txt ==="
           cat INFO.txt
           echo "=== dist/SMOKE_RESULT.txt ==="
@@ -1139,7 +1184,7 @@ jobs:
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
       - name: Upload mobile visual screenshots
-        if: always()
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || inputs.upload_visual_artifact) }}
         uses: actions/upload-artifact@v4
         with:
           name: demo-visual-shots-${{ github.run_id }}
