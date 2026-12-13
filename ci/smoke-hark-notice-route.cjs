@@ -162,7 +162,7 @@ async function watchFrames(page,s) {
     requestAnimationFrame(onFrame);
   },{s,stack:STACK,details:DETAILS});
 }
-async function verifyOpened(page, chosen, animate) {
+async function verifyOpened(page, chosen, animate, input) {
   await page.locator(DETAILS).waitFor({state:'visible'});
   assert.equal(await page.locator(DETAILS).count(),1);
   assert.equal(await page.locator(DETAILS).innerText(),chosen.title);
@@ -178,7 +178,9 @@ async function verifyOpened(page, chosen, animate) {
   }
   const finished=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound');
   const release=r.events.find(e=>e.type==='pointerup');
-  const overshoot=r.frames.some(f=>f.y<-.9&&f.scale>1.006);
+  const peak=finished&&r.frames.filter(f=>f.y<finished.y-1.45 && f.scale>finished.scale+.0135)
+    .sort((a,b)=>a.y-b.y)[0];
+  const overshoot=Boolean(peak);
   const isSettled=finished&&finished.y>=-.6&&finished.y<=4.7&&finished.scale>=.976&&finished.scale<=1.005;
   if (r.animationEnds !== 1 || !release || !overshoot || !isSettled)
     console.error('[NOTICE REBOUND TRACE]', JSON.stringify({when:r.openedAt-r.releasedAt, events:r.events, frames:r.frames, chosen:chosen.id}));
@@ -188,6 +190,13 @@ async function verifyOpened(page, chosen, animate) {
   assert(release&&release.y>3.8&&release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
   assert(overshoot,'did not pass beyond resting position');
   assert(isSettled,'did not return to resting scale and position on completion');
+  const ms=value=>Number(value.toFixed(1));
+  const gaps=r.frames.slice(1).map((f,i)=>f.at-r.frames[i].at);
+  console.log('[HARK NOTICE MOTION MEASURE]',JSON.stringify({
+    mode:online?'online':'compiled', engine:page.context().browser().browserType().name(), input, card:chosen.id,
+    cssMs:230, pointerToEndMs:ms(finished.at), pointerToDetailsMs:ms(r.openedAt-r.releasedAt),
+    maxFrameGapMs:ms(Math.max(0,...gaps)), overshootPx:ms(finished.y-peak.y), overshootScalePct:ms((peak.scale-finished.scale)*100)
+  }));
 }
 async function desktop(b,base,i) {
   const [ctx,p]=await open(b,base,{});
@@ -218,7 +227,7 @@ async function desktop(b,base,i) {
     await p.mouse.move(clickPoint.x,clickPoint.y);
     await watchFrames(p,s);
     await p.mouse.down(); await probe(p,s,'press'); await p.mouse.up();
-    await verifyOpened(p,i?B:A,true);
+    await verifyOpened(p,i?B:A,true,'mouse');
   } finally {await ctx.close();}
 }
 async function touch(b,base,name,i) {
@@ -237,7 +246,7 @@ async function touch(b,base,name,i) {
     }
     await watchFrames(p,s);
     await p.touchscreen.tap(point.x,point.y);
-    await verifyOpened(p,i?B:A,true);
+    await verifyOpened(p,i?B:A,true,'touch');
   } finally {await ctx.close();}
 }
 async function instant(b,base,kind,i) {
