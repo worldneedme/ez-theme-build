@@ -287,6 +287,16 @@ jobs:
             launch_chromium
           fi
 
+      - name: Read the prior Hark DEMO iOS import options before switching its alias
+        if: ${{ inputs.verify_notice_rebound }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASELINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: node notice-ci/ci/smoke-hark-notice-route.cjs
+
       - name: Upload dist & create production deployment on Vercel DEMO
         id: deploy
         env:

@@ -12,6 +12,8 @@ const A = { id: 71001, title: 'Fixture notice A', content: '<p>Fixture A</p>', c
 const B = { id: 71002, title: 'Fixture notice B', content: '<p>Fixture B</p>', created_at: 1797000001, tags: ['弹窗'], sort: 1 };
 const seenKey = n => `hark_notice_seen_${n.id}_${n.created_at}`;
 const online = process.env.NOTICE_ONLINE === '1';
+const baseline = process.env.NOTICE_BASELINE === '1';
+const SUB = 'https://subscription-fixture.example.test/example-config';
 const demourl = 'https://ez1105-hark-demo.vercel.app';
 
 // Use the already-public browser transport codec defined by the existing DEMO
@@ -53,7 +55,7 @@ async function serve() {
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
-async function open(browser, base, opts) {
+async function open(browser, base, opts, imports = false) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...opts });
   let servedNotices = 0;
   const errors = [];
@@ -81,15 +83,17 @@ async function open(browser, base, opts) {
     if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
     let data = [];
     if (endpoint === '/passport/auth/login') data = { auth_data:'Bearer notice-fixture-not-a-real-secret', token:'notice-fixture', is_admin:0 };
-    if (endpoint === '/user/getSubscribe') data = { plan_id:null, u:0, d:0, transfer_enable:0, expired_at:0 };
-    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:null, balance:0, commission_balance:0, is_admin:0 };
+    if (endpoint === '/user/getSubscribe') data = imports ?
+      {plan_id:7, plan:{id:7,name:'Fixture Test Plan'}, u:0,d:0,transfer_enable:1073741824000,expired_at:0,subscribe_url:SUB,allow_new_period:0} :
+      {plan_id:null, u:0, d:0, transfer_enable:0, expired_at:0};
+    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:imports?7:null, balance:0, commission_balance:0, is_admin:0 };
     if (endpoint === '/user/getStat') data = [0,0,0];
     if (endpoint === '/user/checkLogin') data = { is_login:true,is_admin:false };
     if (endpoint === '/guest/comm/config' || endpoint === '/user/comm/config') data = {
       currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
       email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
     };
-    if (endpoint === '/user/notice/fetch') { data = [A,B]; servedNotices++; }
+    if (endpoint === '/user/notice/fetch') { data = imports ? [] : [A,B]; servedNotices++; }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -99,9 +103,11 @@ async function open(browser, base, opts) {
     await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
     await page.locator('button[type=submit]').click();
     await page.waitForURL('**/#/dashboard',{timeout:20000});
-    await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
+    if (!imports) {
+      await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
+      assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
+    }
     assert.deepEqual(errors,[]);
-    assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
     return [ctx,page];
   } catch (e) { await ctx.close(); throw e; }
 }
@@ -250,6 +256,82 @@ async function instant(b,base,kind,i) {
     await verifyOpened(p,i?B:A,false);
   } finally {await ctx.close();}
 }
+async function imports(b,base) {
+  const [ctx,p]=await open(b,base,{},true);
+  try {
+    await p.locator('.subscription-actions button').filter({hasText:/导入订阅|Import\s+Subscription/i}).click();
+    const card=p.locator('.import-card');
+    await card.waitFor({state:'visible'});
+    assert.equal(await card.locator('.copy-action').count(),1);
+    assert.equal(await card.locator('.qrcode-action').count(),1);
+    const pick=(name)=>card.locator('.platform-selector').getByRole('button',{name,exact:true});
+    const section = card.locator('.platform-section');
+    const names=()=>section.locator('.platform-option > span').allTextContents();
+    await pick(/^iOS$/i).click();
+    if (baseline) {
+      const previous=await names();
+      assert.deepEqual(previous,['Shadowrocket','Surge','Stash','Quantumult X','Hiddify','Singbox','Loon']);
+      console.log('[HARK IMPORT BASELINE] iOS visible before release: '+previous.join(', '));
+      return;
+    }
+    const more=section.locator('[role=button][aria-expanded]');
+    const iosCollapsed=await names();
+    assert.equal(iosCollapsed.length,2);
+    assert.equal(iosCollapsed[0],'Shadowrocket');
+    assert.equal(await more.getAttribute('aria-expanded'),'false');
+    await more.click();
+    assert.equal(await more.getAttribute('aria-expanded'),'true');
+    const expanded=await names();
+    assert.deepEqual(expanded.slice(0,-1),['Shadowrocket','Singbox','Loon','Surge','Stash','Quantumult X','Hiddify']);
+    // Capture safe, fixture-derived native link clicks before any handler/OS can
+    // open a client. Check the original schemes and URLs, not a successful launch.
+    await section.evaluate(el=>{
+      window.__importSchemes=[];
+      el.addEventListener('click',e=>{
+        const a=e.target.closest('a.ios-import-link');
+        if (!a) return;
+        e.preventDefault();
+        window.__importSchemes.push(a.getAttribute('href'));
+      },true);
+    });
+    await section.getByRole('link',{name:'Singbox',exact:true}).click();
+    await section.getByRole('link',{name:'Loon',exact:true}).click();
+    const actual=(await p.evaluate(()=>window.__importSchemes)).map(s=>new URL(s));
+    assert.equal(actual.length,2);
+    assert.equal(actual[0].protocol,'sing-box:');
+    assert.equal(actual[0].hostname,'import-remote-profile');
+    assert.equal(actual[0].searchParams.get('url'),SUB);
+    assert(actual[0].hash.length>1,'Singbox keeps configured profile name');
+    assert.equal(actual[1].protocol,'loon:');
+    assert.equal(actual[1].hostname,'import');
+    assert.equal(actual[1].searchParams.get('nodelist'),SUB);
+    assert(actual[1].searchParams.get('name'),'Loon keeps configured profile name');
+    await more.focus();
+    await p.keyboard.press('Space');
+    assert.deepEqual(await names(),iosCollapsed);
+    assert.equal(await more.getAttribute('aria-expanded'),'false');
+    await more.focus();
+    await p.keyboard.press('Enter');
+    assert.equal(await more.getAttribute('aria-expanded'),'true');
+    await pick(/^Android$/i).click();
+    assert.equal((await names())[0],'WONDERX V1');
+    assert.equal((await names()).length,2);
+    assert.equal(await more.getAttribute('aria-expanded'),'false');
+    await more.click();
+    assert((await names()).includes('V2rayNG'));
+    assert((await names()).includes('Singbox'));
+    assert.equal(await more.getAttribute('aria-expanded'),'true');
+    await more.click();
+    assert.equal((await names()).length,2);
+    await pick(/^iOS$/i).click();
+    assert.deepEqual(await names(),iosCollapsed,'switching platform resets iOS expansion');
+    await more.click();
+    await card.locator('.close-btn').click();
+    await card.waitFor({state:'hidden'});
+    await p.locator('.subscription-actions button').filter({hasText:/导入订阅|Import\s+Subscription/i}).click();
+    assert.deepEqual(await names(),iosCollapsed,'reopening resets iOS expansion');
+  } finally {await ctx.close();}
+}
 (async()=>{
   const {base,close}=await serve();
   try {
@@ -257,10 +339,13 @@ async function instant(b,base,kind,i) {
     for(const [name,engine] of engines){
       const b=await engine.launch({headless:true});
       try {
+        if (baseline) { await imports(b,base); continue; }
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2);
+          await imports(b,base);
+          console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon,Surge,Stash,QuantumultX,Hiddify keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}

@@ -30,7 +30,6 @@ permissions:
 
 jobs:
   build-and-smoke:
-    if: ${{ false }} # Supersede the notice-only run before DEMO while the approved iOS addition is prepared.
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -46,7 +45,7 @@ jobs:
         id: resolve
         run: |
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-hark-notice-rebound-20261213 ]; then
-            echo "source_ref=c745ac0af1ef9676aca9da9dc4cf82f547f669f4" >> "$GITHUB_OUTPUT"
+            echo "source_ref=883e4be5aff5ebfeac753177319e246fa29d63a9" >> "$GITHUB_OUTPUT"
             echo "dist_branch=ez1122-dist-hark-notice-rebound-20261213" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
@@ -353,7 +352,7 @@ jobs:
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: 'c745ac0af1ef9676aca9da9dc4cf82f547f669f4'
+      expected_source_commit: '883e4be5aff5ebfeac753177319e246fa29d63a9'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
