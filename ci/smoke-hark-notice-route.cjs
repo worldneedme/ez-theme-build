@@ -298,12 +298,6 @@ async function imports(b,base) {
     const section = card.locator('.platform-section');
     const names=()=>section.locator('.platform-option > span').allTextContents();
     await pick(/^iOS$/i).click();
-    if (baseline) {
-      const previous=await names();
-      assert.deepEqual(previous,['Shadowrocket','Singbox','Loon']);
-      console.log('[HARK IMPORT BASELINE] iOS visible before release: '+previous.join(', '));
-      return;
-    }
     const more=section.locator('[role=button][aria-expanded]');
     const iosCollapsed=await names();
     assert.equal(iosCollapsed.length,2);
@@ -314,6 +308,7 @@ async function imports(b,base) {
     const expanded=await names();
     assert.deepEqual(expanded.slice(0,-1),['Shadowrocket','Singbox','Loon']); // exact active Hark config; four false flags stay hidden
     assert.equal(await section.getByText(/^(Surge|Stash|Quantumult X|Hiddify)$/).count(),0);
+    if (baseline) console.log('[HARK IMPORT BASELINE] old DEMO: Shadowrocket by default; More expands to Singbox and Loon');
     // Capture safe, fixture-derived native link clicks before any handler/OS can
     // open a client. Check the original schemes and URLs, not a successful launch.
     await section.evaluate(el=>{
@@ -441,6 +436,7 @@ async function mobileGlass(browser,base,engine,round,kind='normal') {
     if(wide||prior){
       assert.equal(before.surface,'none');
       if(wide)assert(parseFloat(before.top)>=0&&parseFloat(before.top)<=32&&before.air>500);
+      if (prior) console.log('[HARK MOBILE GLASS BASELINE] old live Dashboard has no new glass surface');
       return;
     }
     assert.equal(before.width,390);
