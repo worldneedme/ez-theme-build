@@ -287,7 +287,15 @@ jobs:
       - name: Verify rendered notice recoil on compiled Dashboard in Chromium and WebKit (3 rounds each)
         if: ${{ github.ref == 'refs/heads/ci/ez1122-notice-webkit-paint-20261214' }}
         run: |
-          command -v ffmpeg >/dev/null
+          command -v ffmpeg >/dev/null || (
+            set -e
+            ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+            test -r "$ubuntu_sources"
+            # This temporary runner only needs Ubuntu's video decoder, not any third-party apt source.
+            sudo apt-get -o Dir::Etc::sourcelist="$ubuntu_sources" -o Dir::Etc::sourceparts=- update
+            sudo apt-get -o Dir::Etc::sourcelist="$ubuntu_sources" -o Dir::Etc::sourceparts=- install -y --no-install-recommends ffmpeg
+          )
+          ffmpeg -version | sed -n '1p'
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
       - name: Stamp metadata and create stage archive

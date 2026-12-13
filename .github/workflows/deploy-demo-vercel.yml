@@ -237,7 +237,17 @@ jobs:
           cd /tmp/pw-hark-e2e
           npm init -y >/dev/null
           npm install --no-save playwright@1.56.1 >/dev/null
-          command -v ffmpeg >/dev/null
+          if [[ "$NOTICE_DUAL" = true ]]; then
+            command -v ffmpeg >/dev/null || (
+              set -e
+              ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+              test -r "$ubuntu_sources"
+              # This temporary runner only needs Ubuntu's video decoder, not any third-party apt source.
+              sudo apt-get -o Dir::Etc::sourcelist="$ubuntu_sources" -o Dir::Etc::sourceparts=- update
+              sudo apt-get -o Dir::Etc::sourcelist="$ubuntu_sources" -o Dir::Etc::sourceparts=- install -y --no-install-recommends ffmpeg
+            )
+            ffmpeg -version | sed -n '1p'
+          fi
           if [[ "$NOTICE_DUAL" = true ]]; then
             engines=(chromium webkit)
           else
