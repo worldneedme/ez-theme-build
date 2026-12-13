@@ -441,7 +441,7 @@ function minContrast(s,dark) {
   }
   return {picked:Number(picked.toFixed(2)),idle:Number(idle.toFixed(2))};
 }
-async function actualBadges(page,dark) {
+async function actualBadges(page,strictOverlay=true) {
   const b=await page.locator(NAV).evaluate(nav=>{
     const pick=s=>{
       const e=nav.querySelector(s);if(!e)return null;
@@ -452,13 +452,19 @@ async function actualBadges(page,dark) {
     return {red:pick('.badge-invite'),blue:pick('.badge-more'),layer:getComputedStyle(nav.querySelector('.indicator-container')).zIndex};
   });
   assert(b.red&&b.blue,'Both promotion badges must exist in the actual shop nav');
-  assert.deepEqual(color(b.red.bg).slice(0,3),[255,48,48]);
+  // This is the shipping global _r35-ux.scss palette (!important), not the
+  // earlier, overridden declaration in SlideTabsNav's base stylesheet.
+  assert.deepEqual(color(b.red.bg).slice(0,3),[215,0,21]);
   const gradient=b.blue.img.replace(/\s+/g,'');
-  for (const expected of dark?['rgb(59,130,246)','rgb(29,78,216)']:['rgb(0,122,255)','rgb(0,85,255)']) assert(gradient.includes(expected),gradient);
+  for (const expected of ['rgb(0,98,204)','rgb(0,64,221)']) assert(gradient.includes(expected),gradient);
   for(const q of [b.red,b.blue]) {
-    assert(q.hit&&q.size[0]>8&&q.size[1]>7&&Number(q.z)>Number(b.layer),'badge visually occluded: '+JSON.stringify(b));
+    assert(q.size[0]>8&&q.size[1]>7,'missing badge geometry '+JSON.stringify(b));
+    if (strictOverlay) assert(q.hit&&Number(q.z)>Number(b.layer),'badge visually occluded: '+JSON.stringify(b));
     assert.deepEqual(color(q.label).slice(0,3),[255,255,255]);
   }
+  b.contrast={red:Number(contrast([255,255,255],[215,0,21]).toFixed(2)),
+    blue:Number(Math.min(contrast([255,255,255],[0,98,204]),contrast([255,255,255],[0,64,221])).toFixed(2))};
+  assert(b.contrast.red>=4.5&&b.contrast.blue>=4.5,'badge AA contrast not met');
   return b;
 }
 async function unifiedGlass(browser,base,engine,round,size,theme,prior=false) {
@@ -483,7 +489,8 @@ async function unifiedGlass(browser,base,engine,round,size,theme,prior=false) {
       await readyNav(p);
       const previous=await navState(p);
       assert(previous.active.endsWith('/shop')&&previous.pillCount===1&&previous.activeCount===1);
-      console.log('[HARK GLASS THEME BASELINE]',JSON.stringify({engine,size,theme,oldTint:before.surfaceTint,oldHasPseudo:before.surface!=='none',shop:previous.active}));
+      const originalBadges=await actualBadges(p,false);
+      console.log('[HARK GLASS THEME BASELINE]',JSON.stringify({engine,size,theme,oldTint:before.surfaceTint,oldHasPseudo:before.surface!=='none',shop:previous.active,red:originalBadges.red.bg,blue:originalBadges.blue.img}));
       return;
     }
     assert(before.surfaceGradients.includes('linear-gradient')&&before.surface!=='none');
@@ -525,7 +532,7 @@ async function unifiedGlass(browser,base,engine,round,size,theme,prior=false) {
     const shift=closeToGeometry(before,shop);
     const ratio=minContrast(shop,dark);
     assert(ratio.picked>=4.5&&ratio.idle>=4.5,'contrast simulation '+JSON.stringify(ratio));
-    const badges=await actualBadges(p,dark);
+    const badges=await actualBadges(p);
     if(supports){
       assert.equal(await removeBlurFeatureRule(p),1);
       const fallback=await navState(p);
@@ -546,7 +553,7 @@ async function unifiedGlass(browser,base,engine,round,size,theme,prior=false) {
       assert(article.surfaceGradients.includes('linear-gradient')&&article.railBlur==='none'&&article.slideBlur==='none');
     }
     console.log('[HARK GLASS THEME PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,size,theme,slideMs:280,reducedMs:0,shiftPx:shift,railBottomPx:wide?null:before.air,
-      rail:shop.railColor,fill:shop.surfaceTint,edge:shop.surfaceEdge,ink:shop.labelInk,ratio,press,red:badges.red.bg,blue:badges.blue.img,badgesAbove:true}));
+      rail:shop.railColor,fill:shop.surfaceTint,edge:shop.surfaceEdge,ink:shop.labelInk,ratio,press,red:badges.red.bg,blue:badges.blue.img,badgeContrast:badges.contrast,badgesAbove:true}));
   } finally {await ctx.close();}
 }
 (async()=>{
