@@ -457,13 +457,24 @@ async function mobileGlass(browser,base,engine,round,kind='normal') {
       const bb=await target.boundingBox();assert(bb);
       const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
       const client=await ctx.newCDPSession(p);
-      await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+      const touchOn=()=>client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+      await touchOn();
+      await p.locator(NAV+' .hark-mobile-glass-pressed').waitFor({state:'visible',timeout:4000});
+      await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+      await p.locator(NAV+' .hark-mobile-glass-pressed').waitFor({state:'detached',timeout:4000});
+      assert(p.url().endsWith('/dashboard'),'cancelling a real touch must not navigate');
+      await touchOn();
       try {
-        await p.waitForFunction(q=>{
-          const el=document.querySelector(q+' .slider-indicator');
-          const c=getComputedStyle(el,'::after');
-          return Math.abs(new DOMMatrixReadOnly(c.transform).m11-.975)<.005;
-        },NAV,{timeout:4000});
+        try {
+          await p.waitForFunction(q=>{
+            const el=document.querySelector(q+' .slider-indicator');
+            const c=getComputedStyle(el,'::after');
+            return Math.abs(new DOMMatrixReadOnly(c.transform).m11-.975)<.005;
+          },NAV,{timeout:4000});
+        } catch (e) {
+          console.error('[HARK GLASS PRESS TRACE]',JSON.stringify(await navState(p)));
+          throw e;
+        }
         usedTouchHold=true;
         closeToGeometry(before,await navState(p));
       } finally {await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
