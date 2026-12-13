@@ -17,9 +17,14 @@ const docsSrc = fs.readFileSync('src/views/docs/DocsPage.vue', 'utf8');
 const detailSrc = fs.readFileSync('src/views/docs/DocDetail.vue', 'utf8');
 const noticeSrc = fs.readFileSync('src/views/dashboard/Dashboard.vue', 'utf8');
 const springSrc = fs.readFileSync('src/views/dashboard/useNoticeStackSpring.js', 'utf8');
+const releaseSrc = fs.readFileSync('src/views/dashboard/noticeTactileRelease.js', 'utf8');
 assert(docsSrc.includes('doc-item hark-motion-doc-card'));
 assert(detailSrc.includes('back-button hark-motion-press'));
 assert(noticeSrc.includes("'notice-stack--tactile': stackNotices.length === 2"));
+assert(noticeSrc.includes('@click="openFromStack(notice, $event)"'));
+assert(noticeSrc.includes('cancelNoticeRelease = afterNoticeTactileRelease(event, () => {'));
+assert(noticeSrc.includes('if (cancelNoticeRelease) return;'));
+assert(noticeSrc.includes('onBeforeUnmount(stopNoticeRelease)'));
 assert(springSrc.includes('springEnabled.value = count !== 2 && detectDesktopSpring()'));
 
 const markup = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'
@@ -116,7 +121,7 @@ async function desktop(b) {
       within(hover.y,1,'notice hover down',.04);
       await p.waitForFunction(selector=>Math.abs(Number(getComputedStyle(document.querySelector(selector),'::after').opacity)-.68)<.02,s);
       const end=await press(p,s,.98,.995);
-      assert.equal(end.duration,'0.25s');
+      assert.equal(end.duration,'0.22s');
       assert.equal(end.transition,'transform');
     }
     await p.mouse.move(920,50);
@@ -159,13 +164,63 @@ async function reduced(b) {
     }
   } finally {await ctx.close();}
 }
+async function releaseFlow(b, mode) {
+  const isTouch=mode==='touch', isReduced=mode==='reduced';
+  const [ctx,p]=await setup(b,{
+    viewport:{width:isTouch?390:1000,height:780}, hasTouch:isTouch,isMobile:isTouch,
+    reducedMotion:isReduced?'reduce':'no-preference',
+  });
+  try {
+    await p.addScriptTag({type:'module',content:releaseSrc+`
+      const dialog=document.querySelector('.notice-stack');
+      const card=document.querySelector('#notice-one');
+      let pending=null;
+      window.releaseSmoke={first:0, opens:0, delay:null, selected:null, visibleAt110:null};
+      const apply=(event)=>{
+        if (pending) return;
+        window.releaseSmoke.first=performance.now();
+        setTimeout(()=>window.releaseSmoke.visibleAt110=!dialog.hidden,110);
+        pending=afterNoticeTactileRelease(event,()=>{
+          pending=null;
+          window.releaseSmoke.opens++;
+          window.releaseSmoke.delay=performance.now()-window.releaseSmoke.first;
+          window.releaseSmoke.selected=card.textContent;
+          dialog.hidden=true;
+        });
+      };
+      card.addEventListener('click',apply);
+      window.duplicatePointerClick=()=>apply({currentTarget:card,detail:1});
+      window.releaseSmoke.ready=true;
+    `});
+    await p.waitForFunction(()=>window.releaseSmoke?.ready);
+    if (mode==='keyboard') {await p.locator('#notice-one').focus(); await p.keyboard.press('Enter');}
+    else if (mode==='touch') await p.locator('#notice-one').tap();
+    else await p.locator('#notice-one').click();
+    if (!isReduced && mode!=='keyboard') {
+      // A same-frame second pointer event must not start another open.
+      await p.evaluate(()=>window.duplicatePointerClick());
+    }
+    await p.waitForFunction(()=>window.releaseSmoke.opens===1 && window.releaseSmoke.visibleAt110!==null);
+    const result=await p.evaluate(()=>window.releaseSmoke);
+    assert.equal(result.opens,1);
+    assert.equal(result.selected,'Notice 1');
+    if (isReduced || mode==='keyboard') {
+      assert(result.delay<40,mode+' should open immediately: '+result.delay);
+      assert.equal(result.visibleAt110,false);
+    } else {
+      assert(result.delay>=180&&result.delay<=360,mode+' must wait for release, bounded by fallback: '+result.delay);
+      assert.equal(result.visibleAt110,true,mode+' must stay visible during release');
+    }
+  } finally { await ctx.close(); }
+}
 (async()=>{
   for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
     const b=await engine.launch();
     try {
       for(let round=1;round<=3;round++){
         await desktop(b); await touch(b,name==='chromium'); await reduced(b);
-        console.log('[HARK MOTION PASS] '+name+' round='+round+' nav=280ms tutorial=2px/240ms press=.985/210ms notices=2/.98/250ms touch=pass reduced=pass fixture=compiled-css');
+        for (const mode of ['mouse','touch','keyboard','reduced']) await releaseFlow(b,mode);
+        console.log('[HARK MOTION PASS] '+name+' round='+round+' nav=280ms tutorial=2px/240ms press=.985/210ms notices=2/.98/220ms touch=pass reduced=pass click-release=pass fixture=compiled-css+release-handler');
       }
     } finally {await b.close();}
   }

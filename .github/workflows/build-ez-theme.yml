@@ -28,7 +28,6 @@ permissions:
 
 jobs:
   build-and-smoke:
-    if: ${{ false }}
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -44,7 +43,7 @@ jobs:
         id: resolve
         run: |
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-hark-motion-20261213 ]; then
-            echo "source_ref=6156569f681e0063f589d82007c9db4d363c1671" >> "$GITHUB_OUTPUT"
+            echo "source_ref=5ba2a45e636728cd1ce2b98c351cb3e7df555112" >> "$GITHUB_OUTPUT"
             echo "dist_branch=ez1122-dist-hark-motion-20261213" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
@@ -336,7 +335,7 @@ jobs:
           if-no-files-found: error
 
   deploy-hark-motion-to-demo:
-    if: ${{ false }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-motion-20261213' }}
     needs: build-and-smoke
     permissions:
       contents: read
@@ -344,7 +343,7 @@ jobs:
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: '6156569f681e0063f589d82007c9db4d363c1671'
+      expected_source_commit: '5ba2a45e636728cd1ce2b98c351cb3e7df555112'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
