@@ -227,7 +227,9 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Preflight pinned Chromium before touching the DEMO alias
+      - name: Preflight pinned Chromium, WebKit and video decoder before touching the DEMO alias
+        env:
+          NOTICE_DUAL: ${{ inputs.verify_notice_rebound }}
         shell: bash
         run: |
           set -euo pipefail
@@ -235,21 +237,29 @@ jobs:
           cd /tmp/pw-hark-e2e
           npm init -y >/dev/null
           npm install --no-save playwright@1.56.1 >/dev/null
-          npx playwright install chromium
-          launch_chromium() {
+          command -v ffmpeg >/dev/null
+          if [[ "$NOTICE_DUAL" = true ]]; then
+            engines=(chromium webkit)
+          else
+            engines=(chromium)
+          fi
+          npx playwright install "${engines[@]}"
+          launch_browsers() {
             node --input-type=module - <<'PWEOF'
-          import { chromium } from 'playwright';
-          const browser = await chromium.launch({ headless: true });
-          try {
-            const page = await browser.newPage();
-            await page.goto('about:blank');
-            console.log('PREALIAS_CHROMIUM_READY version=' + browser.version());
-          } finally {
-            await browser.close();
+          import { chromium, webkit } from 'playwright';
+          for (const engine of process.env.NOTICE_DUAL === 'true' ? [chromium, webkit] : [chromium]) {
+            const browser = await engine.launch({ headless: true });
+            try {
+              const page = await browser.newPage();
+              await page.goto('about:blank');
+              console.log('PREALIAS_BROWSER_READY engine='+engine.name()+' version='+browser.version());
+            } finally {
+              await browser.close();
+            }
           }
           PWEOF
           }
-          if ! launch_chromium; then
+          if ! launch_browsers; then
             # Only on a missing browser runtime dependency, disable the known irrelevant 403 source
             # on this ephemeral Ubuntu runner. The Ubuntu package sources remain untouched.
             sudo python3 - <<'APTEOF'
@@ -283,8 +293,8 @@ jobs:
                   p.write_text(out)
           print(f"CI_APT_SOURCE_ISOLATION disabled_microsoft_403_entries={changed}; Ubuntu official sources unchanged")
           APTEOF
-            npx playwright install-deps chromium
-            launch_chromium
+            npx playwright install-deps "${engines[@]}"
+            launch_browsers
           fi
 
       - name: Read b6eef65 notice timing and iOS behavior on the same runner before switching
@@ -1323,7 +1333,7 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
-      - name: Measure fast notice handoff and iOS on the live Dashboard (3 Chromium rounds)
+      - name: Verify painted recoil and paired notice timings (3 rounds per browser)
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'

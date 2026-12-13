@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 const { chromium, webkit } = require(process.env.NOTICE_PLAYWRIGHT ||
   path.join(process.env.RUNNER_TEMP, 'ez-faq-playwright/node_modules/playwright'));
 
@@ -156,7 +158,7 @@ async function watchFrames(page,s) {
           (1 - sheetOpacity * Math.min(1,overlap / Math.max(1,card.width*card.height)));
         trace.frames.push({ y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13),
           at:performance.now()-trace.releasedAt, animation:style.animationName,
-          releasing:el.hasAttribute('data-notice-releasing'), stackOpen:dialog.open, outgoingVisible });
+          releasePose:el.getAttribute('data-notice-releasing'), stackOpen:dialog.open, outgoingVisible });
       }
       if (!trace.paintedAt || (trace.releasedAt && performance.now()-trace.releasedAt < 325)) requestAnimationFrame(onFrame);
     };
@@ -168,6 +170,7 @@ async function watchFrames(page,s) {
       trace.events.push({ type:name, animation:e.animationName||'', detail:e.detail||0,
         computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt,
         pressed:el.hasAttribute('data-notice-pressed'), trusted:e.isTrusted,
+        pose:el.getAttribute('data-notice-releasing'), settleTime:style.getPropertyValue('--notice-recoil-settle').trim(),
         y:m.m42, scale:Math.hypot(m.m11,m.m12,m.m13) });
     });
     const observer = new MutationObserver(()=>{
@@ -202,7 +205,7 @@ async function verifyOpened(page, chosen, kind, input) {
   // still verifies the actual compressed pose before exercising the swipe.
   const pressed = r.events.some(e=>e.type==='pointerdown' && e.pressed && e.trusted);
   const peak = r.frames.filter(f=>f.y<=-2.2 && f.scale>=1.016 &&
-    f.outgoingVisible>=.18 && (f.animation==='hark-notice-rebound' || f.animation==='hark-notice-rebound-peak'))
+    f.outgoingVisible>=.18 && (f.releasePose==='peak' || f.releasePose==='settle' || f.animation==='hark-notice-rebound-peak'))
     .sort((a,b)=>a.at-b.at)[0];
   const ms = n => Number(n.toFixed(1));
   const sample = { mode:online?'online':'compiled', engine:page.context().browser().browserType().name(),
@@ -224,14 +227,15 @@ async function verifyOpened(page, chosen, kind, input) {
   assert(painted<=420,'pointer-up → first measured 20% detail opacity must fit 420ms CI budget');
   const click = r.events.find(e=>e.type==='click');
   assert(click?.detail>0,'use genuine pointer activation, never synthetic click');
-  assert.equal(click.computed,'hark-notice-rebound');
-  const ended = r.events.find(e=>e.type==='animationend' && e.animation==='hark-notice-rebound');
+  assert.equal(click.pose,'peak','a genuine click must follow visible pose setup');
+  const ended = r.events.find(e=>e.type==='animationend' && e.animation==='hark-notice-rebound-settle');
   assert(!ended || delay<ended.at,'detail must not depend on animation completion');
   if (kind==='slow-css') {
-    assert.equal(click.duration,'0.8s','stall trial did not really delay the CSS');
+    assert.equal(click.settleTime,'800ms','stall trial did not set the duration of the nonblocking tail');
     return;
   }
-  assert.equal(click.duration,'0.18s');
+  // Rendered pixels are independently verified once per input per round below.
+  // Do not admit a geometrically absent recoil merely because an event fired.
   assert(peak,'preserve a recoil peak in a still visible region of the fading outgoing stack');
   metrics.push(sample);
 }
@@ -265,7 +269,7 @@ async function desktop(b,base,i,kind='candidate') {
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
     const clickPoint=await center(p,s);
     await p.mouse.move(clickPoint.x,clickPoint.y);
-    if (kind==='slow-css') await p.addStyleTag({content:'.notice-stack .notice-stack-card[data-notice-releasing] { animation-duration:800ms !important; }'});
+    if (kind==='slow-css') await p.addStyleTag({content:'.notice-stack .notice-stack-card { --notice-recoil-settle: 800ms !important; }'});
     await watchFrames(p,s);
     await p.mouse.down(); await probe(p,s,'press'); await p.mouse.up();
     await verifyOpened(p,i?B:A,kind,'mouse');
@@ -392,21 +396,122 @@ async function imports(b,base) {
     assert.deepEqual(await names(),iosCollapsed,'reopening resets iOS expansion');
   } finally {await ctx.close();}
 }
+// Draw fixture-only markers that travel with the real card after transforms.
+// The colors live in the browser's encoded frames; no repository screenshots,
+// traces or video are saved beyond the ephemeral test process.
+const paintedMarkerCSS = `
+  .ci-notice-paint-marker {
+    position:absolute; left:26px; top:18px; width:12px; height:12px;
+    border:0; padding:0; pointer-events:none; z-index:8;
+    background:rgb(255,105,0);
+  }
+  [data-notice-pressed] > .ci-notice-paint-marker { background:rgb(0,246,255); }
+  [data-notice-releasing] > .ci-notice-paint-marker { background:rgb(255,0,255); }
+  .ci-notice-detail-paint-marker {
+    position:fixed; width:12px; height:12px; border:0; padding:0;
+    pointer-events:none; z-index:999; background:rgb(0,255,0);
+  }
+`;
+function decodePaintFrames(videoPath, roi) {
+  const raw = execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-threads','1','-i',videoPath,
+    '-vf',`crop=${roi.w}:${roi.h}:${roi.x}:${roi.y}`,'-vsync','0','-an','-c:v','rawvideo',
+    '-threads','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{maxBuffer:12*1024*1024,timeout:18000});
+  const stride=roi.w*roi.h*3;
+  assert(raw.length>=stride*2 && raw.length%stride===0,'real video did not decode into complete paint frames');
+  const hits=[];
+  for (let frame=0;frame<raw.length/stride;frame++) {
+    const markers={neutral:[0,0],pressed:[0,0],released:[0,0],details:[0,0]};
+    for (let yy=0;yy<roi.h;yy++) for(let xx=0;xx<roi.w;xx++) {
+      const n=frame*stride+(yy*roi.w+xx)*3, r=raw[n],g=raw[n+1],b=raw[n+2];
+      const srcX=roi.x+xx, srcY=roi.y+yy;
+      const onCard=Math.abs(srcX-roi.cx)<=16 && Math.abs(srcY-roi.cy)<=26;
+      let kind;
+      if (onCard && r-g>40 && b-g>42 && Math.abs(r-b)<105) kind='released';
+      else if(onCard && b-r>50 && g-r>52) kind='pressed';
+      else if(onCard && r-g>45 && g-b>42 && r-b>120) kind='neutral';
+      else if(Math.abs(srcX-(roi.cx+21))<=8 && Math.abs(srcY-roi.cy)<=9 &&
+        g-r>42 && g-b>42) kind='details';
+      if(kind){markers[kind][0]++;markers[kind][1]+=srcY;}
+    }
+    const record={frame};
+    for(const [name,[count,ys]] of Object.entries(markers)) if(count>=12) record[name]={pixels:count,y:ys/count};
+    if(Object.keys(record).length>1) hits.push(record);
+  }
+  return {frameCount:raw.length/stride,hits};
+}
+async function renderedRecoil(browser, base, engine, input, round) {
+  const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),'notice-paint-'));
+  const touch=input==='touch', size=touch?{width:390,height:844}:{width:1440,height:900};
+  let ctx,p,video,roi,realResult;
+  try {
+    [ctx,p]=await open(browser,base,{ viewport:size, deviceScaleFactor:1, ...(touch?{isMobile:true,hasTouch:true}:{}),
+      recordVideo:{dir:root,size} });
+    video=p.video();
+    const i=round%2, s=q(i);
+    const pt=await center(p,s);
+    if(!touch){await p.mouse.move(pt.x,pt.y); await probe(p,s,'hover');}
+    await p.addStyleTag({content:paintedMarkerCSS});
+    const [cx,cy]=await p.evaluate(({s,details})=>{
+      const el=document.querySelector(s);
+      const marker=document.createElement('i');marker.className='ci-notice-paint-marker';marker.setAttribute('aria-hidden','true');
+      el.append(marker);
+      const rect=marker.getBoundingClientRect(), cx=Math.round(rect.left+rect.width/2), cy=Math.round(rect.top+rect.height/2);
+      const layer=document.querySelector('.notice-modal-layer');
+      const other=document.createElement('i');other.className='ci-notice-detail-paint-marker';other.setAttribute('aria-hidden','true');
+      other.style.left=(cx+15)+'px';other.style.top=(cy-6)+'px';layer.append(other);
+      return [cx,cy];
+    },{s,details:DETAILS});
+    const even = n => n & ~1;
+    roi={x:even(Math.max(0,cx-22)),y:even(Math.max(0,cy-31)),w:56,h:64,cx,cy};
+    assert(roi.x+roi.w<=size.width && roi.y+roi.h<=size.height,'pixel crop not in the viewport');
+    await p.waitForTimeout(170);
+    if (touch) await p.touchscreen.tap(pt.x,pt.y);
+    else {
+      await p.mouse.down(); await probe(p,s,'press');
+      await p.waitForTimeout(130);
+      await p.mouse.up();
+    }
+    await p.locator(DETAILS).waitFor({state:'visible'});
+    assert.equal(await p.locator(DETAILS).innerText(),(i?B:A).title);
+    assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
+    await p.waitForTimeout(350);
+    await ctx.close();
+    ctx=null;
+    const {frameCount,hits}=decodePaintFrames(await video.path(),roi);
+    const first=hits.find(f=>f.released);
+    const colourBase=touch?'neutral':'pressed';
+    const anchor=first&&hits.filter(f=>f.frame<first.frame && f[colourBase]).at(-1);
+    const minimumShift=touch?3:6;
+    const recoil=anchor&&hits.find(f=>f.frame>anchor.frame&&f.released&&anchor[colourBase].y-f.released.y>=minimumShift);
+    const overlap=recoil&&hits.find(f=>f.frame>=recoil.frame&&f.released&&f.details);
+    realResult={engine,input,round,mode:online?'online':'compiled',frameCount,proof:'video-pixel-probes-of-live-card',
+      recoilY:recoil?Number((recoil.released.y-anchor[colourBase].y).toFixed(2)):null,
+      recoilPixelCount:recoil?.released?.pixels??0,overlapCardPixelCount:overlap?.released?.pixels??0,
+      overlapDetailPixelCount:overlap?.details?.pixels??0, anchorFrame:anchor?.frame??null,
+      recoilFrame:recoil?.frame??null, overlapFrame:overlap?.frame??null};
+    console.log('[HARK NOTICE RENDERED FRAME]',JSON.stringify(realResult));
+    if(!recoil||!overlap) console.error('[HARK NOTICE PAINT PROBE TRACE]',JSON.stringify(hits));
+    assert(anchor && recoil,'actual encoded frame must paint a vertically displaced release marker');
+    assert(overlap,'actual encoded frame must simultaneously paint outgoing card and detail layer');
+  } finally {
+    if(ctx) await ctx.close();
+    fs.rmSync(root,{recursive:true,force:true});
+  }
+}
 (async()=>{
   const {base,close}=await serve();
   try {
-    const engines=online?[['chromium',chromium]]:[['chromium',chromium],['webkit',webkit]];
+    const engines=[['chromium',chromium],['webkit',webkit]];
     for(const [name,engine] of engines){
       const b=await engine.launch({headless:true});
       try {
         if (baseline) {
           await imports(b,base);
-          assert(metricsFile && name==='chromium','the locked prior online comparison uses this same runner and Chromium');
+          assert(metricsFile,'the locked prior online comparison must use this runner');
           for (let round=1; round<=3; round++) {
             await desktop(b,base,0,'reference'); await desktop(b,base,1,'reference');
             await touch(b,base,name,round%2,'reference');
           }
-          fs.writeFileSync(metricsFile,JSON.stringify(metrics));
           continue;
         }
         await desktop(b,base,0,'slow-css');
@@ -415,17 +520,20 @@ async function imports(b,base) {
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
+          await renderedRecoil(b,base,name,'mouse',round);
+          await renderedRecoil(b,base,name,'touch',round);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}
     }
+    if (baseline) fs.writeFileSync(metricsFile,JSON.stringify(metrics));
     if (online && !baseline) {
       assert(metricsFile,'online candidate comparison needs its same-runner reference');
       const before=JSON.parse(fs.readFileSync(metricsFile,'utf8'));
       const median = arr => arr.sort((a,b)=>a-b)[Math.floor(arr.length/2)];
-      for (const input of ['mouse','touch']) {
-        const old=before.filter(m=>m.input===input), next=metrics.filter(m=>m.input===input);
+      for (const [engine] of engines) for (const input of ['mouse','touch']) {
+        const old=before.filter(m=>m.input===input && m.engine===engine), next=metrics.filter(m=>m.input===input && m.engine===engine);
         const n = input==='mouse' ? 6 : 3;
         assert.equal(old.length,n,'each prior sample must exist');
         assert.equal(next.length,n,'each candidate sample must exist');
@@ -433,7 +541,7 @@ async function imports(b,base) {
           const oldTime=median(old.map(x=>x[key])), nextTime=median(next.map(x=>x[key]));
           assert(nextTime<=oldTime*.78,`${input} ${key}: must improve median by ≥22%, got ${oldTime} → ${nextTime}`);
           console.log('[HARK NOTICE SAME-RUNNER COMPARISON]',JSON.stringify({
-            input,measure:key,referenceValues:old.map(x=>x[key]),candidateValues:next.map(x=>x[key]),
+            engine,input,measure:key,referenceValues:old.map(x=>x[key]),candidateValues:next.map(x=>x[key]),
             referenceMedianMs:oldTime,candidateMedianMs:nextTime
           }));
         }
