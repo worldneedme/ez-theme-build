@@ -1,0 +1,254 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { chromium, webkit } = require(process.env.NOTICE_PLAYWRIGHT ||
+  path.join(process.env.RUNNER_TEMP, 'ez-faq-playwright/node_modules/playwright'));
+
+const STACK = 'dialog[open].notice-stack-layer .notice-stack--tactile';
+const DETAILS = 'dialog[open].notice-modal-layer .popup-title';
+const A = { id: 71001, title: 'Fixture notice A', content: '<p>Fixture A</p>', created_at: 1797000000, tags: ['弹窗'], sort: 2 };
+const B = { id: 71002, title: 'Fixture notice B', content: '<p>Fixture B</p>', created_at: 1797000001, tags: ['弹窗'], sort: 1 };
+const seenKey = n => `hark_notice_seen_${n.id}_${n.created_at}`;
+const online = process.env.NOTICE_ONLINE === '1';
+const demourl = 'https://ez1105-hark-demo.vercel.app';
+
+// Use the already-public browser transport codec defined by the existing DEMO
+// smoke harness, not deployment secrets or real credentials. Never emit it.
+const workflow = fs.readFileSync(process.env.NOTICE_DEPLOY_WORKFLOW, 'utf8');
+const codec = workflow.match(/const EZ_KEY = Buffer\.from\('([^']+)', '([^']+)'\);/);
+assert(codec, 'expected existing browser codec declaration');
+const key = Buffer.from(codec[1], codec[2]);
+
+function apiPath(req) {
+  const u = new URL(req.url());
+  const marker = '/ez/ez/';
+  if (u.pathname.includes(marker)) {
+    if (req.method() === 'OPTIONS') return '/fixture-options';
+    const payload = Buffer.from(decodeURIComponent(u.pathname.split(marker)[1]), 'base64').toString('utf8');
+    const iv = req.headers()['x-iv'] || '';
+    if (iv.length !== 16) throw Error('unexpected fixture API encoding');
+    const d = crypto.createDecipheriv('aes-128-cbc', key, Buffer.from(iv, 'utf8'));
+    return (d.update(Buffer.from(payload, 'base64'), undefined, 'utf8') + d.final('utf8')).split('?')[0];
+  }
+  const direct=u.pathname.match(/\/(?:api\/v[0-9]+\/)?((?:guest|passport|user)\/[^?]+)$/);
+  if (direct && ['xhr','fetch'].includes(req.resourceType())) return '/' + direct[1];
+  return '';
+}
+
+async function serve() {
+  if (online) {
+    assert.equal(process.env.NOTICE_BASE_URL, demourl);
+    return { base: demourl, close: () => {} };
+  }
+  const root = path.resolve('dist');
+  const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png' };
+  const server = http.createServer((req,res)=>{
+    const p = path.resolve(root, '.' + (new URL(req.url, 'http://fixture').pathname === '/' ? '/index.html' : new URL(req.url, 'http://fixture').pathname));
+    if (!p.startsWith(root + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, {'content-type':mime[path.extname(p)] || 'application/octet-stream'});
+    fs.createReadStream(p).pipe(res);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
+}
+async function open(browser, base, opts) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...opts });
+  let servedNotices = 0;
+  const errors = [];
+  await ctx.addInitScript(() => {
+    window.__noticeWrites = [];
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k,v) {
+      if (this === localStorage && /^hark_notice_seen_7100[12]_/.test(k)) window.__noticeWrites.push([k,v]);
+      return orig.call(this,k,v);
+    };
+  });
+  await ctx.route('**/*', async route => {
+    const req = route.request();
+    const u = new URL(req.url());
+    let endpoint;
+    try { endpoint = apiPath(req); }
+    catch { errors.push('invalid fixture transport'); return route.abort(); }
+    if (!endpoint) {
+      return u.origin === base && ['GET','HEAD'].includes(req.method()) ? route.continue() : route.abort();
+    }
+    const headers = { 'access-control-allow-origin':base, 'access-control-allow-methods':'GET, POST, OPTIONS',
+      'access-control-allow-credentials':'true',
+      'access-control-allow-headers':req.headers()['access-control-request-headers'] || 'authorization, content-type, x-iv, x-ez',
+      'content-type':'application/json' };
+    if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
+    let data = [];
+    if (endpoint === '/passport/auth/login') data = { auth_data:'Bearer notice-fixture-not-a-real-secret', token:'notice-fixture', is_admin:0 };
+    if (endpoint === '/user/getSubscribe') data = { plan_id:null, u:0, d:0, transfer_enable:0, expired_at:0 };
+    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:null, balance:0, commission_balance:0, is_admin:0 };
+    if (endpoint === '/user/getStat') data = [0,0,0];
+    if (endpoint === '/user/checkLogin') data = { is_login:true,is_admin:false };
+    if (endpoint === '/guest/comm/config' || endpoint === '/user/comm/config') data = {
+      currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
+      email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
+    };
+    if (endpoint === '/user/notice/fetch') { data = [A,B]; servedNotices++; }
+    return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
+  });
+  const page = await ctx.newPage();
+  try {
+    await page.goto(base + '/#/login', {waitUntil:'domcontentloaded'});
+    await page.locator('#email').fill('notice-fixture@example.test');
+    await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL('**/#/dashboard',{timeout:20000});
+    await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
+    assert.deepEqual(errors,[]);
+    assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
+    return [ctx,page];
+  } catch (e) { await ctx.close(); throw e; }
+}
+const q = i => STACK+' .notice-stack-card-'+i;
+async function center(page,s) {
+  const bb=await page.locator(s).boundingBox();
+  assert(bb);
+  const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
+  assert(await page.evaluate(({point,s})=>Boolean(document.elementFromPoint(point.x,point.y)?.closest(s)),{point,s}), 'target should be topmost at physical pointer');
+  return point;
+}
+async function probe(page,s,kind) {
+  await page.waitForFunction(({s,kind})=>{
+    const el=document.querySelector(s); if(!el) return false;
+    const c=getComputedStyle(el), m=new DOMMatrixReadOnly(c.transform);
+    const scale=Math.hypot(m.m11,m.m12,m.m13);
+    if(kind==='hover')return m.m42>=1.3&&m.m42<=4.7&&Math.abs(scale-.983)<.004&&Number(getComputedStyle(el,'::after').opacity)<.69;
+    if(kind==='peer')return Number(c.opacity)<.79&&Math.abs(m.m41)>6;
+    if(kind==='press')return m.m42>=6&&scale<=.955;
+    if(kind==='rest')return Math.abs(m.m42)<.35&&Math.abs(scale-1)<.006;
+    if(kind==='follow')return m.m41>=1&&Math.abs(m.m13)>.015;
+    return false;
+  },{s,kind},{timeout:4500});
+}
+async function watchFrames(page,s) {
+  await page.evaluate(({s,stack,details})=>{
+    const el=document.querySelector(s);
+    window.__noticeMotion = { frames:[], releasedAt:0, openedAt:0, animationEnds:0 };
+    const trace = window.__noticeMotion;
+    const onFrame = () => {
+      if (!el.closest('dialog')?.open) return;
+      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt});
+      requestAnimationFrame(onFrame);
+    };
+    el.addEventListener('pointerup',()=>{trace.releasedAt=performance.now();},{once:true,capture:true});
+    el.addEventListener('animationend',e=>{if(e.target===el&&e.animationName==='hark-notice-rebound')trace.animationEnds++;});
+    const observer = new MutationObserver(()=>{
+      if (document.querySelector(details)) {
+        trace.openedAt=performance.now();
+        trace.stackClosed = !document.querySelector(stack);
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
+    requestAnimationFrame(onFrame);
+  },{s,stack:STACK,details:DETAILS});
+}
+async function verifyOpened(page, chosen, animate) {
+  await page.locator(DETAILS).waitFor({state:'visible'});
+  assert.equal(await page.locator(DETAILS).count(),1);
+  assert.equal(await page.locator(DETAILS).innerText(),chosen.title);
+  assert.equal(await page.locator(STACK).count(),0);
+  await page.waitForFunction(()=>window.__noticeMotion?.openedAt>0);
+  const r=await page.evaluate(()=>({ ...window.__noticeMotion, writes:window.__noticeWrites }));
+  assert.equal(r.stackClosed,true);
+  assert.deepEqual(r.writes,[ [seenKey(A),'1'],[seenKey(B),'1'] ]);
+  if (!animate) {
+    assert.equal(r.animationEnds,0);
+    if (r.releasedAt) assert(r.openedAt-r.releasedAt<100,'reduced motion should open promptly');
+    return;
+  }
+  assert.equal(r.animationEnds,1,'actual CSS animation must complete before the details open');
+  assert(r.openedAt-r.releasedAt>=195, 'did not let the rebound finish before opening');
+  assert(r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
+  assert(r.frames.some(f=>f.y<-.9&&f.scale>1.006),'did not pass beyond resting position');
+  assert(r.frames.some(f=>f.at>162&&f.y> -1 && f.scale<1.012),'did not settle after overshoot');
+}
+async function desktop(b,base,i) {
+  const [ctx,p]=await open(b,base,{});
+  try {
+    const s=q(i), hoverPoint=await center(p,s);
+    const before=await p.locator(s).evaluate(el=>[el.offsetWidth,el.offsetHeight,el.offsetTop]);
+    await p.mouse.move(hoverPoint.x,hoverPoint.y);
+    await probe(p,s,'hover'); await probe(p,q(1-i),'peer');
+    await p.mouse.move(hoverPoint.x+42,hoverPoint.y);
+    await probe(p,s,'follow');
+    await p.mouse.move(hoverPoint.x,hoverPoint.y);
+    await p.mouse.down();
+    await probe(p,s,'press');
+    assert.deepEqual(await p.locator(s).evaluate(el=>[el.offsetWidth,el.offsetHeight,el.offsetTop]),before);
+    await p.mouse.move(hoverPoint.x+32,hoverPoint.y,{steps:3}); await p.mouse.up();
+    await p.waitForTimeout(290);
+    assert.equal(await p.locator(DETAILS).count(),0,'a mouse drag must not open details');
+    assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
+    const dragStart=await center(p,s);
+    await p.mouse.move(dragStart.x,dragStart.y); await p.mouse.down();
+    await p.mouse.move(3,3,{steps:8}); await p.mouse.up();
+    await p.waitForTimeout(280);
+    assert.equal(await p.locator(STACK).count(),1,'drag released on backdrop dismissed the notice stack');
+    assert.equal(await p.locator(DETAILS).count(),0);
+    assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
+    const clickPoint=await center(p,s);
+    await p.mouse.move(clickPoint.x,clickPoint.y);
+    await watchFrames(p,s);
+    await p.mouse.down(); await probe(p,s,'press'); await p.mouse.up();
+    await verifyOpened(p,i?B:A,true);
+  } finally {await ctx.close();}
+}
+async function touch(b,base,name,i) {
+  const [ctx,p]=await open(b,base,{viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  try {
+    const s=q(i), point=await center(p,s);
+    if (name==='chromium') {
+      const c=await ctx.newCDPSession(p);
+      const t=(type,coords)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:coords?[{...coords,id:1}]:[]});
+      await t('touchStart',point); await probe(p,s,'press');
+      assert.equal(await p.locator(s).getAttribute('data-notice-hover'),null);
+      await t('touchMove',{x:point.x,y:point.y+35}); await t('touchEnd'); await probe(p,s,'rest');
+      assert.equal(await p.locator(DETAILS).count(),0,'real touch swipe opened detail');
+      assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
+    }
+    await watchFrames(p,s);
+    await p.touchscreen.tap(point.x,point.y);
+    await verifyOpened(p,i?B:A,true);
+  } finally {await ctx.close();}
+}
+async function instant(b,base,kind,i) {
+  const [ctx,p]=await open(b,base,kind==='keyboard'?{}:{reducedMotion:'reduce'});
+  try {
+    const s=q(i);
+    await watchFrames(p,s);
+    if (kind==='keyboard') {
+      await p.locator(s).focus();
+      await p.keyboard.press('Enter');
+    } else {
+      const point=await center(p,s);
+      await p.mouse.move(point.x,point.y); await probe(p,s,'rest');
+      await p.mouse.down(); await probe(p,s,'rest'); await p.mouse.up();
+    }
+    await verifyOpened(p,i?B:A,false);
+  } finally {await ctx.close();}
+}
+(async()=>{
+  const {base,close}=await serve();
+  try {
+    const engines=online?[['chromium',chromium]]:[['chromium',chromium],['webkit',webkit]];
+    for(const [name,engine] of engines){
+      const b=await engine.launch({headless:true});
+      try {
+        for(let round=1;round<=3;round++){
+          await desktop(b,base,0); await desktop(b,base,1);
+          await touch(b,base,name,round%2);
+          await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2);
+          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
+        }
+      } finally {await b.close();}
+    }
+  } finally {await close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

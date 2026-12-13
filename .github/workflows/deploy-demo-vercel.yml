@@ -65,7 +65,13 @@ on:
       expected_source_commit:
         required: true
         type: string
+      expected_previous_deploy_id:
+        default: ''
+        type: string
       upload_visual_artifact:
+        default: false
+        type: boolean
+      verify_notice_rebound:
         default: false
         type: boolean
     secrets:
@@ -116,6 +122,14 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$artifact_dir/SHA256SUMS" | sha256sum -c -
           cp "$artifact_dir/INFO.txt" "$artifact_dir/SHA256SUMS" "$GITHUB_WORKSPACE/"
+
+      - name: Checkout isolated notice smoke harness
+        if: ${{ inputs.verify_notice_rebound }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: notice-ci
+          persist-credentials: false
 
       - name: Verify dist integrity
         env:
@@ -176,25 +190,102 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           PROJ_ID: ${{ inputs.vercel_project_id }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
         run: |
           python3 - <<'PYEOF'
-          import json, os, urllib.request
-          req = urllib.request.Request(
-              f"https://api.vercel.com/v6/deployments?projectId={os.environ['PROJ_ID']}&target=production&limit=20",
-              headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"},
-          )
-          with urllib.request.urlopen(req, timeout=25) as r:
-              obj = json.loads(r.read().decode("utf-8", errors="replace"))
-          candidates = [d for d in obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
-          assert candidates, "No READY previous production deployment; refusing DEMO deploy"
-          previous = candidates[0]
-          did = previous.get("uid") or previous.get("id")
-          latest = candidates[0].get("uid") or candidates[0].get("id")
-          print(f"LATEST_READY_DEMO_DEPLOYMENT={latest}; ROLLBACK_BASELINE={did}")
+          import json, os, time, urllib.error, urllib.request
+          expect = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          base = "https://api.vercel.com"
+          endpoint = ("/v13/deployments/ez1105-hark-demo.vercel.app" if expect else
+            f"/v6/deployments?projectId={os.environ['PROJ_ID']}&target=production&limit=20")
+          req = urllib.request.Request(base + endpoint,
+              headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"})
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      obj = json.loads(r.read().decode("utf-8"))
+                  break
+              except urllib.error.HTTPError as exc:
+                  if attempt == 2 or exc.code not in (429, 500, 502, 503, 504): raise
+              except (urllib.error.URLError, TimeoutError):
+                  if attempt == 2: raise
+              time.sleep(2*(attempt+1))
+          if expect:
+              did = obj.get("id") or obj.get("uid")
+              assert did == expect and obj.get("readyState") == "READY", "Hark DEMO alias changed; refusing recovery"
+          else:
+              candidates = [d for d in obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
+              assert candidates, "No READY previous production deployment; refusing DEMO deploy"
+              did = candidates[0].get("uid") or candidates[0].get("id")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"deployment_id={did}\n")
           print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
           PYEOF
+
+      - name: Setup Node.js 22 for live DEMO Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Preflight pinned Chromium before touching the DEMO alias
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pw-hark-e2e
+          cd /tmp/pw-hark-e2e
+          npm init -y >/dev/null
+          npm install --no-save playwright@1.56.1 >/dev/null
+          npx playwright install chromium
+          launch_chromium() {
+            node --input-type=module - <<'PWEOF'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch({ headless: true });
+          try {
+            const page = await browser.newPage();
+            await page.goto('about:blank');
+            console.log('PREALIAS_CHROMIUM_READY version=' + browser.version());
+          } finally {
+            await browser.close();
+          }
+          PWEOF
+          }
+          if ! launch_chromium; then
+            # Only on a missing browser runtime dependency, disable the known irrelevant 403 source
+            # on this ephemeral Ubuntu runner. The Ubuntu package sources remain untouched.
+            sudo python3 - <<'APTEOF'
+          from pathlib import Path
+          import re
+          endpoint = r"https?://packages\.microsoft\.com/ubuntu/24\.04/prod/?"
+          changed = 0
+          for p in [Path("/etc/apt/sources.list"), *Path("/etc/apt/sources.list.d").glob("*.list")]:
+              if not p.is_file():
+                  continue
+              original = p.read_text()
+              out, n = re.subn(r"^(deb(?:-src)?\s+(?:\[[^\]\n]+\]\s+)?" + endpoint + r"(?=\s)[^\n]*)$", r"# Disabled ephemeral CI source with observed 403: \1", original, flags=re.M)
+              if n:
+                  p.write_text(out)
+                  changed += n
+          for p in Path("/etc/apt/sources.list.d").glob("*.sources"):
+              original = p.read_text()
+              stanzas = original.split("\n\n")
+              for i, stanza in enumerate(stanzas):
+                  if not re.search(r"^URIs:\s*" + endpoint + r"\s*$", stanza, flags=re.M):
+                      continue
+                  if re.search(r"^Enabled:\s*no\s*$", stanza, flags=re.M | re.I):
+                      continue
+                  if re.search(r"^Enabled:", stanza, flags=re.M):
+                      stanzas[i] = re.sub(r"^Enabled:[^\n]*", "Enabled: no", stanza, flags=re.M)
+                  else:
+                      stanzas[i] = stanza.rstrip("\n") + "\nEnabled: no\n"
+                  changed += 1
+              out = "\n\n".join(stanzas)
+              if out != original:
+                  p.write_text(out)
+          print(f"CI_APT_SOURCE_ISOLATION disabled_microsoft_403_entries={changed}; Ubuntu official sources unchanged")
+          APTEOF
+            npx playwright install-deps chromium
+            launch_chromium
+          fi
 
       - name: Upload dist & create production deployment on Vercel DEMO
         id: deploy
@@ -203,6 +294,7 @@ jobs:
           PROJ_ID: ${{ inputs.vercel_project_id }}
           PROJ_NAME: ${{ inputs.vercel_project_name }}
           SMOKE_ONLY_DEPLOY_ID: ${{ inputs.smoke_only_deploy_id }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
           DEMO_URL: ${{ inputs.demo_url }}
         shell: bash
         run: |
@@ -216,6 +308,7 @@ jobs:
           import re
           import time
           import urllib.error
+          import urllib.parse
           import urllib.request
 
           tok = os.environ["VERCEL_TOKEN"].strip()
@@ -295,14 +388,29 @@ jobs:
 
           expected_files = {rel: sha1 for rel, data, sha1, size in entries}
 
-          def verify_deployment_file_tree(did, inlined_paths=None):
+          def read_vercel_json(request, label, timeout=25):
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(request, timeout=timeout) as response:
+                          return json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      if attempt == 2 or exc.code not in (429, 500, 502, 503, 504):
+                          raise
+                      reason = f"HTTP {exc.code}"
+                  except (urllib.error.URLError, TimeoutError) as exc:
+                      if attempt == 2:
+                          raise
+                      reason = type(exc).__name__
+                  print(f"Vercel read retry stage={label} attempt={attempt+1} cause={reason}", flush=True)
+                  time.sleep(2*(attempt+1))
+
+          def verify_deployment_file_tree(did, inlined_paths=None, recovery_inline_budget=0):
               inlined_paths = set(inlined_paths or [])
               req = urllib.request.Request(
                   f"https://api.vercel.com/v6/deployments/{did}/files",
                   headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
               )
-              with urllib.request.urlopen(req, timeout=40) as r:
-                  tree = json.loads(r.read().decode("utf-8", errors="replace"))
+              tree = read_vercel_json(req, "manifest", timeout=35)
               if isinstance(tree, dict):
                   tree = tree.get("files", tree.get("fileTree", []))
               actual = {}
@@ -322,9 +430,26 @@ jobs:
                   p for p in expected_files.keys() & actual.keys()
                   if p not in inlined_paths and expected_files[p] != actual[p]
               )
-              if missing or extra or mismatched:
+              if missing or extra or len(mismatched) > recovery_inline_budget:
                   raise RuntimeError(f"Deployment file manifest mismatch id={did} expected={len(expected_files)} actual={len(actual)} missing={missing[:12]} extra={extra[:12]} sha1_mismatch={mismatched[:12]}")
-              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} inlined={len(inlined_paths)} sha1=all-match api_src_prefix=normalized", flush=True)
+              # One file of this immutable candidate was inlined. If its UID is opaque,
+              # download the exact stored bytes and require the same SHA-1. Never skip the file.
+              for rel in mismatched:
+                  uid = urllib.parse.quote(str(actual[rel]), safe="")
+                  file_req = urllib.request.Request(
+                      f"https://api.vercel.com/v8/deployments/{did}/files/{uid}",
+                      headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
+                  )
+                  file_result = read_vercel_json(file_req, "inline-bytes")
+                  data = file_result if isinstance(file_result, str) else file_result.get("data") or file_result.get("content")
+                  assert isinstance(data, str), "Candidate inline file API response has no file bytes"
+                  candidates = [data.encode("utf-8")]
+                  try:
+                      candidates.append(base64.b64decode(data, validate=True))
+                  except (ValueError, TypeError):
+                      pass
+                  assert any(hashlib.sha1(b).hexdigest() == expected_files[rel] for b in candidates), f"Candidate inline file checksum mismatch: {rel}"
+              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} inlined={len(inlined_paths)} recovered_bytes_verified={len(mismatched)} sha1=all-match api_src_prefix=normalized", flush=True)
 
           def assign_demo_alias(did):
               alias = "ez1105-hark-demo.vercel.app"
@@ -366,7 +491,16 @@ jobs:
               dep_id = smoke_only_id
               print(f"DEPLOY_ID={dep_id}", flush=True)
               print(f"DEPLOY_URL={st_obj.get('url', '')}", flush=True)
-              verify_deployment_file_tree(dep_id)
+              expected_previous = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+              if expected_previous:
+                  candidate_project = st_obj.get("projectId") or (st_obj.get("project") or {}).get("id")
+                  assert candidate_project == proj_id, "Recovery candidate is not in the Hark DEMO project"
+              verify_deployment_file_tree(dep_id, recovery_inline_budget=1 if expected_previous else 0)
+              if expected_previous:
+                  current = get_deploy_status("ez1105-hark-demo.vercel.app")
+                  assert (current.get("id") or current.get("uid")) == expected_previous, "Hark DEMO alias changed during recovery"
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  fh.write(f"deploy_id={dep_id}\n")
               assign_demo_alias(dep_id)
               print("Deployment READY and DEMO alias assigned", flush=True)
           else:
@@ -512,6 +646,10 @@ jobs:
               else:
                   raise RuntimeError("Deployment timed out waiting for READY")
               verify_deployment_file_tree(dep_id, inlined_paths=inlined_paths)
+              expected_previous = os.environ.get("EXPECTED_PREVIOUS_DEMO_ID", "").strip()
+              if expected_previous:
+                  current = get_deploy_status("ez1105-hark-demo.vercel.app")
+                  assert (current.get("id") or current.get("uid")) == expected_previous, "Hark DEMO alias moved after preflight; refusing to overwrite"
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
                   fh.write(f"deploy_id={dep_id}\n")
               assign_demo_alias(dep_id)
@@ -668,21 +806,12 @@ jobs:
               print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
           PYEOF
 
-      - name: Setup Node.js 22 for live DEMO Playwright E2E
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app (demo-admin admin)
         env:
           DEMO_URL: ${{ inputs.demo_url }}
           DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
         run: |
-          mkdir -p /tmp/pw-hark-e2e
           cd /tmp/pw-hark-e2e
-          npm init -y >/dev/null
-          npm install --no-save playwright >/dev/null
-          npx playwright install --with-deps chromium
           cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
@@ -1183,8 +1312,17 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
+      - name: Verify notice rebound on the live Dashboard (3 Chromium rounds)
+        if: ${{ inputs.verify_notice_rebound }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: node notice-ci/ci/smoke-hark-notice-route.cjs
+
       - name: Upload mobile visual screenshots
-        if: ${{ always() && (github.event_name == 'workflow_dispatch' || inputs.upload_visual_artifact) }}
+        if: ${{ false }} # Recovery branch never exposes visual artifacts.
         uses: actions/upload-artifact@v4
         with:
           name: demo-visual-shots-${{ github.run_id }}
@@ -1198,11 +1336,27 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           PROJ_ID: ${{ inputs.vercel_project_id }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.deployment_id }}
+          FAILED_DEPLOYMENT_ID: ${{ steps.deploy.outputs.deploy_id }}
         run: |
           set -euo pipefail
           python3 - <<'PYEOF'
           import json, os, urllib.request
           alias="ez1105-hark-demo.vercel.app"
+          from urllib.error import URLError
+          import time
+          state_req=urllib.request.Request(f"https://api.vercel.com/v13/deployments/{alias}", headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}"})
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(state_req, timeout=20) as state_res:
+                      state=json.loads(state_res.read().decode("utf-8"))
+                  break
+              except URLError:
+                  if attempt == 2: raise
+                  time.sleep(2*(attempt+1))
+          active_id=state.get("id") or state.get("uid")
+          if active_id != os.environ["FAILED_DEPLOYMENT_ID"]:
+              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active_id}")
+              raise SystemExit(0)
           url=f"https://api.vercel.com/v2/deployments/{os.environ['PREVIOUS_DEPLOYMENT_ID']}/aliases"
           body=json.dumps({"alias":alias}).encode("utf-8")
           req=urllib.request.Request(url, data=body, method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci", "Content-Type":"application/json", "Accept":"application/json"})
