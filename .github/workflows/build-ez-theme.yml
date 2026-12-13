@@ -18,6 +18,10 @@ on:
     paths:
       - '.github/build-request'
 
+concurrency:
+  group: ez-faq-masonry-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -250,6 +254,13 @@ jobs:
           fs.writeFileSync(path.join(distDir, 'SMOKE_RESULT.txt'), smokeLines.join('\n') + '\n', 'utf8');
           EOF
           node /tmp/smoke_ez.mjs
+
+      - name: Verify tutorial FAQ masonry in Chromium (3 rounds)
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save playwright@1.56.1
+          node "$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+          node ez-theme-build/ci/smoke-faq-masonry.cjs
 
       - name: Stamp metadata and create stage archive
         run: |
