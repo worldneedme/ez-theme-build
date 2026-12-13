@@ -14,7 +14,7 @@ on:
         default: 'ez1122-dist'
         type: string
   push:
-    branches: [main, ci/ez1122-faq-row-order-20261213]
+    branches: [main, ci/ez1122-faq-natural-height-20261213]
     paths:
       - '.github/build-request'
       - '.github/workflows/build-ez-theme.yml'
@@ -42,9 +42,9 @@ jobs:
       - name: Resolve inputs (dispatch or Gemini request file)
         id: resolve
         run: |
-          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-faq-row-order-20261213 ]; then
-            echo "source_ref=979e626074449b216a9ba9d0ec8dd1e2c2b03de9" >> "$GITHUB_OUTPUT"
-            echo "dist_branch=ez1122-dist-faq-row-order-20261213" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-faq-natural-height-20261213 ]; then
+            echo "source_ref=69f849ce795f5db4d2de72cdc58a516a6966eab9" >> "$GITHUB_OUTPUT"
+            echo "dist_branch=ez1122-dist-faq-natural-height-20261213" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
             echo "dist_branch=${{ inputs.dist_branch }}" >> "$GITHUB_OUTPUT"
@@ -266,7 +266,7 @@ jobs:
           EOF
           node /tmp/smoke_ez.mjs
 
-      - name: Verify tutorial FAQ row order in Chromium and WebKit (3 rounds each)
+      - name: Verify FAQ natural heights and reading order in Chromium and WebKit (3 rounds each)
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save playwright@1.56.1
@@ -306,7 +306,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          if [[ "$DIST_BRANCH" == "ez1122-dist-faq-row-order-20261213" ]]; then
+          if [[ "$DIST_BRANCH" == "ez1122-dist-faq-natural-height-20261213" ]]; then
             git push -q origin "HEAD:refs/heads/$DIST_BRANCH"
           else
             git push -q -f origin "$DIST_BRANCH"
@@ -327,8 +327,8 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  deploy-row-order-to-hark-demo:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-faq-row-order-20261213' }}
+  deploy-faq-natural-height-to-hark-demo:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-faq-natural-height-20261213' }}
     needs: build-and-smoke
     permissions:
       contents: read
@@ -336,7 +336,7 @@ jobs:
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: '979e626074449b216a9ba9d0ec8dd1e2c2b03de9'
+      expected_source_commit: '69f849ce795f5db4d2de72cdc58a516a6966eab9'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
