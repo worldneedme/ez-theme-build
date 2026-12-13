@@ -287,7 +287,7 @@ jobs:
             launch_chromium
           fi
 
-      - name: Read the prior Hark DEMO iOS import options before switching its alias
+      - name: Read prior Hark mobile nav and iOS import before switching its alias
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'
@@ -1322,7 +1322,7 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
-      - name: Verify notice rebound on the live Dashboard (3 Chromium rounds)
+      - name: Verify mobile glass, notices and iOS import on live routes (3 Chromium rounds)
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'

@@ -56,7 +56,11 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...opts });
+  const { fixtureTheme, ...browserOptions } = opts;
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
+  if (fixtureTheme) await ctx.addInitScript(theme => {
+    try { localStorage.setItem('theme', theme); } catch {}
+  }, fixtureTheme);
   let servedNotices = 0;
   const errors = [];
   await ctx.addInitScript(() => {
@@ -359,6 +363,143 @@ async function imports(b,base) {
     assert.deepEqual(await names(),iosCollapsed,'reopening resets iOS expansion');
   } finally {await ctx.close();}
 }
+const NAV='.slide-tabs-container.hark-motion-nav-prototype';
+async function navState(page) {
+  return page.locator(NAV).evaluate(nav=>{
+    const rail=nav.querySelector('.slide-tabs-wrapper'), pill=nav.querySelector('.slider-indicator');
+    const box=el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+    const n=getComputedStyle(nav), p=getComputedStyle(pill), after=getComputedStyle(pill,'::after'), track=getComputedStyle(rail);
+    const active=nav.querySelector('.nav-item.active'), m=new DOMMatrixReadOnly(p.transform==='none'?undefined:p.transform);
+    const face=new DOMMatrixReadOnly(after.transform==='none'?undefined:after.transform);
+    const viewport=window.visualViewport?.height ?? window.innerHeight;
+    const declaredBottom=Array.from(document.styleSheets).some(sheet=>{
+      const find=rules=>Array.from(rules).some(rule=>rule.selectorText?.includes('.slide-tabs-container')&&
+        rule.style?.bottom?.includes('safe-area-inset-bottom') || (rule.cssRules&&find(rule.cssRules)));
+      try{return find(sheet.cssRules)}catch{return false}
+    });
+    return {width:innerWidth,bottom:n.bottom,top:n.top,air:viewport-nav.getBoundingClientRect().bottom,declaredBottom,
+      active:active?.getAttribute('href'), activeCount:nav.querySelectorAll('.nav-item.active').length,
+      pillCount:nav.querySelectorAll('.slider-indicator').length, x:m.m41,w:pill.offsetWidth,opacity:Number(p.opacity),
+      expected:active?{x:active.offsetLeft+(innerWidth<=480?2:innerWidth<=768?3:0),w:active.offsetWidth-(innerWidth<=480?4:innerWidth<=768?6:0)}:null,
+      duration:p.transitionDuration, transform:p.transitionProperty, slideBlur:p.backdropFilter||p.webkitBackdropFilter,
+      surface:after.content, surfaceGradients:after.backgroundImage, surfaceTint:after.backgroundColor,
+      shrink:face.m11, surfaceDuration:after.transitionDuration, railBlur:track.backdropFilter||track.webkitBackdropFilter,
+      railColor:track.backgroundColor, themeDark:document.documentElement.matches('.dark,.dark-theme,.hark-boot-dark')||document.body.matches('.dark,.dark-theme'),
+      fixed:nav.querySelectorAll('.nav-item').length===4?Array.from(nav.querySelectorAll('.nav-item')).flatMap(a=>[...box(a.querySelector('.nav-icon svg')),...box(a.querySelector('.nav-text'))]):[],
+    };
+  });
+}
+async function readyNav(page) {
+  await page.locator(NAV+' .nav-item.active').waitFor({state:'visible'});
+  await page.waitForFunction(q=>{
+    const root=document.querySelector(q), a=root?.querySelector('.nav-item.active'),p=root?.querySelector('.slider-indicator');
+    if(!a||!p)return false;
+    const c=getComputedStyle(p);
+    if(Number(c.opacity)<.98)return false;
+    const m=new DOMMatrixReadOnly(c.transform==='none'?undefined:c.transform);
+    const inset=innerWidth<=480?2:innerWidth<=768?3:0;
+    return Math.abs(m.m41-a.offsetLeft-inset)<.55 && Math.abs(p.offsetWidth-a.offsetWidth+inset*2)<.55;
+  },NAV,{timeout:6000});
+}
+async function removeBlurFeatureRule(page) {
+  return page.evaluate(()=>{
+    let removed=0;
+    const scan=owner=>{
+      for(const [i,rule] of Array.from(owner.cssRules).entries()){
+        if(rule.conditionText?.includes('backdrop-filter') && rule.cssText.includes('hark-motion-nav-prototype') &&
+           rule.cssText.includes('hark-mobile-rail-clear') && rule.cssText.includes('blur(4px)')){
+          owner.deleteRule(i); removed++; return true;
+        }
+        if(rule.cssRules&&scan(rule))return true;
+      }
+      return false;
+    };
+    for(const sheet of document.styleSheets){try{if(scan(sheet))break}catch{}}
+    return removed;
+  });
+}
+function closeToGeometry(before,after){
+  assert.equal(before.fixed.length,32);
+  assert.equal(after.fixed.length,32);
+  const shift=Math.max(...before.fixed.map((a,i)=>Math.abs(a-after.fixed[i])));
+  assert(shift<=1.2,'nav label/icon typography or position moved '+shift+'px');
+  return Number(shift.toFixed(2));
+}
+async function mobileGlass(browser,base,engine,round,kind='normal') {
+  const wide=kind==='wide', reduce=kind==='reduced';
+  const opts=wide?{viewport:{width:1024,height:800},fixtureTheme:'light'}:
+    {viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,
+      reducedMotion:reduce?'reduce':'no-preference', fixtureTheme:reduce?'dark':'light',colorScheme:reduce?'dark':'light'};
+  const [ctx,p]=await open(browser,base,opts,true);
+  try {
+    await readyNav(p);
+    const before=await navState(p);
+    assert.equal(before.pillCount,1);
+    assert.equal(before.activeCount,1);
+    assert(before.active.endsWith('/dashboard'));
+    const prior=kind==='baseline';
+    if(wide||prior){
+      assert.equal(before.surface,'none');
+      if(wide)assert(parseFloat(before.top)>=0&&parseFloat(before.top)<=32&&before.air>500);
+      return;
+    }
+    assert.equal(before.width,390);
+    assert(before.surfaceGradients.includes('linear-gradient')&&before.surface!=='none','new actual selected glass surface is absent '+JSON.stringify(before));
+    assert.equal(before.slideBlur,'none');
+    assert(before.declaredBottom&&before.air>=15 && Math.abs(before.air-parseFloat(before.bottom))<2,'mobile rail sits within the bottom safe-area');
+    assert.equal(before.themeDark,reduce);
+    assert(before.surfaceTint.includes(reduce?'64, 87, 117':'228, 240, 252'));
+    const supports=await p.evaluate(()=>CSS.supports('backdrop-filter','blur(4px)')||CSS.supports('-webkit-backdrop-filter','blur(4px)'));
+    assert.equal(before.railBlur,supports?'blur(4px)':'none');
+    const target=p.locator(NAV+' .nav-item[href$="/more"]');
+    let usedTouchHold=false;
+    if(engine==='chromium'&&!reduce) {
+      const bb=await target.boundingBox();assert(bb);
+      const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
+      const client=await ctx.newCDPSession(p);
+      await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+      try {
+        await p.waitForFunction(q=>{
+          const el=document.querySelector(q+' .slider-indicator');
+          const c=getComputedStyle(el,'::after');
+          return Math.abs(new DOMMatrixReadOnly(c.transform).m11-.975)<.005;
+        },NAV,{timeout:4000});
+        usedTouchHold=true;
+        closeToGeometry(before,await navState(p));
+      } finally {await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+    } else {
+      await target.tap();
+    }
+    await p.waitForURL('**/#/more',{timeout:9000});
+    await readyNav(p);
+    const after=await navState(p);
+    assert(after.active.endsWith('/more')&&after.activeCount===1&&after.pillCount===1&&Math.abs(after.x-before.x)>80);
+    assert.equal(after.duration,reduce?'0s':'0.28s, 0.28s');
+    assert.equal(after.transform,reduce?'none':'transform, width');
+    const shift=closeToGeometry(before,after);
+    if(reduce) {
+      assert.equal(after.surfaceDuration,'0s');
+      assert.equal(after.shrink,1);
+      await p.goto(base+'/#/docs/44',{waitUntil:'domcontentloaded'});
+      await p.locator(NAV+'.doc-detail-mode').waitFor({state:'visible'});
+      const doc=await navState(p);
+      assert(doc.surfaceGradients.includes('linear-gradient')&&doc.railBlur==='none'&&doc.slideBlur==='none','article route retains glass tint but not blur');
+    } else {
+      await p.waitForFunction(q=>{
+        const c=getComputedStyle(document.querySelector(q+' .slider-indicator'),'::after');
+        return Math.abs(new DOMMatrixReadOnly(c.transform).m11-1)<.004;
+      },NAV,{timeout:3500});
+      assert.equal(await removeBlurFeatureRule(p),1);
+      const fallback=await navState(p);
+      assert.equal(fallback.railBlur,'none');
+      assert(fallback.railColor.includes('237, 244, 252')&&fallback.surfaceGradients.includes('linear-gradient'),
+        'real fallback branch lost the glass tint');
+    }
+    console.log('[HARK MOBILE GLASS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,kind,
+      oneSlider:true,active:after.active,nominalMs:reduce?0:280,maxLabelIconShiftPx:shift,railBottomPx:before.air,
+      physicalTouchPress:usedTouchHold,contrastBranch:reduce?'dark':'light',noBlurFallback:!reduce,articleNoBlur:reduce}));
+  } finally {await ctx.close();}
+}
 (async()=>{
   const {base,close}=await serve();
   try {
@@ -366,12 +507,16 @@ async function imports(b,base) {
     for(const [name,engine] of engines){
       const b=await engine.launch({headless:true});
       try {
-        if (baseline) { await imports(b,base); continue; }
+        if (baseline) {
+          await imports(b,base); await mobileGlass(b,base,name,0,'baseline'); continue;
+        }
+        await mobileGlass(b,base,name,0,'wide');
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
+          await mobileGlass(b,base,name,round,'normal'); await mobileGlass(b,base,name,round,'reduced');
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
