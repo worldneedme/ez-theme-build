@@ -45,7 +45,7 @@ jobs:
         id: resolve
         run: |
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-notice-webkit-paint-20261214 ]; then
-            echo "source_ref=c0b7ab17e63e816da26b1dd28b45114ad3e7084d" >> "$GITHUB_OUTPUT"
+            echo "source_ref=a3d10c030378ccd9da50d3f43c11a2d2fcf18c38" >> "$GITHUB_OUTPUT"
             echo "dist_branch=ez1122-dist-notice-webkit-paint-20261214" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
@@ -361,7 +361,7 @@ jobs:
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: 'c0b7ab17e63e816da26b1dd28b45114ad3e7084d'
+      expected_source_commit: 'a3d10c030378ccd9da50d3f43c11a2d2fcf18c38'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
