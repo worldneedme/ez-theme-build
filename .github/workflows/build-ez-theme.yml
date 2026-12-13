@@ -44,7 +44,7 @@ jobs:
         id: resolve
         run: |
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-hark-motion-20261213 ]; then
-            echo "source_ref=5ba2a45e636728cd1ce2b98c351cb3e7df555112" >> "$GITHUB_OUTPUT"
+            echo "source_ref=2c9eb09a3aba481db9bfea25c4c1ca5191e8c4c8" >> "$GITHUB_OUTPUT"
             echo "dist_branch=ez1122-dist-hark-motion-20261213" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
@@ -344,7 +344,7 @@ jobs:
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: '5ba2a45e636728cd1ce2b98c351cb3e7df555112'
+      expected_source_commit: '2c9eb09a3aba481db9bfea25c4c1ca5191e8c4c8'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'

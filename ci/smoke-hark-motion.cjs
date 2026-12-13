@@ -25,6 +25,8 @@ assert(noticeSrc.includes('@click="openFromStack(notice, $event)"'));
 assert(noticeSrc.includes('cancelNoticeRelease = afterNoticeTactileRelease(event, () => {'));
 assert(noticeSrc.includes('if (cancelNoticeRelease) return;'));
 assert(noticeSrc.includes('onBeforeUnmount(stopNoticeRelease)'));
+assert(noticeSrc.includes('@pointerdown="setNoticeTouchPressed($event, true);'));
+assert(noticeSrc.includes('@pointercancel="setNoticeTouchPressed($event, false)"'));
 assert(springSrc.includes('springEnabled.value = count !== 2 && detectDesktopSpring()'));
 
 const markup = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'
@@ -139,6 +141,18 @@ async function touch(b, realTouch) {
   const [ctx,p]=await setup(b,{viewport:{width:390,height:780},hasTouch:true,isMobile:true});
   try {
     assert(await p.evaluate(()=>matchMedia('(hover:none) and (pointer:coarse)').matches));
+    await p.addScriptTag({type:'module',content:releaseSrc+`
+      window.harkTouchTrace=[];
+      for (const card of document.querySelectorAll('.notice-stack-card')){
+        for (const type of ['pointerdown','pointerup','pointercancel','pointerleave','lostpointercapture']) {
+          card.addEventListener(type,event=>{
+            setNoticeTouchPressed(event,type==='pointerdown');
+            window.harkTouchTrace.push({type,id:card.id,pointer:event.pointerType,primary:event.isPrimary});
+          });
+        }
+      }
+    `});
+    await p.waitForFunction(()=>Array.isArray(window.harkTouchTrace));
     await p.locator('#doc-card').tap();
     await until(p,'#doc-card',{k:'y',v:0});
     within((await style(p,'#doc-card')).y,0,'touch has no synthetic card hover');
@@ -146,12 +160,26 @@ async function touch(b, realTouch) {
       if(realTouch){
         await p.locator(s).scrollIntoViewIfNeeded();
         const bb=await p.locator(s).boundingBox();
+        const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
+        const hit=await p.evaluate(q=>document.elementFromPoint(q.x,q.y)?.closest('.notice-stack-card')?.id,point);
+        assert.equal('#'+hit,s,'touch must hit intended notice card, not an overlay');
         const cdp=await ctx.newCDPSession(p);
         try {
-          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bb.x+bb.width/2,y:bb.y+bb.height/2}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+          await p.waitForFunction(s=>window.harkTouchTrace.some(e=>e.type==='pointerdown'&&'#'+e.id===s&&e.pointer==='touch'&&e.primary),s);
           await until(p,s,{k:'scale',v:.98});
+          assert.equal(await p.locator(s).getAttribute('data-notice-touch-pressed'),'');
           await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
           await until(p,s,{k:'scale',v:1});
+          assert.equal(await p.locator(s).getAttribute('data-notice-touch-pressed'),null);
+          if(s==='#notice-two'){
+            await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+            await until(p,s,{k:'scale',v:.98});
+            await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+            await p.waitForFunction(()=>window.harkTouchTrace.some(e=>e.type==='pointercancel'&&e.id==='notice-two'&&e.pointer==='touch'));
+            await until(p,s,{k:'scale',v:1});
+            assert.equal(await p.locator(s).getAttribute('data-notice-touch-pressed'),null);
+          }
         } finally {await cdp.detach();}
       } else await p.locator(s).tap();
       await until(p,s,{k:'scale',v:1});
@@ -198,6 +226,9 @@ async function releaseFlow(b, mode) {
           dialog.hidden=true;
         });
       };
+      for (const type of ['pointerdown','pointerup','pointercancel','pointerleave','lostpointercapture']) {
+        card.addEventListener(type,e=>setNoticeTouchPressed(e,type==='pointerdown'));
+      }
       card.addEventListener('click',apply);
       window.duplicatePointerClick=()=>apply({currentTarget:card,detail:1});
       window.releaseSmoke.ready=true;
