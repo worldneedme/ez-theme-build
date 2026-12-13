@@ -129,16 +129,20 @@ async function probe(page,s,kind) {
 async function watchFrames(page,s) {
   await page.evaluate(({s,stack,details})=>{
     const el=document.querySelector(s);
-    window.__noticeMotion = { frames:[], releasedAt:0, openedAt:0, animationEnds:0 };
+    window.__noticeMotion = { frames:[], events:[], releasedAt:0, openedAt:0, animationEnds:0 };
     const trace = window.__noticeMotion;
     const onFrame = () => {
       if (!el.closest('dialog')?.open) return;
       const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt});
+      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt, animation:getComputedStyle(el).animationName, releasing:el.hasAttribute('data-notice-releasing')});
       requestAnimationFrame(onFrame);
     };
     el.addEventListener('pointerup',()=>{trace.releasedAt=performance.now();},{once:true,capture:true});
-    el.addEventListener('animationend',e=>{if(e.target===el&&e.animationName==='hark-notice-rebound')trace.animationEnds++;});
+    for (const name of ['animationstart','animationend','animationcancel','click','pointerup','pointercancel']) el.addEventListener(name,e=>{
+      if (e.currentTarget!==el || (e.animationName && e.target!==el)) return;
+      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:getComputedStyle(el).animationName, duration:getComputedStyle(el).animationDuration, at:performance.now()-trace.releasedAt});
+      if(name==='animationend'&&e.animationName==='hark-notice-rebound')trace.animationEnds++;
+    });
     const observer = new MutationObserver(()=>{
       if (document.querySelector(details)) {
         trace.openedAt=performance.now();
@@ -164,6 +168,7 @@ async function verifyOpened(page, chosen, animate) {
     if (r.releasedAt) assert(r.openedAt-r.releasedAt<100,'reduced motion should open promptly');
     return;
   }
+  if (r.animationEnds !== 1) console.error('[NOTICE REBOUND TRACE]', JSON.stringify({when:r.openedAt-r.releasedAt, events:r.events, frames:r.frames, chosen:chosen.id}));
   assert.equal(r.animationEnds,1,'actual CSS animation must complete before the details open');
   assert(r.openedAt-r.releasedAt>=195, 'did not let the rebound finish before opening');
   assert(r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
