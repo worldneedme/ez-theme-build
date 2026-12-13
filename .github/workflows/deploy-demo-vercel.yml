@@ -211,6 +211,71 @@ jobs:
           print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
           PYEOF
 
+      - name: Setup Node.js 22 for live DEMO Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Preflight pinned Chromium before touching the DEMO alias
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pw-hark-e2e
+          cd /tmp/pw-hark-e2e
+          npm init -y >/dev/null
+          npm install --no-save playwright@1.56.1 >/dev/null
+          npx playwright install chromium
+          launch_chromium() {
+            node --input-type=module - <<'PWEOF'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch({ headless: true });
+          try {
+            const page = await browser.newPage();
+            await page.goto('about:blank');
+            console.log('PREALIAS_CHROMIUM_READY version=' + browser.version());
+          } finally {
+            await browser.close();
+          }
+          PWEOF
+          }
+          if ! launch_chromium; then
+            # Only on a missing browser runtime dependency, disable the known irrelevant 403 source
+            # on this ephemeral Ubuntu runner. The Ubuntu package sources remain untouched.
+            sudo python3 - <<'APTEOF'
+          from pathlib import Path
+          import re
+          endpoint = r"https?://packages\.microsoft\.com/ubuntu/24\.04/prod/?"
+          changed = 0
+          for p in [Path("/etc/apt/sources.list"), *Path("/etc/apt/sources.list.d").glob("*.list")]:
+              if not p.is_file():
+                  continue
+              original = p.read_text()
+              out, n = re.subn(r"^(deb(?:-src)?\s+(?:\[[^\]\n]+\]\s+)?" + endpoint + r"(?=\s)[^\n]*)$", r"# Disabled ephemeral CI source with observed 403: \1", original, flags=re.M)
+              if n:
+                  p.write_text(out)
+                  changed += n
+          for p in Path("/etc/apt/sources.list.d").glob("*.sources"):
+              original = p.read_text()
+              stanzas = original.split("\n\n")
+              for i, stanza in enumerate(stanzas):
+                  if not re.search(r"^URIs:\s*" + endpoint + r"\s*$", stanza, flags=re.M):
+                      continue
+                  if re.search(r"^Enabled:\s*no\s*$", stanza, flags=re.M | re.I):
+                      continue
+                  if re.search(r"^Enabled:", stanza, flags=re.M):
+                      stanzas[i] = re.sub(r"^Enabled:[^\n]*", "Enabled: no", stanza, flags=re.M)
+                  else:
+                      stanzas[i] = stanza.rstrip("\n") + "\nEnabled: no\n"
+                  changed += 1
+              out = "\n\n".join(stanzas)
+              if out != original:
+                  p.write_text(out)
+          print(f"CI_APT_SOURCE_ISOLATION disabled_microsoft_403_entries={changed}; Ubuntu official sources unchanged")
+          APTEOF
+            npx playwright install-deps chromium
+            launch_chromium
+          fi
+
       - name: Upload dist & create production deployment on Vercel DEMO
         id: deploy
         env:
@@ -726,21 +791,12 @@ jobs:
               print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
           PYEOF
 
-      - name: Setup Node.js 22 for live DEMO Playwright E2E
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app (demo-admin admin)
         env:
           DEMO_URL: ${{ inputs.demo_url }}
           DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
         run: |
-          mkdir -p /tmp/pw-hark-e2e
           cd /tmp/pw-hark-e2e
-          npm init -y >/dev/null
-          npm install --no-save playwright >/dev/null
-          npx playwright install --with-deps chromium
           cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
