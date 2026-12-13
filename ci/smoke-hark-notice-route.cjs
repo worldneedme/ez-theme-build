@@ -460,24 +460,38 @@ async function renderedRecoil(browser, base, engine, input, round) {
       const el=document.querySelector(s);
       const marker=document.createElement('i');marker.className='ci-notice-paint-marker';marker.setAttribute('aria-hidden','true');
       el.append(marker);
-      if(touch) {
-        // A rear announcement is partly tucked under its sibling. Place the
-        // fixture marker only where the *unpressed* card itself is visible.
-        let exposed=false;
-        for(const row of [.22,.30,.40,.5,.62,.72]) {
-          for(const col of [.22,.38,.55,.7,.84]) {
-            marker.style.left=(el.clientWidth*col-6)+'px';
-            marker.style.top=(el.clientHeight*row-6)+'px';
-            const m=marker.getBoundingClientRect();
-            const pts=[[m.left+1,m.top+1],[m.right-1,m.top+1],[m.left+1,m.bottom-1],[m.right-1,m.bottom-1]];
-            if(pts.every(([x,y])=>document.elementFromPoint(x,y)?.closest('.notice-stack-card')===el)) { exposed=true; break; }
-          }
-          if(exposed) break;
-        }
-        if(!exposed) throw Error('cannot locate an uncovered resting marker on this real notice card');
-      }
-      const rect=marker.getBoundingClientRect(), cx=Math.round(rect.left+rect.width/2), cy=Math.round(rect.top+rect.height/2);
       const layer=document.querySelector('.notice-modal-layer');
+      // Measure the forthcoming details sheet without opening another modal or
+      // covering the real card. An inert hidden copy uses its identical styles.
+      const measure=layer.cloneNode(true);
+      measure.inert=true; measure.setAttribute('open','');
+      measure.style.visibility='hidden'; measure.style.pointerEvents='none';
+      measure.classList.add('notice-modal-layer--handoff');
+      document.body.append(measure);
+      const sheet=measure.querySelector('.notice-modal').getBoundingClientRect();
+      measure.remove();
+      if(!sheet.width || !sheet.height) throw Error('could not calibrate the actual details sheet position');
+      // Check the currently exposed card and the strip that will remain outside
+      // the opaque detail sheet. A center marker can be correctly erased by the
+      // sheet even though the user sees the card's edge in the same video frame.
+      let exposed=false;
+      for(const row of [.16,.24,.34,.44,.58,.70,.82,.9]) {
+        for(const col of [.16,.28,.44,.60,.74,.86]) {
+          marker.style.left=(el.clientWidth*col-6)+'px';
+          marker.style.top=(el.clientHeight*row-6)+'px';
+          const m=marker.getBoundingClientRect();
+          if(m.left<24 || m.top<32 || m.right+28>innerWidth || m.bottom+32>innerHeight) continue;
+          // Include the upcoming upward recoil in the projected strip so the
+          // marker remains outside the opaque part in both poses.
+          if(!(m.bottom+5<=sheet.top || m.top-19>=sheet.bottom ||
+               m.right+6<=sheet.left || m.left-6>=sheet.right)) continue;
+          const pts=[[m.left+1,m.top+1],[m.right-1,m.top+1],[m.left+1,m.bottom-1],[m.right-1,m.bottom-1]];
+          if(pts.every(([x,y])=>document.elementFromPoint(x,y)?.closest('.notice-stack-card')===el)) { exposed=true; break; }
+        }
+        if(exposed) break;
+      }
+      if(!exposed) throw Error('cannot calibrate a currently exposed card strip outside the forthcoming detail sheet');
+      const rect=marker.getBoundingClientRect(), cx=Math.round(rect.left+rect.width/2), cy=Math.round(rect.top+rect.height/2);
       const other=document.createElement('i');other.className='ci-notice-detail-paint-marker';other.setAttribute('aria-hidden','true');
       other.style.left=(cx+15)+'px';other.style.top=(cy-6)+'px';layer.append(other);
       return [cx,cy];
