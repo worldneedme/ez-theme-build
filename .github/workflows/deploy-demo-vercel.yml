@@ -287,7 +287,7 @@ jobs:
             launch_chromium
           fi
 
-      - name: Read prior Hark mobile nav and iOS import before switching its alias
+      - name: Compare both prior Hark nav viewports and iOS before alias change
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'
@@ -1322,7 +1322,7 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
-      - name: Verify mobile glass, notices and iOS import on live routes (3 Chromium rounds)
+      - name: Verify unified glass in two viewports and themes plus Hark regressions (3 live rounds)
         if: ${{ inputs.verify_notice_rebound }}
         env:
           NOTICE_ONLINE: '1'

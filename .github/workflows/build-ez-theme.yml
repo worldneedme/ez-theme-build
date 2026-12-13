@@ -14,7 +14,7 @@ on:
         default: 'ez1122-dist'
         type: string
   push:
-    branches: [main, ci/ez1122-hark-mobile-glass-20261214]
+    branches: [main]
     paths:
       - '.github/build-request'
       - '.github/workflows/build-ez-theme.yml'
@@ -30,7 +30,6 @@ permissions:
 
 jobs:
   build-and-smoke:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-mobile-glass-20261214' && contains(github.event.head_commit.message, '[glass-reuse-49140019024]')) }}
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -45,9 +44,9 @@ jobs:
       - name: Resolve inputs (dispatch or Gemini request file)
         id: resolve
         run: |
-          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-hark-mobile-glass-20261214 ]; then
-            echo "source_ref=d3aa0dd9f469e82db59b00d6903b82ae2c751613" >> "$GITHUB_OUTPUT"
-            echo "dist_branch=ez1122-dist-hark-mobile-glass-20261214" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/ci/ez1122-hark-unified-glass-20261214 ]; then
+            echo "source_ref=30bb0f1a7f39a3b13582f7071da6d6d77e695d98" >> "$GITHUB_OUTPUT"
+            echo "dist_branch=ez1122-dist-hark-unified-glass-20261214" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ inputs.source_ref }}" ]; then
             echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
             echo "dist_branch=${{ inputs.dist_branch }}" >> "$GITHUB_OUTPUT"
@@ -64,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-mobile-glass-20261214 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-unified-glass-20261214 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
@@ -282,11 +281,11 @@ jobs:
           node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-mobile-glass-20261214' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-unified-glass-20261214' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
-      - name: Verify mobile glass, notices and iOS import on compiled routes (3 rounds per engine)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-mobile-glass-20261214' }}
+      - name: Verify unified glass in two viewports and themes plus Hark regressions (3 rounds per engine)
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-unified-glass-20261214' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
@@ -323,7 +322,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          if [[ "$DIST_BRANCH" == "ez1122-dist-hark-mobile-glass-20261214" ]]; then
+          if [[ "$DIST_BRANCH" == "ez1122-dist-hark-unified-glass-20261214" ]]; then
             git push -q origin "HEAD:refs/heads/$DIST_BRANCH"
           else
             git push -q -f origin "$DIST_BRANCH"
@@ -344,77 +343,22 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  verify-prior-tested-artifact:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-mobile-glass-20261214' && contains(github.event.head_commit.message, '[glass-reuse-49140019024]') }}
-    name: Attest exact immutable dist from the fully green build and browser rounds
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      dist_sha: ${{ steps.attest.outputs.dist_sha }}
-    steps:
-      - name: Checkout pinned private dist
-        uses: actions/checkout@v4
-        with:
-          repository: worldneedme/EZ-Theme-Private
-          ref: '5e5af925b8c4a96cefb151740c35a061fd6b54d5'
-          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
-          persist-credentials: false
-      - name: Verify previous successful checks and exact source/dist hashes
-        id: attest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = '5e5af925b8c4a96cefb151740c35a061fd6b54d5'
-          test "$(cat dist/SOURCE_COMMIT)" = 'd3aa0dd9f469e82db59b00d6903b82ae2c751613'
-          grep -Fx 'source_commit=d3aa0dd9f469e82db59b00d6903b82ae2c751613' INFO.txt
-          grep -Fx 'run=49140019024' INFO.txt
-          grep -Fx 'smoke=round-1+2+3:PASS' INFO.txt
-          awk '$2=="dist/index.html" || $2=="dist/SMOKE_RESULT.txt"' SHA256SUMS | sha256sum -c -
-          python3 - <<'PY'
-          import json,os,urllib.request
-          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
-          def get(relative):
-              url='https://api.github.com/repos/worldneedme/ez-theme-build/actions/'+relative
-              with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=20) as r:
-                  return json.load(r)
-          run=get('runs/49140019024')
-          assert run['head_sha']=='d3e08176af8d7fbcdeafa184e8e79ac1686f6215' and run['status']=='completed'
-          job=get('jobs/151162519123')
-          assert job['run_id']==49140019024 and job['conclusion']=='success'
-          checks={s['name']:s['conclusion'] for s in job['steps']}
-          for label in (
-              'Build production bundle',
-              'Run 3-round dist HTTP & bundle smoke tests',
-              'Verify FAQ natural heights and reading order in Chromium and WebKit (3 rounds each)',
-              'Verify scoped Hark motion in Chromium and WebKit (3 rounds each)',
-              'Verify mobile glass, notices and iOS import on compiled routes (3 rounds per engine)',
-              'Publish privately to EZ-Theme-Private distribution branch'):
-              assert checks.get(label)=='success', label
-          assert checks.get('Upload dist bundle artifact')=='skipped'
-          print('PRIOR_ALL_GATES_GREEN run=49140019024 immutable_dist=5e5af925b8c4a96cefb151740c35a061fd6b54d5')
-          PY
-          echo "dist_sha=5e5af925b8c4a96cefb151740c35a061fd6b54d5" >> "$GITHUB_OUTPUT"
-
   deploy-hark-motion-to-demo:
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-mobile-glass-20261214' && (needs.build-and-smoke.result == 'success' || needs.verify-prior-tested-artifact.result == 'success') }}
-    needs: [build-and-smoke, verify-prior-tested-artifact]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-unified-glass-20261214' }}
+    needs: build-and-smoke
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
-      dist_branch: ${{ needs.verify-prior-tested-artifact.outputs.dist_sha || needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: 'd3aa0dd9f469e82db59b00d6903b82ae2c751613'
+      dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
+      expected_source_commit: '30bb0f1a7f39a3b13582f7071da6d6d77e695d98'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
       upload_visual_artifact: false
       verify_notice_rebound: true
-      expected_previous_deploy_id: 'dpl_FzymXwg4ZMnTGQmc7X91JCCPP5Hv'
+      expected_previous_deploy_id: 'dpl_23tfTZ8Ezi3HQSZdw7Pe2LXkb4gr'
     secrets:
       SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

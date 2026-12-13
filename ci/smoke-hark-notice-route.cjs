@@ -379,7 +379,12 @@ async function navState(page) {
       duration:p.transitionDuration, transform:p.transitionProperty, slideBlur:p.backdropFilter||p.webkitBackdropFilter,
       surface:after.content, surfaceGradients:after.backgroundImage, surfaceTint:after.backgroundColor,
       shrink:face.m11, surfaceDuration:after.transitionDuration, railBlur:track.backdropFilter||track.webkitBackdropFilter,
-      railColor:track.backgroundColor, themeDark:document.documentElement.matches('.dark,.dark-theme,.hark-boot-dark')||document.body.matches('.dark,.dark-theme'),
+      railColor:track.backgroundColor, railBorder:track.borderTopColor, surfaceEdge:after.borderTopColor,
+      lightTint:n.getPropertyValue('--hark-nav-light').trim(), goldTint:n.getPropertyValue('--hark-nav-gold').trim(),
+      labelInk:active?getComputedStyle(active.querySelector('.nav-text')).color:null,
+      iconInk:active?getComputedStyle(active.querySelector('.nav-icon svg')).color:null,
+      otherInk:getComputedStyle(nav.querySelector('.nav-item:not(.active) .nav-text')).color,
+      themeDark:document.documentElement.matches('.dark,.dark-theme,.hark-boot-dark')||document.body.matches('.dark,.dark-theme'),
       fixed:nav.querySelectorAll('.nav-item').length===4?Array.from(nav.querySelectorAll('.nav-item')).flatMap(a=>[...box(a.querySelector('.nav-icon svg')),...box(a.querySelector('.nav-text'))]):[],
     };
   });
@@ -402,7 +407,7 @@ async function removeBlurFeatureRule(page) {
     const scan=owner=>{
       for(const [i,rule] of Array.from(owner.cssRules).entries()){
         if(rule.conditionText?.includes('backdrop-filter') && rule.cssText.includes('hark-motion-nav-prototype') &&
-           rule.cssText.includes('hark-mobile-rail-clear') && rule.cssText.includes('blur(4px)')){
+           rule.cssText.includes('hark-nav-rail-clear') && rule.cssText.includes('blur(4px)')){
           owner.deleteRule(i); removed++; return true;
         }
         if(rule.cssRules&&scan(rule))return true;
@@ -420,91 +425,128 @@ function closeToGeometry(before,after){
   assert(shift<=1.2,'nav label/icon typography or position moved '+shift+'px');
   return Number(shift.toFixed(2));
 }
-async function mobileGlass(browser,base,engine,round,kind='normal') {
-  const wide=kind==='wide', reduce=kind==='reduced';
-  const opts=wide?{viewport:{width:1024,height:800},fixtureTheme:'light'}:
-    {viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,
-      reducedMotion:reduce?'reduce':'no-preference', fixtureTheme:reduce?'dark':'light',colorScheme:reduce?'dark':'light'};
+function color(value) {const parts=(value??'').match(/[\d.]+/g);assert(parts?.length>=3,'bad computed color '+value);return parts.map(Number);}
+const blend=(front,base)=>base.map((v,i)=>front[i]*(front[3]??1)+v*(1-(front[3]??1)));
+const lum=(rgb)=>rgb.map(x=>x/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((x,v,i)=>x+v*[.2126,.7152,.0722][i],0);
+const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+function minContrast(s,dark) {
+  const bases=dark?[[15,28,46],[36,64,95]]:[[63,111,166],[221,233,244]];
+  let picked=Infinity, idle=Infinity;
+  for (const base of bases) {
+    const rail=blend(color(s.railColor),base);
+    const fill=blend(color(s.surfaceTint),rail);
+    const candidates=[fill,blend(color(s.lightTint),fill),blend(color(s.goldTint),fill)];
+    for(const b of candidates) picked=Math.min(picked,contrast(color(s.labelInk),b));
+    idle=Math.min(idle,contrast(color(s.otherInk),rail));
+  }
+  return {picked:Number(picked.toFixed(2)),idle:Number(idle.toFixed(2))};
+}
+async function actualBadges(page,dark) {
+  const b=await page.locator(NAV).evaluate(nav=>{
+    const pick=s=>{
+      const e=nav.querySelector(s);if(!e)return null;
+      const c=getComputedStyle(e),r=e.getBoundingClientRect();
+      const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      return {bg:c.backgroundColor,img:c.backgroundImage,z:c.zIndex,label:c.color,hit:hit===e||e.contains(hit),size:[r.width,r.height]};
+    };
+    return {red:pick('.badge-invite'),blue:pick('.badge-more'),layer:getComputedStyle(nav.querySelector('.indicator-container')).zIndex};
+  });
+  assert(b.red&&b.blue,'Both promotion badges must exist in the actual shop nav');
+  assert.deepEqual(color(b.red.bg).slice(0,3),[255,48,48]);
+  const gradient=b.blue.img.replace(/\s+/g,'');
+  for (const expected of dark?['rgb(59,130,246)','rgb(29,78,216)']:['rgb(0,122,255)','rgb(0,85,255)']) assert(gradient.includes(expected),gradient);
+  for(const q of [b.red,b.blue]) {
+    assert(q.hit&&q.size[0]>8&&q.size[1]>7&&Number(q.z)>Number(b.layer),'badge visually occluded: '+JSON.stringify(b));
+    assert.deepEqual(color(q.label).slice(0,3),[255,255,255]);
+  }
+  return b;
+}
+async function unifiedGlass(browser,base,engine,round,size,theme,prior=false) {
+  const wide=size==='desktop', dark=theme==='dark';
+  const opts=wide?{viewport:{width:1200,height:850},fixtureTheme:theme,colorScheme:theme}:
+    {viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,fixtureTheme:theme,colorScheme:theme};
   const [ctx,p]=await open(browser,base,opts,true);
   try {
     await readyNav(p);
     const before=await navState(p);
-    assert.equal(before.pillCount,1);
-    assert.equal(before.activeCount,1);
-    assert(before.active.endsWith('/dashboard'));
-    const prior=kind==='baseline';
-    if(wide||prior){
-      assert.equal(before.surface,'none');
-      if(wide)assert(parseFloat(before.top)>=0&&parseFloat(before.top)<=32&&before.air>500);
-      if (prior) console.log('[HARK MOBILE GLASS BASELINE] old live Dashboard has no new glass surface');
+    assert(before.active.endsWith('/dashboard')&&before.pillCount===1&&before.activeCount===1);
+    assert.equal(before.themeDark,dark);
+    if(wide) assert(before.width===1200&&parseFloat(before.top)>=0&&parseFloat(before.top)<=32&&before.air>500,'desktop position must stay top');
+    else assert(before.width===390&&before.declaredBottom&&before.air>=15&&Math.abs(before.air-parseFloat(before.bottom))<2,'mobile position and safe-area must stay bottom');
+
+    const target=p.locator(NAV+' .nav-item[href$="/shop"]');
+    if(prior){
+      if(wide)assert.equal(before.surface,'none');
+      else if(dark)assert.deepEqual(color(before.surfaceTint).slice(0,3),[64,87,117]);
+      if(wide)await target.click();else await target.tap();
+      await p.waitForURL('**/#/shop',{timeout:9000});
+      await readyNav(p);
+      const previous=await navState(p);
+      assert(previous.active.endsWith('/shop')&&previous.pillCount===1&&previous.activeCount===1);
+      console.log('[HARK GLASS THEME BASELINE]',JSON.stringify({engine,size,theme,oldTint:before.surfaceTint,oldHasPseudo:before.surface!=='none',shop:previous.active}));
       return;
     }
-    assert.equal(before.width,390);
-    assert(before.surfaceGradients.includes('linear-gradient')&&before.surface!=='none','new actual selected glass surface is absent '+JSON.stringify(before));
+    assert(before.surfaceGradients.includes('linear-gradient')&&before.surface!=='none');
     assert.equal(before.slideBlur,'none');
-    assert(before.declaredBottom&&before.air>=15 && Math.abs(before.air-parseFloat(before.bottom))<2,'mobile rail sits within the bottom safe-area');
-    assert.equal(before.themeDark,reduce);
-    assert(before.surfaceTint.includes(reduce?'64, 87, 117':'228, 240, 252'));
+    assert.deepEqual(color(before.surfaceTint).slice(0,3),dark?[20,31,50]:[255,247,230]);
+    assert.deepEqual(color(before.surfaceEdge).slice(0,3),dark?[232,189,116]:[142,96,32]);
     const supports=await p.evaluate(()=>CSS.supports('backdrop-filter','blur(4px)')||CSS.supports('-webkit-backdrop-filter','blur(4px)'));
     assert.equal(before.railBlur,supports?'blur(4px)':'none');
-    const target=p.locator(NAV+' .nav-item[href$="/more"]');
-    let usedTouchHold=false;
-    if(engine==='chromium'&&!reduce) {
+    assert.deepEqual(color(before.railColor).slice(0,3),dark?(supports?[15,26,43]:[14,24,39]):[255,250,241]);
+    let press='tap';
+    if(wide || engine==='chromium'){
       const bb=await target.boundingBox();assert(bb);
       const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
-      const client=await ctx.newCDPSession(p);
-      const touchOn=()=>client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
-      await touchOn();
-      await p.locator(NAV+' .hark-mobile-glass-pressed').waitFor({state:'visible',timeout:4000});
-      await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
-      await p.locator(NAV+' .hark-mobile-glass-pressed').waitFor({state:'detached',timeout:4000});
-      assert(p.url().endsWith('/dashboard'),'cancelling a real touch must not navigate');
-      await touchOn();
-      try {
-        try {
-          await p.waitForFunction(q=>{
-            const el=document.querySelector(q+' .slider-indicator');
-            const c=getComputedStyle(el,'::after');
-            return Math.abs(new DOMMatrixReadOnly(c.transform).m11-.975)<.005;
-          },NAV,{timeout:4000});
-        } catch (e) {
-          console.error('[HARK GLASS PRESS TRACE]',JSON.stringify(await navState(p)));
-          throw e;
-        }
-        usedTouchHold=true;
+      if(wide)await p.mouse.move(point.x,point.y);
+      const native=wide?null:await ctx.newCDPSession(p);
+      if(wide) await p.mouse.down();
+      else await native.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+      try{
+        await p.waitForFunction(q=>{
+          const el=document.querySelector(q+' .slider-indicator');
+          const c=getComputedStyle(el,'::after');
+          return Math.abs(new DOMMatrixReadOnly(c.transform).m11-.975)<.005;
+        },NAV,{timeout:4000});
         closeToGeometry(before,await navState(p));
-      } finally {await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
-    } else {
-      await target.tap();
-    }
-    await p.waitForURL('**/#/more',{timeout:9000});
+        press=wide?'mouse-hold':'physical-touch-hold';
+      } finally {
+        if(wide)await p.mouse.up();
+        else await native.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }
+    } else await target.tap();
+    await p.waitForURL('**/#/shop',{timeout:9000});
     await readyNav(p);
-    const after=await navState(p);
-    assert(after.active.endsWith('/more')&&after.activeCount===1&&after.pillCount===1&&Math.abs(after.x-before.x)>80);
-    assert.equal(after.duration,reduce?'0s':'0.28s, 0.28s');
-    assert.equal(after.transform,reduce?'none':'transform, width');
-    const shift=closeToGeometry(before,after);
-    if(reduce) {
-      assert.equal(after.surfaceDuration,'0s');
-      assert.equal(after.shrink,1);
-      await p.goto(base+'/#/docs/44',{waitUntil:'domcontentloaded'});
-      await p.locator(NAV+'.doc-detail-mode').waitFor({state:'visible'});
-      const doc=await navState(p);
-      assert(doc.surfaceGradients.includes('linear-gradient')&&doc.railBlur==='none'&&doc.slideBlur==='none','article route retains glass tint but not blur');
-    } else {
-      await p.waitForFunction(q=>{
-        const c=getComputedStyle(document.querySelector(q+' .slider-indicator'),'::after');
-        return Math.abs(new DOMMatrixReadOnly(c.transform).m11-1)<.004;
-      },NAV,{timeout:3500});
+    const shop=await navState(p);
+    assert(shop.active.endsWith('/shop')&&shop.activeCount===1&&shop.pillCount===1&&Math.abs(shop.x-before.x)>42);
+    assert.equal(shop.duration,'0.28s, 0.28s');
+    assert.equal(shop.transform,'transform, width');
+    assert.deepEqual(color(shop.labelInk).slice(0,3),dark?[255,229,173]:[89,62,34]);
+    assert.deepEqual(color(shop.iconInk),color(shop.labelInk),'icon still uses old global accent');
+    const shift=closeToGeometry(before,shop);
+    const ratio=minContrast(shop,dark);
+    assert(ratio.picked>=4.5&&ratio.idle>=4.5,'contrast simulation '+JSON.stringify(ratio));
+    const badges=await actualBadges(p,dark);
+    if(supports){
       assert.equal(await removeBlurFeatureRule(p),1);
       const fallback=await navState(p);
       assert.equal(fallback.railBlur,'none');
-      assert(fallback.railColor.includes('237, 244, 252')&&fallback.surfaceGradients.includes('linear-gradient'),
-        'real fallback branch lost the glass tint');
+      assert.deepEqual(color(fallback.railColor).slice(0,3),dark?[14,24,39]:[255,250,241]);
+      assert(fallback.surfaceGradients.includes('linear-gradient'),'fallback material disappeared');
     }
-    console.log('[HARK MOBILE GLASS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,kind,
-      oneSlider:true,active:after.active,nominalMs:reduce?0:280,maxLabelIconShiftPx:shift,railBottomPx:before.air,
-      physicalTouchPress:usedTouchHold,contrastBranch:reduce?'dark':'light',noBlurFallback:!reduce,articleNoBlur:reduce}));
+    await p.emulateMedia({reducedMotion:'reduce',colorScheme:theme});
+    const home=p.locator(NAV+' .nav-item[href$="/dashboard"]');
+    if(wide)await home.click();else await home.tap();
+    await p.waitForURL('**/#/dashboard',{timeout:9000}); await readyNav(p);
+    const reduced=await navState(p);
+    assert.equal(reduced.duration,'0s');assert.equal(reduced.transform,'none');assert.equal(reduced.surfaceDuration,'0s');assert.equal(reduced.shrink,1);
+    if(!wide){
+      await p.goto(base+'/#/docs/44',{waitUntil:'domcontentloaded'});
+      await p.locator(NAV+'.doc-detail-mode').waitFor({state:'visible'});
+      const article=await navState(p);
+      assert(article.surfaceGradients.includes('linear-gradient')&&article.railBlur==='none'&&article.slideBlur==='none');
+    }
+    console.log('[HARK GLASS THEME PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,size,theme,slideMs:280,reducedMs:0,shiftPx:shift,railBottomPx:wide?null:before.air,
+      rail:shop.railColor,fill:shop.surfaceTint,edge:shop.surfaceEdge,ink:shop.labelInk,ratio,press,red:badges.red.bg,blue:badges.blue.img,badgesAbove:true}));
   } finally {await ctx.close();}
 }
 (async()=>{
@@ -515,15 +557,19 @@ async function mobileGlass(browser,base,engine,round,kind='normal') {
       const b=await engine.launch({headless:true});
       try {
         if (baseline) {
-          await imports(b,base); await mobileGlass(b,base,name,0,'baseline'); continue;
+          await imports(b,base);
+          await unifiedGlass(b,base,name,0,'mobile','dark',true);
+          await unifiedGlass(b,base,name,0,'desktop','dark',true);
+          continue;
         }
-        await mobileGlass(b,base,name,0,'wide');
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
-          await mobileGlass(b,base,name,round,'normal'); await mobileGlass(b,base,name,round,'reduced');
+          for (const size of ['mobile','desktop']) for (const theme of ['light','dark']) {
+            await unifiedGlass(b,base,name,round,size,theme);
+          }
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
