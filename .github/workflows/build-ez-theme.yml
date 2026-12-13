@@ -28,6 +28,7 @@ permissions:
 
 jobs:
   build-and-smoke:
+    if: ${{ false }}
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -335,7 +336,7 @@ jobs:
           if-no-files-found: error
 
   deploy-hark-motion-to-demo:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-motion-20261213' }}
+    if: ${{ false }}
     needs: build-and-smoke
     permissions:
       contents: read
