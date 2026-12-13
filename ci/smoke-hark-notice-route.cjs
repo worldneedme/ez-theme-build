@@ -140,7 +140,9 @@ async function watchFrames(page,s) {
     el.addEventListener('pointerup',()=>{trace.releasedAt=performance.now();},{once:true,capture:true});
     for (const name of ['animationstart','animationend','animationcancel','click','pointerup','pointercancel']) el.addEventListener(name,e=>{
       if (e.currentTarget!==el || (e.animationName && e.target!==el)) return;
-      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:getComputedStyle(el).animationName, duration:getComputedStyle(el).animationDuration, at:performance.now()-trace.releasedAt});
+      const style=getComputedStyle(el);
+      const matrix=new DOMMatrixReadOnly(style.transform==='none'?undefined:style.transform);
+      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt, y:matrix.m42, scale:Math.hypot(matrix.m11,matrix.m12,matrix.m13)});
       if(name==='animationend'&&e.animationName==='hark-notice-rebound')trace.animationEnds++;
     });
     const observer = new MutationObserver(()=>{
@@ -168,12 +170,18 @@ async function verifyOpened(page, chosen, animate) {
     if (r.releasedAt) assert(r.openedAt-r.releasedAt<100,'reduced motion should open promptly');
     return;
   }
-  if (r.animationEnds !== 1) console.error('[NOTICE REBOUND TRACE]', JSON.stringify({when:r.openedAt-r.releasedAt, events:r.events, frames:r.frames, chosen:chosen.id}));
+  const finished=r.events.find(e=>e.type==='animationend'&&e.animation==='hark-notice-rebound');
+  const release=r.events.find(e=>e.type==='pointerup');
+  const overshoot=r.frames.some(f=>f.y<-.9&&f.scale>1.006);
+  const isSettled=finished&&finished.y>=-.6&&finished.y<=4.7&&finished.scale>=.976&&finished.scale<=1.005;
+  if (r.animationEnds !== 1 || !release || !overshoot || !isSettled)
+    console.error('[NOTICE REBOUND TRACE]', JSON.stringify({when:r.openedAt-r.releasedAt, events:r.events, frames:r.frames, chosen:chosen.id}));
   assert.equal(r.animationEnds,1,'actual CSS animation must complete before the details open');
   assert(r.openedAt-r.releasedAt>=195, 'did not let the rebound finish before opening');
-  assert(r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
-  assert(r.frames.some(f=>f.y<-.9&&f.scale>1.006),'did not pass beyond resting position');
-  assert(r.frames.some(f=>f.at>162&&f.y> -1 && f.scale<1.012),'did not settle after overshoot');
+  assert(r.openedAt-r.releasedAt >= finished.at, 'opened before callback for final visual pose');
+  assert(release&&release.y>3.8&&release.scale<.984 || r.frames.some(f=>f.y>3.8&&f.scale<.984),'initial compressed release position not sampled');
+  assert(overshoot,'did not pass beyond resting position');
+  assert(isSettled,'did not return to resting scale and position on completion');
 }
 async function desktop(b,base,i) {
   const [ctx,p]=await open(b,base,{});
@@ -191,6 +199,7 @@ async function desktop(b,base,i) {
     await p.mouse.move(hoverPoint.x+32,hoverPoint.y,{steps:3}); await p.mouse.up();
     await p.waitForTimeout(290);
     assert.equal(await p.locator(DETAILS).count(),0,'a mouse drag must not open details');
+    assert.equal(await p.locator(STACK+' [data-notice-releasing]').count(),0,'drag must not arm a delayed open');
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
     const dragStart=await center(p,s);
     await p.mouse.move(dragStart.x,dragStart.y); await p.mouse.down();
@@ -217,6 +226,7 @@ async function touch(b,base,name,i) {
       assert.equal(await p.locator(s).getAttribute('data-notice-hover'),null);
       await t('touchMove',{x:point.x,y:point.y+35}); await t('touchEnd'); await probe(p,s,'rest');
       assert.equal(await p.locator(DETAILS).count(),0,'real touch swipe opened detail');
+      assert.equal(await p.locator(STACK+' [data-notice-releasing]').count(),0,'touch swipe must not arm a delayed open');
       assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
     }
     await watchFrames(p,s);
