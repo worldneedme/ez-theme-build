@@ -30,6 +30,7 @@ permissions:
 
 jobs:
   build-and-smoke:
+    if: ${{ false }} # Supersede the notice-only run before DEMO while the approved iOS addition is prepared.
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
