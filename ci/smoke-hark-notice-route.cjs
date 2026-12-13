@@ -176,7 +176,9 @@ async function watchFrames(page,s) {
     const observer = new MutationObserver(()=>{
       if (document.querySelector(details)) {
         trace.openedAt=performance.now();
-        trace.stackClosed=!document.querySelector(stack);
+        const oldStack=document.querySelector(stack)?.closest('dialog');
+        trace.stackInactive=!oldStack || oldStack.inert;
+        trace.stackDuringHandoff=Boolean(oldStack?.open && oldStack.inert);
         observer.disconnect();
       }
     });
@@ -188,10 +190,13 @@ async function verifyOpened(page, chosen, kind, input) {
   await page.locator(DETAILS).waitFor({state:'visible'});
   assert.equal(await page.locator(DETAILS).count(),1);
   assert.equal(await page.locator(DETAILS).innerText(),chosen.title);
-  assert.equal(await page.locator(STACK).count(),0);
+  assert.equal(await page.locator(STACK.replace('dialog[open]','dialog[open]:not([inert])')).count(),0,
+    'no outgoing announcement may accept interaction after the detail opens');
   await page.waitForFunction(()=>window.__noticeMotion?.openedAt>0 && window.__noticeMotion?.paintedAt>0);
   const r=await page.evaluate(()=>({ ...window.__noticeMotion, writes:window.__noticeWrites }));
-  assert.equal(r.stackClosed,true);
+  assert.equal(r.stackInactive,true);
+  assert.equal(r.stackDuringHandoff,['candidate','slow-css'].includes(kind),
+    'the retiring layer overlaps only ordinary animated pointer activation');
   assert.deepEqual(r.writes,[[seenKey(A),'1'],[seenKey(B),'1']]);
   const delay = r.openedAt-r.releasedAt, painted = r.paintedAt-r.releasedAt;
   if (kind === 'instant') {
@@ -473,8 +478,11 @@ async function renderedRecoil(browser, base, engine, input, round) {
     }
     await p.locator(DETAILS).waitFor({state:'visible'});
     assert.equal(await p.locator(DETAILS).innerText(),(i?B:A).title);
+    assert.equal(await p.locator(STACK.replace('dialog[open]','dialog[open]:not([inert])')).count(),0);
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
     await p.waitForTimeout(350);
+    assert.equal(await p.locator(STACK).count(),0,'retiring native dialog must finish closing');
+    assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
     await ctx.close();
     ctx=null;
     const {frameCount,hits}=decodePaintFrames(await video.path(),roi);
