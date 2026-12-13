@@ -270,7 +270,7 @@ async function imports(b,base) {
     await pick(/^iOS$/i).click();
     if (baseline) {
       const previous=await names();
-      assert.deepEqual(previous,['Shadowrocket','Surge','Stash','Quantumult X','Hiddify','Singbox','Loon']);
+      assert.deepEqual(previous,['Shadowrocket','Singbox','Loon']);
       console.log('[HARK IMPORT BASELINE] iOS visible before release: '+previous.join(', '));
       return;
     }
@@ -282,7 +282,8 @@ async function imports(b,base) {
     await more.click();
     assert.equal(await more.getAttribute('aria-expanded'),'true');
     const expanded=await names();
-    assert.deepEqual(expanded.slice(0,-1),['Shadowrocket','Singbox','Loon','Surge','Stash','Quantumult X','Hiddify']);
+    assert.deepEqual(expanded.slice(0,-1),['Shadowrocket','Singbox','Loon']); // exact active Hark config; four false flags stay hidden
+    assert.equal(await section.getByText(/^(Surge|Stash|Quantumult X|Hiddify)$/).count(),0);
     // Capture safe, fixture-derived native link clicks before any handler/OS can
     // open a client. Check the original schemes and URLs, not a successful launch.
     await section.evaluate(el=>{
@@ -345,7 +346,7 @@ async function imports(b,base) {
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2);
           await imports(b,base);
-          console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon,Surge,Stash,QuantumultX,Hiddify keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
+          console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}
