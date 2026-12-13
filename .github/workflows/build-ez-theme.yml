@@ -51,6 +51,11 @@ jobs:
             echo "dist_branch=$dst" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Save FAQ test outside the checkout workspace
+        run: |
+          set -euo pipefail
+          install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
+
       - name: Checkout private source
         uses: actions/checkout@v4
         with:
@@ -260,7 +265,7 @@ jobs:
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save playwright@1.56.1
           node "$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright/cli.js" install --with-deps chromium
-          node ez-theme-build/ci/smoke-faq-masonry.cjs
+          node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Stamp metadata and create stage archive
         run: |
