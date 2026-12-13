@@ -408,7 +408,7 @@ const paintedMarkerCSS = `
   .ci-notice-paint-marker {
     position:absolute; left:26px; top:18px; width:12px; height:12px;
     border:0; padding:0; pointer-events:none; z-index:8;
-    background:rgb(255,105,0);
+    background:rgb(255,245,0);
   }
   [data-notice-pressed] > .ci-notice-paint-marker { background:rgb(0,246,255); }
   [data-notice-releasing] > .ci-notice-paint-marker { background:rgb(255,0,255); }
@@ -433,7 +433,7 @@ function decodePaintFrames(videoPath, roi) {
       let kind;
       if (onCard && r-g>40 && b-g>42 && Math.abs(r-b)<105) kind='released';
       else if(onCard && b-r>50 && g-r>52) kind='pressed';
-      else if(onCard && r-g>45 && g-b>42 && r-b>120) kind='neutral';
+      else if(onCard && r-b>62 && g-b>62 && Math.abs(r-g)<86) kind='neutral';
       else if(Math.abs(srcX-(roi.cx+21))<=8 && Math.abs(srcY-roi.cy)<=9 &&
         g-r>42 && g-b>42) kind='details';
       if(kind){markers[kind][0]++;markers[kind][1]+=srcY;}
@@ -456,16 +456,32 @@ async function renderedRecoil(browser, base, engine, input, round) {
     const pt=await center(p,s);
     if(!touch){await p.mouse.move(pt.x,pt.y); await probe(p,s,'hover');}
     await p.addStyleTag({content:paintedMarkerCSS});
-    const [cx,cy]=await p.evaluate(({s,details})=>{
+    const [cx,cy]=await p.evaluate(({s,touch})=>{
       const el=document.querySelector(s);
       const marker=document.createElement('i');marker.className='ci-notice-paint-marker';marker.setAttribute('aria-hidden','true');
       el.append(marker);
+      if(touch) {
+        // A rear announcement is partly tucked under its sibling. Place the
+        // fixture marker only where the *unpressed* card itself is visible.
+        let exposed=false;
+        for(const row of [.22,.30,.40,.5,.62,.72]) {
+          for(const col of [.22,.38,.55,.7,.84]) {
+            marker.style.left=(el.clientWidth*col-6)+'px';
+            marker.style.top=(el.clientHeight*row-6)+'px';
+            const m=marker.getBoundingClientRect();
+            const pts=[[m.left+1,m.top+1],[m.right-1,m.top+1],[m.left+1,m.bottom-1],[m.right-1,m.bottom-1]];
+            if(pts.every(([x,y])=>document.elementFromPoint(x,y)?.closest('.notice-stack-card')===el)) { exposed=true; break; }
+          }
+          if(exposed) break;
+        }
+        if(!exposed) throw Error('cannot locate an uncovered resting marker on this real notice card');
+      }
       const rect=marker.getBoundingClientRect(), cx=Math.round(rect.left+rect.width/2), cy=Math.round(rect.top+rect.height/2);
       const layer=document.querySelector('.notice-modal-layer');
       const other=document.createElement('i');other.className='ci-notice-detail-paint-marker';other.setAttribute('aria-hidden','true');
       other.style.left=(cx+15)+'px';other.style.top=(cy-6)+'px';layer.append(other);
       return [cx,cy];
-    },{s,details:DETAILS});
+    },{s,touch});
     const even = n => n & ~1;
     roi={x:even(Math.max(0,cx-22)),y:even(Math.max(0,cy-31)),w:56,h:64,cx,cy};
     assert(roi.x+roi.w<=size.width && roi.y+roi.h<=size.height,'pixel crop not in the viewport');
@@ -492,8 +508,10 @@ async function renderedRecoil(browser, base, engine, input, round) {
     const minimumShift=touch?3:6;
     const recoil=anchor&&hits.find(f=>f.frame>anchor.frame&&f.released&&anchor[colourBase].y-f.released.y>=minimumShift);
     const overlap=recoil&&hits.find(f=>f.frame>=recoil.frame&&f.released&&f.details);
+    const neutral=first&&hits.filter(f=>f.frame<first.frame&&f.neutral).at(-1);
     realResult={engine,input,round,mode:online?'online':'compiled',frameCount,proof:'video-pixel-probes-of-live-card',
-      recoilY:recoil?Number((recoil.released.y-anchor[colourBase].y).toFixed(2)):null,
+      referencePose:colourBase, recoilY:recoil?Number((recoil.released.y-anchor[colourBase].y).toFixed(2)):null,
+      unpressedRecoilY:recoil&&neutral?Number((recoil.released.y-neutral.neutral.y).toFixed(2)):null,
       recoilPixelCount:recoil?.released?.pixels??0,overlapCardPixelCount:overlap?.released?.pixels??0,
       overlapDetailPixelCount:overlap?.details?.pixels??0, anchorFrame:anchor?.frame??null,
       recoilFrame:recoil?.frame??null, overlapFrame:overlap?.frame??null};
