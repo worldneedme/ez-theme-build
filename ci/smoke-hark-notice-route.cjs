@@ -496,7 +496,8 @@ async function renderedRecoil(browser, base, engine, input, round) {
     assert.equal(await p.locator(DETAILS).innerText(),(i?B:A).title);
     assert.equal(await p.locator(STACK.replace('dialog[open]','dialog[open]:not([inert])')).count(),0);
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
-    await p.waitForTimeout(350);
+    await p.locator(STACK).waitFor({state:'hidden',timeout:1100});
+    await p.waitForTimeout(130);
     assert.equal(await p.locator(STACK).count(),0,'retiring native dialog must finish closing');
     assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[[seenKey(A),'1'],[seenKey(B),'1']]);
     await ctx.close();
