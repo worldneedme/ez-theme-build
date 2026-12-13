@@ -28,7 +28,7 @@ permissions:
 jobs:
   build-and-smoke:
     name: Build & 3-Round Smoke Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout this repo (for the Gemini request file)
