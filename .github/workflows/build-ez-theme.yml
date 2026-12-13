@@ -14,7 +14,7 @@ on:
         default: 'ez1122-dist'
         type: string
   push:
-    branches: [main]
+    branches: [main, ci/ez1122-hark-notice-rebound-20261213]
     paths:
       - '.github/build-request'
       - '.github/workflows/build-ez-theme.yml'
