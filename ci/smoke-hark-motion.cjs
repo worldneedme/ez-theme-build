@@ -32,7 +32,7 @@ const markup = '<!doctype html><html><head><meta name="viewport" content="width=
 body { margin: 0; padding: 10px; } .motion-fixture-nav { position: relative; height: 46px; display: flex; gap: 10px; }
 .motion-fixture-nav .nav-item { position: relative; z-index: 2; width: 70px; height: 30px; }
 .motion-fixture-nav .slider-indicator { position: absolute; left: 0; top: 0; height: 30px; width: 70px; }
-.motion-fixture-place { position: static !important; height: auto !important; overflow: visible !important; }
+.motion-fixture-place { position: static !important; min-height: 0 !important; height: auto !important; overflow: visible !important; }
 .motion-fixture-box { position: static !important; width: 180px; min-height: 45px; margin: 14px; display: block; }
 #doc-card, #doc-press { width: 190px; height: 36px; display: block; margin: 8px; }
 </style></head><body><div id="app">
@@ -84,6 +84,12 @@ async function press(p, selector, expected, resting=1) {
   await p.mouse.move(bb.x+bb.width/2,bb.y+bb.height/2);
   await p.mouse.down();
   await until(p,selector,{k:'scale',v:expected});
+  if (selector.startsWith('#notice')) {
+    const want=expected===1?1:.46;
+    await p.waitForFunction(({selector,want}) =>
+      Math.abs(Number(getComputedStyle(document.querySelector(selector),'::after').opacity)-want)<.015,
+      {selector,want}, {timeout:2000});
+  }
   const active=await style(p,selector);
   assert.equal(active.width,before.width);
   assert.equal(active.height,before.height);
@@ -137,6 +143,7 @@ async function touch(b, realTouch) {
     within((await style(p,'#doc-card')).y,0,'touch has no synthetic card hover');
     for (const s of ['#notice-one','#notice-two']){
       if(realTouch){
+        await p.locator(s).scrollIntoViewIfNeeded();
         const bb=await p.locator(s).boundingBox();
         const cdp=await ctx.newCDPSession(p);
         try {
