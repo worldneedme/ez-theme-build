@@ -509,7 +509,9 @@ async function winterScene(browser,base,engine,round) {
       assert.equal(await enabled.locator('.ws-xmas-snowman').count(),1);
       assert.equal(await enabled.locator('.ws-xmas-star').count(),1);
       assert.equal(await enabled.locator('.winter-scene-gift').count(), mobile ? 0 : 1);
-      assert.equal(await enabled.locator('.winter-scene-sleigh').count(),0);
+      assert.equal(await enabled.locator('.winter-scene-sleigh').count(),1);
+      assert.equal(await enabled.locator('.winter-scene-lantern').count(),0);
+      assert.equal(await enabled.locator('.winter-scene-sleigh').evaluate(e=>getComputedStyle(e).animationName),'none');
       const snapshot=await enabled.evaluate((el,reduce)=>{
         const cap=el.querySelector('.winter-snow-cap-wrap');
         const b=document.querySelector('#ci-winter-underlay');
@@ -517,7 +519,7 @@ async function winterScene(browser,base,engine,round) {
         const r=b.getBoundingClientRect();
         const point={x:r.left+r.width/2,y:r.top+2};
         const item=document.elementFromPoint(point.x,point.y)?.closest('button');
-        const sprites=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-snowman,.winter-scene-gift')];
+        const sprites=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-snowman,.winter-scene-gift,.winter-scene-sleigh')];
         return {point, target:item?.id, pointer:getComputedStyle(cap).pointerEvents,
           palette:c.getPropertyValue('--ws-xmas-red').trim(),
           starAnimation:star.animationName,
@@ -542,7 +544,7 @@ async function winterScene(browser,base,engine,round) {
           ridge.push(p.matrixTransform(m));
           if(p.x>598)break;
         }
-        const props=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-lantern,.winter-scene-snowman,.winter-scene-gift')];
+        const props=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-sleigh,.winter-scene-snowman,.winter-scene-gift')];
         const distances=props.map(prop=>{
           const b=prop.getBBox();
           const foot=new DOMPoint(b.x+b.width/2,b.y+b.height).matrixTransform(prop.getScreenCTM());
@@ -552,20 +554,19 @@ async function winterScene(browser,base,engine,round) {
         const slots=[...el.querySelectorAll('.winter-scene-slot')];
         const contact=slots.map(slot=>{
           const snow=getComputedStyle(slot,'::before'), shadow=getComputedStyle(slot,'::after');
-          return {mound:parseFloat(snow.height),shadow:parseFloat(shadow.height),
+          return {moundContent:snow.content,shadow:parseFloat(shadow.height),
             snowImage:snow.backgroundImage,shadowImage:shadow.backgroundImage,
             snowPointer:snow.pointerEvents,shadowPointer:shadow.pointerEvents,
             snowMotion:snow.animationName,shadowMotion:shadow.animationName};
         });
         return {distances,contact};
       });
-      for(const type of ['tree','cabin','lantern','snowman']) assert(grounding.distances.some(x=>x.kind==='winter-scene-'+type),type+' not measured');
+      for(const type of ['tree','cabin','sleigh','snowman']) assert(grounding.distances.some(x=>x.kind==='winter-scene-'+type),type+' not measured');
       assert(grounding.distances.every(x=>x.delta>=-1.75 && x.delta<=4.5),
         'painted feet must meet the upper snow band: '+JSON.stringify(grounding.distances));
-      assert(grounding.contact.every(x=>Math.abs(x.mound-3.2)<.15 && Math.abs(x.shadow-2)<.15 &&
-        x.snowImage.includes('linear-gradient') && x.shadowImage.includes('radial-gradient') &&
-        x.snowPointer==='none' && x.shadowPointer==='none' && x.snowMotion==='none' && x.shadowMotion==='none'),
-        'each slot needs a static non-interactive mound and shadow');
+      assert(grounding.contact.every(x=>x.moundContent==='none' && Math.abs(x.shadow-1.65)<.15 &&
+        x.shadowImage.includes('radial-gradient') && x.shadowPointer==='none' && x.shadowMotion==='none'),
+        'the continuous ridge must have soft contact shadows, without raised platforms');
       // Verify both live CSS palettes on the existing site. Synchronize
       // light/dark classes transiently in the isolated app context only.
       const palettes=await enabled.evaluate(el=>{
@@ -584,7 +585,7 @@ async function winterScene(browser,base,engine,round) {
       });
       assert.deepEqual([palettes.light,palettes.dark],['#a84b53','#c16872']);
       const rgba = v => (v.match(/-?(?:\d+\.?\d*|\.\d+)/g)||[]).map(Number);
-      assert.deepEqual([rgba(palettes.lightFoot),rgba(palettes.darkFoot)],[[37,63,90,.31],[11,25,48,.44]]);
+      assert.deepEqual([rgba(palettes.lightFoot),rgba(palettes.darkFoot)],[[37,63,90,.25],[11,25,48,.36]]);
       if (mobile) await p.touchscreen.tap(snapshot.point.x,snapshot.point.y);
       else await p.mouse.click(snapshot.point.x,snapshot.point.y);
       await p.waitForFunction(()=>window.__winterTap===1);
@@ -593,6 +594,8 @@ async function winterScene(browser,base,engine,round) {
       await enabled.waitFor({state:'hidden'});
       await winter.locator('.winter-scene-snowman').waitFor({state:'visible'});
       assert.equal(await winter.locator('.ws-xmas-snowman').count(),0);
+      assert.equal(await winter.locator('.winter-scene-lantern').count(),1);
+      assert.equal(await winter.locator('.winter-scene-sleigh').count(),0);
       assert.equal(await p.evaluate(()=>localStorage.getItem('ez_christmas_mode')),null);
       if (!mobile) {
         await pickRoute('shop',round===3?'?christmas=1':'');
