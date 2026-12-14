@@ -296,8 +296,14 @@ async function imports(b,base) {
     await pick(/^iOS$/i).click();
     if (baseline) {
       const previous=await names();
-      assert.deepEqual(previous,['Shadowrocket','Singbox','Loon']);
-      console.log('[HARK IMPORT BASELINE] iOS visible before release: '+previous.join(', '));
+      assert.equal(previous.length,2);
+      assert.equal(previous[0],'Shadowrocket');
+      const legacyMore=section.locator('.platform-option[aria-expanded="false"]');
+      assert.equal(await legacyMore.count(),1);
+      await legacyMore.click();
+      assert.equal(await section.locator('.platform-option[aria-expanded="true"]').count(),1);
+      assert.deepEqual((await names()).slice(0,-1),['Shadowrocket','Singbox','Loon']);
+      console.log('[HARK IMPORT BASELINE] b6eef65: iOS Shadowrocket default, Singbox and Loon behind More');
       return;
     }
     const openImport=p.locator('.subscription-actions button[aria-expanded]').first();
@@ -392,25 +398,51 @@ async function keyboardNav(b,base,round) {
     await root.locator('a.nav-item').first().waitFor({state:'visible'});
     await p.evaluate(round=>{
       document.documentElement.classList.toggle('dark-theme', round%2===0);
-      const spacer=document.createElement('div');spacer.style.height='2200px';
-      document.querySelector('.main-board .content-area').append(spacer);
+      const spacer=document.createElement('div');
+      spacer.setAttribute('aria-hidden','true');
+      spacer.style.cssText='display:block;height:2200px;min-height:2200px;flex:0 0 2200px;pointer-events:none';
+      document.body.append(spacer);
       const before=document.createElement('button');before.textContent='Keyboard probe before bottom navigation';
       before.id='kb-before-nav';before.style.cssText='position:fixed;top:0;left:0';
       document.querySelector('.slide-tabs-container').before(before);
       window.scrollTo(0,0);
     },round);
     await p.locator('#kb-before-nav').focus();
-    await p.evaluate(()=>{window.scrollTo(0,240);document.body.scrollTop=240;});
-    await p.waitForFunction(()=>document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'));
+    const scrollAndObserve=async(top)=>{
+      const measured=await p.evaluate(async top=>{
+        const y=()=>Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop);
+        const start=performance.now();
+        do {
+          // The dashboard can restore scroll while mounting. Use real instant
+          // scroll events, and only accept an observed offset, never a fake hide class.
+          window.scrollTo({top,behavior:'instant'});
+          document.body.scrollTo({top,behavior:'instant'});
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          const state={y:y(),hidden:document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden')};
+          if(state.y>=top-20&&(top>240||state.hidden)) return state;
+        } while(performance.now()-start<5000);
+        return {y:y(),hidden:document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'),
+          sizes:[document.body.clientHeight,document.body.scrollHeight,document.documentElement.scrollHeight],
+          scrollOwner:document.scrollingElement?.tagName};
+      },top);
+      assert(measured.y>=top-20,`Fixture must scroll the actual page: ${JSON.stringify(measured)}`);
+      return measured;
+    };
+    assert.equal((await scrollAndObserve(240)).hidden,true,'real downward scroll hides mobile navigation');
     await p.keyboard.press('Tab');
     assert(await p.evaluate(()=>{
       const e=document.activeElement, r=e?.getBoundingClientRect();
       return e?.closest('.slide-tabs-container') && r.top>=0 && r.bottom<=innerHeight && e.matches(':focus-visible');
     }),'native Tab from hidden nav must immediately reveal the focused link');
-    await p.evaluate(()=>{window.scrollTo(0,410);document.body.scrollTop=410;});
-    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-    assert.equal(await root.evaluate(e=>e.classList.contains('mobile-hidden')),false);
+    assert.equal((await scrollAndObserve(410)).hidden,false,'real scroll must not hide a keyboard-focused navigation');
+    await p.evaluate(()=>{
+      window.__keyboardNavTrusted=0;
+      document.activeElement.addEventListener('click',e=>{
+        if(e.isTrusted&&e.detail===0) window.__keyboardNavTrusted++;
+      },{once:true});
+    });
     await p.keyboard.press('Enter');
+    await p.waitForFunction(()=>window.__keyboardNavTrusted===1);
     await p.waitForURL('**/#/dashboard');
   } finally { await ctx.close(); }
 }

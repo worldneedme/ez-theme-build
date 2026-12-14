@@ -1,0 +1,27 @@
+name: Hark keyboard and WebKit touch DEMO publication
+on:
+  push:
+    branches: ['ci/ez1122-keyboard-hark-publish-20261214']
+    paths: ['.github/workflows/release-hark-keyboard.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hark-demo-exact-keyboard-webkit
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'push' && github.repository == 'worldneedme/ez-theme-build' && github.run_attempt == '1' }}
+    uses: ./.github/workflows/deploy-demo-vercel.yml
+    with:
+      dist_branch: 'e0a8360595bdc3ff16d7e1133ee8a283ff15410d'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      expected_source_commit: '03ed02213054ba735deac26711c8fa2e410f8b23'
+      expected_previous_deploy_id: 'dpl_FzymXwg4ZMnTGQmc7X91JCCPP5Hv'
+      upload_visual_artifact: false
+      verify_notice_rebound: true
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

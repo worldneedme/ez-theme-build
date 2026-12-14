@@ -143,6 +143,9 @@ jobs:
           if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
             test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
           fi
+          test "$(cat dist/BUILD_RUN_ID)" = 49230421240 || { echo "Wrong keyboard build run"; exit 1; }
+          grep -qxF 'smoke=round-1+2+3:PASS' INFO.txt
+          for n in 1 2 3; do grep -qF "[SMOKE PASS] round=$n " dist/SMOKE_RESULT.txt; done
           echo "=== INFO.txt ==="
           cat INFO.txt
           echo "=== dist/SMOKE_RESULT.txt ==="
