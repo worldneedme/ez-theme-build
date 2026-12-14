@@ -74,6 +74,9 @@ on:
       verify_notice_rebound:
         default: false
         type: boolean
+      verify_winter:
+        default: false
+        type: boolean
     secrets:
       SOURCE_READ_KEY:
         required: true
@@ -88,7 +91,7 @@ jobs:
   deploy-demo:
     name: Deploy Dist & 3-Round Live HTTPS Smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 24
     steps:
       - name: Checkout private dist branch
         if: ${{ inputs.artifact_run_id == '' }}
@@ -227,7 +230,9 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Preflight pinned Chromium before touching the DEMO alias
+      - name: Preflight pinned browsers before touching the DEMO alias
+        env:
+          WINTER_ONLINE: ${{ inputs.verify_winter }}
         shell: bash
         run: |
           set -euo pipefail
@@ -235,17 +240,19 @@ jobs:
           cd /tmp/pw-hark-e2e
           npm init -y >/dev/null
           npm install --no-save playwright@1.56.1 >/dev/null
-          npx playwright install chromium
+          engines=(chromium)
+          if [[ "$WINTER_ONLINE" == true ]]; then engines+=(webkit); fi
+          npx playwright install "${engines[@]}"
           launch_chromium() {
             node --input-type=module - <<'PWEOF'
-          import { chromium } from 'playwright';
-          const browser = await chromium.launch({ headless: true });
-          try {
-            const page = await browser.newPage();
-            await page.goto('about:blank');
-            console.log('PREALIAS_CHROMIUM_READY version=' + browser.version());
-          } finally {
-            await browser.close();
+          import { chromium, webkit } from 'playwright';
+          for (const engine of process.env.WINTER_ONLINE === 'true' ? [chromium, webkit] : [chromium]) {
+            const browser = await engine.launch({ headless: true });
+            try {
+              const page = await browser.newPage();
+              await page.goto('about:blank');
+              console.log('PREALIAS_BROWSER_READY engine=' + engine.name() + ' version=' + browser.version());
+            } finally { await browser.close(); }
           }
           PWEOF
           }
@@ -283,12 +290,12 @@ jobs:
                   p.write_text(out)
           print(f"CI_APT_SOURCE_ISOLATION disabled_microsoft_403_entries={changed}; Ubuntu official sources unchanged")
           APTEOF
-            npx playwright install-deps chromium
+            npx playwright install-deps "${engines[@]}"
             launch_chromium
           fi
 
       - name: Read the prior Hark DEMO iOS import options before switching its alias
-        if: ${{ inputs.verify_notice_rebound }}
+        if: ${{ inputs.verify_notice_rebound && !inputs.verify_winter }}
         env:
           NOTICE_ONLINE: '1'
           NOTICE_BASELINE: '1'
@@ -1322,9 +1329,10 @@ jobs:
           EOF
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
-      - name: Verify notice rebound on the live Dashboard (3 Chromium rounds)
+      - name: Verify holiday, keyboard, iOS and notice on the live Hark DEMO (3 rounds per browser)
         if: ${{ inputs.verify_notice_rebound }}
         env:
+          WINTER_ONLINE: ${{ inputs.verify_winter }}
           NOTICE_ONLINE: '1'
           NOTICE_BASE_URL: ${{ inputs.demo_url }}
           NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright

@@ -56,7 +56,8 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...opts });
+  const { fixtureEntrySearch, ...browserOptions } = opts;
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   let servedNotices = 0;
   const errors = [];
   await ctx.addInitScript(() => {
@@ -98,11 +99,16 @@ async function open(browser, base, opts, imports = false) {
   });
   const page = await ctx.newPage();
   try {
-    await page.goto(base + '/#/login', {waitUntil:'domcontentloaded'});
+    await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
+    if (fixtureEntrySearch) {
+      await page.waitForURL(/#\/login(?:\?|$)/);
+      assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
+    }
     await page.locator('#email').fill('notice-fixture@example.test');
     await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
     await page.locator('button[type=submit]').click();
-    await page.waitForURL('**/#/dashboard',{timeout:20000});
+    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000});
+    if (fixtureEntrySearch) assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
     if (!imports) {
       await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
       assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
@@ -440,10 +446,130 @@ async function keyboardNav(b,base,round) {
     await p.waitForURL('**/#/dashboard');
   } finally { await ctx.close(); }
 }
+async function winterScene(browser,base,engine,round) {
+  for (const mobile of [false,true]) {
+    const reduce = round===2;
+    const dark = mobile ? round%2===0 : round%2!==0;
+    const [ctx,p] = await open(browser,base,{
+      viewport: mobile ? {width:390,height:844} : {width:1200,height:900},
+      isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,
+      colorScheme:dark?'dark':'light',reducedMotion:reduce?'reduce':'no-preference',
+      fixtureEntrySearch:round===3?'christmas=0':'christmas=1'
+    },true);
+    try {
+      await p.clock.setFixedTime(new Date(2026,11,14,12,0));
+      const winter=p.locator('.winter-snow-origin.is-active');
+      const enabled=p.locator('.winter-snow-origin.is-active.is-christmas');
+      async function pickRoute(route,query) {
+        await p.evaluate(({route,query})=>{location.hash='/'+route+query;},{route,query});
+        await p.waitForFunction(({route,query})=>location.hash==='#/'+route+query,{route,query});
+        await p.locator('.main-board .content-area').waitFor({state:'visible'});
+        if(route==='shop') await p.locator('.shop-container').waitFor({state:'visible'});
+      }
+      async function calibrate() {
+        await p.evaluate(()=>{
+          document.querySelector('#ci-winter-card')?.remove();
+          window.__winterTap=0;
+          const content=document.querySelector('.main-board .content-area');
+          const card=document.createElement('section');
+          card.id='ci-winter-card';
+          card.setAttribute('data-winter-anchor','');
+          card.style.cssText='display:block;position:relative;width:100%;min-height:106px;border-radius:15px;margin:30px 0 18px';
+          const button=document.createElement('button');
+          button.type='button';button.id='ci-winter-underlay';
+          button.textContent='Winter click-through fixture';
+          button.style.cssText='position:absolute;left:38%;top:0;width:48px;height:24px;overflow:hidden';
+          button.addEventListener('click',(e)=>{if(e.isTrusted) window.__winterTap++;});
+          card.append(button);content.prepend(card);
+          document.scrollingElement?.scrollTo(0,0);document.body.scrollTop=0;
+        });
+        // A fixture-defined safe backing surface in the real app. This
+        // deliberately puts a native button under the decorated cap.
+        await enabled.locator('.winter-scene-snowman').waitFor({state:'visible'});
+        await p.waitForFunction(()=>{
+          const cap=document.querySelector('.winter-snow-origin.is-christmas .winter-snow-cap-wrap');
+          const b=document.querySelector('#ci-winter-underlay');
+          if(!cap||!b)return false;
+          const r=cap.getBoundingClientRect(),t=b.getBoundingClientRect();
+          return r.bottom>t.top+2&&r.top<=t.top+5&&r.left<t.right&&r.right>t.left;
+        });
+      }
+      if (round===3) {
+        assert.equal(new URL(p.url()).search,'?christmas=0');
+        await winter.waitFor({state:'attached'});
+        assert.equal(await enabled.count(),0);
+        // Explicit route override can preview this route even when the pre-login URL was off.
+        await pickRoute('dashboard','?christmas=1');
+      }
+      await calibrate();
+      assert.equal(await enabled.getAttribute('aria-hidden'),'true');
+      assert.equal(await enabled.locator('.ws-xmas-snowman').count(),1);
+      assert.equal(await enabled.locator('.ws-xmas-star').count(),1);
+      assert.equal(await enabled.locator('.winter-scene-gift').count(), mobile ? 0 : 1);
+      assert.equal(await enabled.locator('.winter-scene-sleigh').count(),0);
+      const snapshot=await enabled.evaluate((el,reduce)=>{
+        const cap=el.querySelector('.winter-snow-cap-wrap');
+        const b=document.querySelector('#ci-winter-underlay');
+        const c=getComputedStyle(el), star=getComputedStyle(el.querySelector('.ws-xmas-star'));
+        const r=b.getBoundingClientRect();
+        const point={x:r.left+r.width/2,y:r.top+2};
+        const item=document.elementFromPoint(point.x,point.y)?.closest('button');
+        const sprites=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-snowman,.winter-scene-gift')];
+        return {point, target:item?.id, pointer:getComputedStyle(cap).pointerEvents,
+          palette:c.getPropertyValue('--ws-xmas-red').trim(),
+          starAnimation:star.animationName,
+          flakes:el.querySelectorAll('.winter-fall-flake').length,
+          fallDisplays:getComputedStyle(el.querySelector('.winter-snow-fall-zone')).display,
+          spritesAbove:sprites.every(sprite=>sprite.getBoundingClientRect().bottom<=r.top+2),
+          reduce};
+      },reduce);
+      assert.equal(snapshot.target,'ci-winter-underlay');
+      assert.equal(snapshot.pointer,'none');
+      assert.equal(snapshot.starAnimation,'none');
+      assert(snapshot.flakes<= (mobile?3:5));
+      if(reduce) assert.equal(snapshot.fallDisplays,'none');
+      assert(snapshot.spritesAbove,'holiday illustrations should not intrude into card content');
+      // Verify both live CSS palettes on the existing site. Synchronize
+      // light/dark classes transiently in the isolated app context only.
+      const palettes=await enabled.evaluate(el=>{
+        const html=document.documentElement,body=document.body;
+        const participants=[[html,'dark-theme'],[html,'hark-boot-dark'],[body,'dark-theme'],[el,'is-dark']];
+        const previous=participants.map(([n,k])=>n.classList.contains(k));
+        try {
+          participants.forEach(([n,k])=>n.classList.remove(k));
+          const light=getComputedStyle(el).getPropertyValue('--ws-xmas-red').trim();
+          html.classList.add('dark-theme');
+          const dark=getComputedStyle(el).getPropertyValue('--ws-xmas-red').trim();
+          return [light,dark];
+        } finally { participants.forEach(([n,k],i)=>n.classList.toggle(k,previous[i])); }
+      });
+      assert.deepEqual(palettes,['#a84b53','#c16872']);
+      if (mobile) await p.touchscreen.tap(snapshot.point.x,snapshot.point.y);
+      else await p.mouse.click(snapshot.point.x,snapshot.point.y);
+      await p.waitForFunction(()=>window.__winterTap===1);
+      assert.equal(await enabled.locator('.winter-burst-particle').count(),0);
+      await pickRoute('dashboard','?christmas=0');
+      await enabled.waitFor({state:'hidden'});
+      await winter.locator('.winter-scene-snowman').waitFor({state:'visible'});
+      assert.equal(await winter.locator('.ws-xmas-snowman').count(),0);
+      assert.equal(await p.evaluate(()=>localStorage.getItem('ez_christmas_mode')),null);
+      if (!mobile) {
+        await pickRoute('shop',round===3?'?christmas=1':'');
+        assert.equal(new URL(p.url()).search,round===3?'?christmas=0':'?christmas=1');
+        await calibrate();
+        assert.equal(await enabled.locator('.ws-xmas-snowman').count(),1);
+        await pickRoute('docs','?christmas=1');
+        await enabled.waitFor({state:'hidden'});
+      }
+      console.log('[HARK CHRISTMAS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,mobile,reduce,star:'static',
+        palettes,flakes:snapshot.flakes,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
+    } finally { await ctx.close(); }
+  }
+}
 (async()=>{
   const {base,close}=await serve();
   try {
-    const engines=online?[['chromium',chromium]]:[['chromium',chromium],['webkit',webkit]];
+    const engines=online && process.env.WINTER_ONLINE !== 'true' ? [['chromium',chromium]] : [['chromium',chromium],['webkit',webkit]];
     for(const [name,engine] of engines){
       const b=await engine.launch({headless:true});
       try {
@@ -454,6 +580,7 @@ async function keyboardNav(b,base,round) {
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
           await keyboardNav(b,base,round);
+          if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
           console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
