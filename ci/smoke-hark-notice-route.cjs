@@ -300,7 +300,31 @@ async function imports(b,base) {
       console.log('[HARK IMPORT BASELINE] iOS visible before release: '+previous.join(', '));
       return;
     }
-    const more=section.locator('[role=button][aria-expanded]');
+    const openImport=p.locator('.subscription-actions button[aria-expanded]').first();
+    const widgets = [card.locator('button.copy-action'), card.locator('button.qrcode-action'),
+      card.locator('.platform-section button.platform-option').filter({hasText:/^Shadowrocket$/})];
+    assert.equal(await openImport.getAttribute('aria-expanded'),'true');
+    assert.equal(await openImport.getAttribute('aria-controls'),'dashboard-import-options');
+    assert.deepEqual(await Promise.all(widgets.map(c=>c.count())),[1,1,1]);
+    await p.evaluate(()=>{
+      window.__fixtureCopy='';
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:v=>{window.__fixtureCopy=v;return Promise.resolve();}}});
+      window.__shadowrocketKeyClicks=0;
+      document.querySelector('.platform-section').addEventListener('click',e=>{
+        if(!e.target.closest('button')?.innerText.trim().startsWith('Shadowrocket')) return;
+        if(e.isTrusted) window.__shadowrocketKeyClicks++;
+        e.preventDefault();e.stopImmediatePropagation(); // No client launch.
+      },true);
+    });
+    await widgets[0].focus(); await p.keyboard.press('Enter');
+    await p.waitForFunction(expected=>window.__fixtureCopy===expected,SUB);
+    await widgets[1].focus(); await p.keyboard.press('Space');
+    await p.locator('dialog.qrcode-modal-layer[open]').waitFor({state:'visible'});
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(()=>document.activeElement?.matches('button.qrcode-action'));
+    await widgets[2].focus(); await p.keyboard.press('Space');
+    assert.equal(await p.evaluate(()=>window.__shadowrocketKeyClicks),1);
+    const more=section.locator('button.platform-option[aria-expanded]');
     const iosCollapsed=await names();
     assert.equal(iosCollapsed.length,2);
     assert.equal(iosCollapsed[0],'Shadowrocket');
@@ -353,11 +377,42 @@ async function imports(b,base) {
     await pick(/^iOS$/i).click();
     assert.deepEqual(await names(),iosCollapsed,'switching platform resets iOS expansion');
     await more.click();
-    await card.locator('.close-btn').click();
+    await card.locator('.close-btn').focus();
+    await p.keyboard.press('Enter');
     await card.waitFor({state:'hidden'});
+    await p.waitForFunction(()=>document.activeElement?.matches('.subscription-actions button[aria-expanded="false"]'));
     await p.locator('.subscription-actions button').filter({hasText:/导入订阅|Import\s+Subscription/i}).click();
     assert.deepEqual(await names(),iosCollapsed,'reopening resets iOS expansion');
   } finally {await ctx.close();}
+}
+async function keyboardNav(b,base,round) {
+  const [ctx,p]=await open(b,base,{viewport:{width:390,height:720},isMobile:true,hasTouch:true,reducedMotion:round===2?'reduce':'no-preference'},true);
+  try {
+    const root=p.locator('.slide-tabs-container');
+    await root.locator('a.nav-item').first().waitFor({state:'visible'});
+    await p.evaluate(round=>{
+      document.documentElement.classList.toggle('dark-theme', round%2===0);
+      const spacer=document.createElement('div');spacer.style.height='2200px';
+      document.querySelector('.main-board .content-area').append(spacer);
+      const before=document.createElement('button');before.textContent='Keyboard probe before bottom navigation';
+      before.id='kb-before-nav';before.style.cssText='position:fixed;top:0;left:0';
+      document.querySelector('.slide-tabs-container').before(before);
+      window.scrollTo(0,0);
+    },round);
+    await p.locator('#kb-before-nav').focus();
+    await p.evaluate(()=>{window.scrollTo(0,240);document.body.scrollTop=240;});
+    await p.waitForFunction(()=>document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'));
+    await p.keyboard.press('Tab');
+    assert(await p.evaluate(()=>{
+      const e=document.activeElement, r=e?.getBoundingClientRect();
+      return e?.closest('.slide-tabs-container') && r.top>=0 && r.bottom<=innerHeight && e.matches(':focus-visible');
+    }),'native Tab from hidden nav must immediately reveal the focused link');
+    await p.evaluate(()=>{window.scrollTo(0,410);document.body.scrollTop=410;});
+    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.equal(await root.evaluate(e=>e.classList.contains('mobile-hidden')),false);
+    await p.keyboard.press('Enter');
+    await p.waitForURL('**/#/dashboard');
+  } finally { await ctx.close(); }
 }
 (async()=>{
   const {base,close}=await serve();
@@ -372,6 +427,8 @@ async function imports(b,base) {
           await touch(b,base,name,round%2);
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
+          await keyboardNav(b,base,round);
+          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
