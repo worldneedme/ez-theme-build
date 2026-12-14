@@ -38,6 +38,12 @@ on:
       expected_previous_index_sha:
         required: true
         type: string
+      expected_release_key:
+        required: true
+        type: string
+      reconcile_since_ms:
+        required: true
+        type: number
       upload_visual_artifact:
         default: false
         type: boolean
@@ -287,6 +293,8 @@ jobs:
           EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
           EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
           VERIFIED_PREVIOUS_DEMO_ID: ${{ steps.previous.outputs.deployment_id }}
+          EXPECTED_RELEASE_KEY: ${{ inputs.expected_release_key }}
+          RECONCILE_SINCE_MS: ${{ inputs.reconcile_since_ms }}
           DEMO_URL: ${{ inputs.demo_url }}
         shell: bash
         run: |
@@ -374,6 +382,9 @@ jobs:
               [rel, hashlib.sha256(data).hexdigest(), sz] for rel, data, _, sz in entries
           ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
           release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
+          assert release_key == os.environ["EXPECTED_RELEASE_KEY"], "Supplied recovery key does not match the verified private manifest"
+          reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
+          assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
           release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
                           "ezHarkDist": dist_commit, "ezHarkManifest": manifest_sha}
           print(f"DEMO_CANDIDATE_TRANSACTION release={release_key} source={source_commit} dist={dist_commit} manifest={manifest_sha} files={len(entries)}", flush=True)
@@ -521,15 +532,26 @@ jobs:
           def deploy_identity(row):
               return row.get("id") or row.get("uid")
 
+          def remaining_timeout(cap):
+              ensure_budget()
+              return min(cap, max(1, api_budget - time.monotonic()))
+
+          def read_project_results(params, label):
+              req = urllib.request.Request(team_url("/v6/deployments", {
+                  "projectId": proj_id, "target": "production", **params
+              }), headers=headers)
+              with urllib.request.urlopen(req, timeout=remaining_timeout(15)) as response:
+                  payload = json.loads(response.read().decode("utf-8"))
+              assert isinstance(payload, dict) and isinstance(payload.get("deployments"), list), f"Invalid {label} read from Vercel"
+              return payload
+
           def find_candidate(read_attempts=1, wait_on_empty=False):
-              endpoint = team_url("/v6/deployments", {"projectId": proj_id,
-                                  "meta-ezHarkRelease": release_key, "limit": "12", "target": "production"})
               for n in range(read_attempts):
-                  ensure_budget()
-                  req = urllib.request.Request(endpoint, headers=headers)
                   try:
-                      with urllib.request.urlopen(req, timeout=12) as response:
-                          result = json.loads(response.read().decode("utf-8"))
+                      # A filtered empty list is not conclusive if metadata has not
+                      # been indexed. Read an independent recent project list too.
+                      filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact metadata")
+                      recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "bounded project list")
                   except urllib.error.HTTPError as exc:
                       if exc.code not in (429, 500, 502, 503, 504) or n == read_attempts-1:
                           raise
@@ -537,19 +559,41 @@ jobs:
                       if n == read_attempts-1:
                           raise
                   else:
-                      ids = {deploy_identity(d) for d in result.get("deployments", [])
-                             if isinstance(d.get("meta"), dict)
-                             and d["meta"].get("ezHarkRelease") == release_key}
-                      if None in ids or len(ids) > 1:
-                          raise RuntimeError("Conflicting Vercel deployment IDs for exact release; refusing alias mutation")
-                      if ids:
-                          recovered = ids.pop()
-                          print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}", flush=True)
+                      # If either listing is truncated we cannot rule out a
+                      # duplicate or someone else's candidate. Fail shut.
+                      for label,payload,limit in (("exact",filtered,12),("recent",recent,20)):
+                          next_cursor=(payload.get("pagination") or {}).get("next")
+                          if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
+                              raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
+                      ids=set()
+                      for row in filtered["deployments"]+recent["deployments"]:
+                          assert isinstance(row,dict), "Invalid Vercel deployment record"
+                          ident=deploy_identity(row)
+                          assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
+                          if ident == previous_id:
+                              continue
+                          ids.add(ident)
+                      matched=set()
+                      for ident in sorted(ids):
+                          ensure_budget()
+                          obj=get_deploy_status(ident)
+                          assert deploy_identity(obj)==ident, "Recovery deployment readback ID mismatch"
+                          assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj_id, "Recovery deployment is not from the fixed Hark project"
+                          assert obj.get("target")=="production", "Unexpected target on Hark recovery list"
+                          meta=obj.get("meta") or {}
+                          if meta.get("ezHarkRelease")==release_key:
+                              assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
+                              matched.add(ident)
+                      if len(matched)>1:
+                          raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
+                      if matched:
+                          recovered=matched.pop()
+                          print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}",flush=True)
                           return recovered
                       if not wait_on_empty:
                           return None
-                  if n < read_attempts-1:
-                      time.sleep(3 * (n + 1))
+                  if n<read_attempts-1:
+                      time.sleep(min(5*(n+1),25))
               return None
 
           def check_anchor():
@@ -586,7 +630,7 @@ jobs:
               req = urllib.request.Request(team_url("/v13/deployments"),
                   data=build_body(), method="POST", headers={**headers,"Content-Type":"application/json"})
               try:
-                  with urllib.request.urlopen(req, timeout=68) as response:
+                  with urllib.request.urlopen(req, timeout=remaining_timeout(120)) as response:
                       result = json.loads(response.read().decode("utf-8"))
               except urllib.error.HTTPError as exc:
                   try:
@@ -599,12 +643,12 @@ jobs:
                       raise RuntimeError(f"Vercel create explicitly rejected HTTP {exc.code} code={error.get('code')}") from None
                   print(f"VERCEL_CREATE_UNCERTAIN http={exc.code}; looking up candidate", flush=True)
               except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-                  print(f"VERCEL_CREATE_UNCERTAIN kind={type(exc).__name__}; looking up candidate", flush=True)
+                  print(f"VERCEL_CREATE_UNCERTAIN kind={type(exc).__name__} reason_type={type(getattr(exc,'reason',None)).__name__}; looking up candidate", flush=True)
               else:
                   if isinstance(result, dict) and deploy_identity(result):
                       return deploy_identity(result), None, False
                   print("VERCEL_CREATE_UNCERTAIN response missing id; looking up candidate", flush=True)
-              exact = find_candidate(read_attempts=6, wait_on_empty=True)
+              exact = find_candidate(read_attempts=8, wait_on_empty=True)
               if not exact:
                   raise RuntimeError("Vercel create outcome unconfirmed; no second POST and no Hark domain change")
               return exact, None, True
