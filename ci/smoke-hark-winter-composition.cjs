@@ -120,7 +120,7 @@ async function open(browser, base, opts, imports = false) {
 }
 const sizes=[
  ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-430',430,932,true],
- ['tablet-820',820,1180,false], ['desktop-1440',1440,900,false]
+ ['tablet-820',820,1180,false], ['desktop-1280',1280,900,false], ['desktop-1440',1440,900,false]
 ];
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
 const captures=process.env.WINTER_MATRIX_CAPTURES;
@@ -135,14 +135,36 @@ const composition=(area,screen)=>{
     const point=outline.getPointAtLength(len*i/600); if(point.x>=598)break;
     ridge.push(point.matrixTransform(ctm));
   }
+  const ink = (svg) => {
+    const projections=[];
+    for(const el of svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse,text,use')){
+      const css=getComputedStyle(el);
+      if(css.display==='none'||css.visibility!=='visible'||Number(css.opacity)===0)continue;
+      const fill=css.fill!=='none'&&Number(css.fillOpacity)>0 && el.tagName!=='line';
+      const stroke=css.stroke!=='none'&&Number(css.strokeOpacity)>0;
+      if(!fill&&!stroke)continue;
+      const b=el.getBBox(),t=el.getScreenCTM();
+      if(!t || (b.width===0&&b.height===0))continue;
+      const half=stroke ? (parseFloat(css.strokeWidth)||0)*.5 : 0;
+      // A conservative stroke envelope around visible SVG paths, excluding transparent viewBox margins.
+      const padX=Math.hypot(t.a,t.c)*half,padY=Math.hypot(t.b,t.d)*half;
+      for(const X of [b.x,b.x+b.width]) for(const Y of [b.y,b.y+b.height]){
+        const p=new DOMPoint(X,Y).matrixTransform(t);
+        projections.push([p.x-padX,p.y-padY],[p.x+padX,p.y+padY]);
+      }
+    }
+    if(!projections.length)throw Error('no visible SVG geometry');
+    const xs=projections.map(p=>p[0]),ys=projections.map(p=>p[1]);
+    return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
+  };
   const points = ['cabin','sleigh','snowman'].map(k=>{
     const item=pick(k), css=getComputedStyle(item), r=item.getBoundingClientRect(), b=item.getBBox();
     const ctm=item.getScreenCTM();
     const p=(x,y)=>new DOMPoint(x,y).matrixTransform(ctm);
-    const glyphA=p(b.x,b.y), glyphB=p(b.x+b.width,b.y+b.height);
+    const g=ink(item);
     const foot=p(b.x+b.width/2,b.y+b.height), ground=ridge.reduce((v,cur)=>Math.abs(cur.x-foot.x)<Math.abs(v.x-foot.x)?cur:v);
-    return {k,left:r.left,right:r.right,width:round(r.width),height:round(r.height),paintLeft:glyphA.x,
-      paintRight:glyphB.x,paintTop:glyphA.y,paintBottom:glyphB.y,delta:round(foot.y-ground.y),
+    return {k,left:r.left,right:r.right,width:round(r.width),height:round(r.height),paintLeft:g.left,
+      paintRight:g.right,paintTop:g.top,paintBottom:g.bottom,inkWidth:round(g.right-g.left),inkHeight:round(g.bottom-g.top),delta:round(foot.y-ground.y),
       relativeCenter:round(((r.left+r.right)/2-a.left)*100/a.width),animation:css.animationName};
   });
   const wrap=area.closest('.winter-snow-cap-wrap');
@@ -187,6 +209,18 @@ const composition=(area,screen)=>{
       if(checks){
         assert.deepEqual([x.darkClass,x.palette],[theme==='dark',theme==='dark'?'#c16872':'#a84b53']);
         assert(x.decorative&&x.fits&&x.closestHeader,'must render on original dashboard, without overflow or intercepting clicks');
+        // Independent check against the exact currently shipped CSS and its measured path envelope.
+        // These are the prior version's measurements, not computed from the new SVG's outer width.
+        const w=x.scene.w;
+        const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+        const before=mobile ? [clamp(.105*w,32,40),clamp(.26*w,76,102),clamp(.071*w,22,27)] :
+          [clamp(.08*w,42,55),clamp(.20*w,84,130),clamp(.048*w,25,31)];
+        const inkWidthFactor=[.860,.932,.846],inkHeightFactor=[.619,.282,.927];
+        for(const [i,prop] of x.points.entries()){
+          const movement=[prop.width/before[i],prop.inkWidth/(before[i]*inkWidthFactor[i]),prop.inkHeight/(before[i]*inkHeightFactor[i])];
+          assert(movement.every(value=>value>=.78&&value<=.9),
+            'each actual subject must visibly shrink on both axes without becoming unreadable: '+JSON.stringify({prop,movement,before,w,name,theme}));
+        }
         assert(c.width*1.75<s.width && m.width<c.width*.82,'sleigh leads; cabin bigger than snowman');
         assert(c.height<m.height*1.75 && s.height<m.height*1.3, 'avoid oversized character beside the snowman');
         assert(gap.every(n=>n>=9),'painted props need separated silhouettes: '+JSON.stringify(gap));
@@ -199,7 +233,7 @@ const composition=(area,screen)=>{
         const clip={x:Math.max(0,Math.floor(x.scene.x)-3), y:top, width:Math.min(width-Math.max(0,Math.floor(x.scene.x)-3),Math.ceil(x.scene.w)+6),height:Math.min(height-top,Math.round(x.scene.y-top+48))};
         await page.screenshot({ path:path.join(captures,version+'-'+engine+'-'+name+'-'+theme+'.png'), clip, animations:'disabled'});
       }
-      console.log('[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight))}));
+      console.log('[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta,v.inkWidth,v.inkHeight]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight))}));
      }finally{await ctx.close();}
     }
    }

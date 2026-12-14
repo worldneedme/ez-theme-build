@@ -1402,7 +1402,7 @@ jobs:
           QR_LOCAL_ROUNDS=12 QR_LOCAL_EXPECT_PATCH=1 node notice-ci/ci/smoke-hark-qr-focus-pressure.cjs
           QR_LOCAL_CASE=mixed QR_LOCAL_ROUNDS=6 QR_LOCAL_EXPECT_PATCH=1 node notice-ci/ci/smoke-hark-qr-focus-pressure.cjs
 
-      - name: Verify live dashboard composition in both themes at five widths (Chromium and WebKit)
+      - name: Verify live dashboard composition in both themes at six widths (Chromium and WebKit)
         if: ${{ inputs.verify_winter }}
         env:
           NOTICE_ONLINE: '1'

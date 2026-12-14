@@ -740,11 +740,14 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     const r=a.getBoundingClientRect();
     const x=r.left+r.width*.52,y=r.top+r.height*.48;
     const hit=document.elementFromPoint(x,y);
-    return r.width>=88 && y>12 && hit &&
+    return r.width>=63.5 && y>12 && hit &&
       !document.querySelector('dialog[open]') && !hit.closest('button,a,input,[role="button"]');
   },undefined,{timeout:10000});
   const r=await sleigh.boundingBox();
-  assert(r && r.width>=(mobile?88:110));
+  const sceneWidth=await enabled.locator('.winter-snow-scenery').evaluate(e=>e.getBoundingClientRect().width);
+  const targetWidth=mobile ? Math.max(64,Math.min(86,sceneWidth*.2185)) : Math.max(70,Math.min(109,sceneWidth*.1675));
+  assert(r && Math.abs(r.width-targetWidth)<.35,
+    'actual sleigh must match the smaller responsive SVG width: '+JSON.stringify({actual:r?.width,targetWidth,sceneWidth,mobile}));
   const x=r.x+r.width*.52,y=r.y+r.height*.48;
   const clickIt=async (px=x,py=y)=> mobile ? p.touchscreen.tap(px,py) : p.mouse.click(px,py);
   const burst=enabled.locator('.winter-holiday-burst');
