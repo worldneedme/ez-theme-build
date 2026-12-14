@@ -1,24 +1,22 @@
-name: Hark reindeer plus two-card 3D tilt, verified once
+name: Verify exact private Hark reindeer dist and release once
 on:
   push:
-    branches: [ci/ez1122-hark-reindeer-tilt-watchdog-20261214]
+    branches: [ci/ez1122-hark-reindeer-reuse-20261214]
     paths:
-      - 'ci/hark-reindeer-tilt-watchdog-build.request'
+      - 'ci/hark-reindeer-reuse.request'
 
 concurrency:
-  group: ez-hark-only-reindeer-tilt-20261214
-  cancel-in-progress: true
+  group: ez-hark-only-reindeer-release-20261214
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   build-and-smoke:
-    name: Build & 3-Round Smoke Test
+    name: Exact private reindeer dist & 3-round smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      dist_sha: ${{ steps.publish.outputs.dist_sha }}
     steps:
       - name: Checkout this repo (for the Gemini request file)
         uses: actions/checkout@v4
@@ -29,16 +27,16 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214" ]]
-          test "$(cat ez-theme-build/ci/hark-reindeer-tilt-watchdog-build.request)" = '10d3aef7cb2c4c5ad7be2361a28d6426e61f3007'
-          printf '%s\n' 'source_ref=10d3aef7cb2c4c5ad7be2361a28d6426e61f3007' 'dist_branch=ez1122-dist-hark-reindeer-tilt-watchdog-20261214' >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-reindeer-reuse-20261214" ]]
+          test "$(cat ez-theme-build/ci/hark-reindeer-reuse.request)" = 'd814b62ea63f47e8774bb7aa029c7c08eb7e080b'
+          printf '%s\n' 'source_ref=d814b62ea63f47e8774bb7aa029c7c08eb7e080b' 'dist_sha=fa2eb65c7bc1654b4e5f7c4bbfe63be840d96474' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
           set -euo pipefail
           install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-reindeer-reuse-20261214 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
@@ -60,14 +58,36 @@ jobs:
 
       - name: Verify touch watchdog state machine against delayed frame fixture
         run: |
-          test "$(git rev-parse HEAD)" = '10d3aef7cb2c4c5ad7be2361a28d6426e61f3007'
+          test "$(git rev-parse HEAD)" = 'd814b62ea63f47e8774bb7aa029c7c08eb7e080b'
           node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
 
-      - name: Install dependencies cleanly
-        run: npm ci
+      - name: Checkout and verify the exact already-built private reindeer dist
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ steps.resolve.outputs.dist_sha }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: exact-reindeer-dist
 
-      - name: Build production bundle
-        run: npm run build
+      - name: Lock original artifact lineage and byte checks before smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd exact-reindeer-dist
+          test "$(git rev-parse HEAD)" = 'fa2eb65c7bc1654b4e5f7c4bbfe63be840d96474'
+          test "$(cat dist/SOURCE_COMMIT)" = 'd814b62ea63f47e8774bb7aa029c7c08eb7e080b'
+          test "$(cat dist/BUILD_RUN_ID)" = '49280362238'
+          grep -Fx 'source_commit=d814b62ea63f47e8774bb7aa029c7c08eb7e080b' INFO.txt
+          grep -Fx 'run=49280362238' INFO.txt
+          sha256sum -c SHA256SUMS
+          grep -Fx '9cb3d69e943a6059c2b6030d6fa861ca1900d50c0e6a0e9e8be56528de5b8d16  dist/index.html' SHA256SUMS
+          grep -Fx '43069cf382df98854d633df7fb08e97023b54a3767b4d0953d159a8e84fa21f7  dist/SMOKE_RESULT.txt' SHA256SUMS
+          # Browser suite is the established non-tilt harness. Independent source guard rejects touch-tilt.
+          ! grep -F 'data-notice-touch-tilt' ../src/views/{layout/MainBoard.vue,dashboard/noticeTactileRelease.js}
+          test ! -e ../dist
+          cp -a dist ../dist
 
       - name: Run 3-round dist HTTP & bundle smoke tests
         shell: bash
@@ -261,67 +281,24 @@ jobs:
           node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-reuse-20261214' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
       - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-reuse-20261214' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
-      - name: Stamp metadata and create stage archive
-        run: |
-          set -euo pipefail
-          SRC_SHA=$(git rev-parse HEAD)
-          echo "$SRC_SHA" > dist/SOURCE_COMMIT
-          echo "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
-          mkdir -p /tmp/ezdist-stage/dist
-          cp -a dist/. /tmp/ezdist-stage/dist/
-          tar -C dist -czf /tmp/ezdist-stage/ez-theme-dist.tar.gz .
-          cd /tmp/ezdist-stage
-          sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
-          printf 'run=%s\nref=%s\nsource_commit=%s\nsmoke=round-1+2+3:PASS\nbuilt=%s\n' \
-            "$GITHUB_RUN_ID" "${{ steps.resolve.outputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
-          ls -lh
-
-      - name: Publish privately to EZ-Theme-Private distribution branch
-        id: publish
-        env:
-          WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
-          DIST_BRANCH: ${{ steps.resolve.outputs.dist_branch }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/distssh
-          printf '%s\n' "$WRITE_KEY" > /tmp/distssh/id_ed25519
-          chmod 600 /tmp/distssh/id_ed25519
-          export GIT_SSH_COMMAND="ssh -i /tmp/distssh/id_ed25519 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/distssh/known_hosts"
-          cd /tmp/ezdist-stage
-          git init -q -b "$DIST_BRANCH"
-          git config user.name "ci-dist-bot"
-          git config user.email "ci-dist-bot@users.noreply.github.com"
-          git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
-          git add -A
-          git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          [[ "$DIST_BRANCH" == "ez1122-dist-hark-reindeer-tilt-watchdog-20261214" ]]
-          if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
-            echo "Isolated dist already exists; refusing overwrite"; exit 1
-          else
-            [[ "$?" == 2 ]]
-          fi
-          git push -q origin "HEAD:refs/heads/$DIST_BRANCH"
-          echo "dist_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
-
   deploy-hark-christmas:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-reindeer-reuse-20261214' }}
     needs: build-and-smoke
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/deploy-demo-vercel.yml
     with:
-      dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
-      expected_source_commit: '10d3aef7cb2c4c5ad7be2361a28d6426e61f3007'
+      dist_branch: 'fa2eb65c7bc1654b4e5f7c4bbfe63be840d96474'
+      expected_source_commit: 'd814b62ea63f47e8774bb7aa029c7c08eb7e080b'
       expected_previous_deploy_id: 'dpl_DerynNoNLRHvj8ipLKvuihqXXi6n'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
