@@ -324,10 +324,44 @@ async function imports(b,base) {
     });
     await widgets[0].focus(); await p.keyboard.press('Enter');
     await p.waitForFunction(expected=>window.__fixtureCopy===expected,SUB);
+    await p.evaluate(() => {
+      const qr = document.querySelector('dialog.qrcode-modal-layer');
+      const trace = (window.__fixtureQrTrace = []);
+      const snapshot = () => ({
+        open: qr.open, modal: qr.matches(':modal'),
+        focusInside: qr.contains(document.activeElement),
+        atTrigger: document.activeElement?.matches('button.qrcode-action') === true,
+        focusedTag: document.activeElement?.tagName
+      });
+      window.__fixtureQrState = () => ({...snapshot(), trace});
+      const record = event => trace.push({event, ...snapshot(), t: Math.round(performance.now())});
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && e.isTrusted) record('trusted-Escape'); }, true);
+      qr.addEventListener('cancel', () => record('native-cancel'));
+      qr.addEventListener('close', () => record('native-close'));
+    });
     await widgets[1].focus(); await p.keyboard.press('Space');
     await p.locator('dialog.qrcode-modal-layer[open]').waitFor({state:'visible'});
+    const qrDeadline = Date.now() + 30_000;
+    const qrGate = async (label, check) => {
+      try {
+        await p.waitForFunction(check, undefined, {timeout: Math.max(1, qrDeadline - Date.now())});
+      } catch (e) {
+        const trace = await p.evaluate(() => window.__fixtureQrState()).catch(() => null);
+        throw new Error('QR Escape ' + label + ' ' + JSON.stringify(trace), {cause:e});
+      }
+    };
+    await qrGate('modal not ready', () => {
+      const s = window.__fixtureQrState();
+      return s.open && s.modal && s.focusInside;
+    });
     await p.keyboard.press('Escape');
-    await p.waitForFunction(()=>document.activeElement?.matches('button.qrcode-action'));
+    await qrGate('trusted Escape not observed', () => window.__fixtureQrState().trace.some(({event}) => event === 'trusted-Escape'));
+    await qrGate('no native cancel', () => window.__fixtureQrState().trace.some(({event}) => event === 'native-cancel'));
+    await qrGate('modal stayed open', () => {
+      const s = window.__fixtureQrState();
+      return !s.open && s.trace.some(({event}) => event === 'native-close');
+    });
+    await qrGate('focus not restored', () => window.__fixtureQrState().atTrigger);
     await widgets[2].focus(); await p.keyboard.press('Space');
     assert.equal(await p.evaluate(()=>window.__shadowrocketKeyClicks),1);
     const more=section.locator('button.platform-option[aria-expanded]');
