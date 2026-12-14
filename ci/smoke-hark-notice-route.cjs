@@ -341,7 +341,7 @@ async function imports(b,base) {
     });
     await widgets[1].focus(); await p.keyboard.press('Space');
     await p.locator('dialog.qrcode-modal-layer[open]').waitFor({state:'visible'});
-    const qrDeadline = Date.now() + 30_000;
+    let qrDeadline = Date.now() + 30_000;
     const qrGate = async (label, check) => {
       try {
         await p.waitForFunction(check, undefined, {timeout: Math.max(1, qrDeadline - Date.now())});
@@ -362,6 +362,97 @@ async function imports(b,base) {
       return !s.open && s.trace.some(({event}) => event === 'native-close');
     });
     await qrGate('focus not restored', () => window.__fixtureQrState().atTrigger);
+    // Reproduce the real WebKit failure even when its focus restoration happens
+    // to work on this runner: native close falls back to BODY. No code in this
+    // test ever focuses the opener after Escape; the product must restore it.
+    await p.evaluate(() => {
+      const qr = document.querySelector('dialog.qrcode-modal-layer');
+      window.__fixtureQrFocusLoss = false;
+      qr.addEventListener('close', () => {
+        document.activeElement?.blur();
+        window.__fixtureQrFocusLoss = document.activeElement === document.body;
+      }, { once: true });
+    });
+    await widgets[1].focus();
+    await p.keyboard.press('Space');
+    qrDeadline = Date.now() + 30_000;
+    await qrGate('focus-loss case modal not ready', () => {
+      const s = window.__fixtureQrState();
+      return s.open && s.modal && s.focusInside;
+    });
+    await p.keyboard.press('Escape');
+    await qrGate('focus-loss case no native cancel', () => {
+      const t = window.__fixtureQrState().trace;
+      return t.filter(({event}) => event === 'trusted-Escape').length===2 &&
+        t.filter(({event}) => event === 'native-cancel').length===2;
+    });
+    await qrGate('focus-loss case no native close or BODY fallback', () => {
+      const s = window.__fixtureQrState();
+      return !s.open && window.__fixtureQrFocusLoss &&
+        s.trace.filter(({event}) => event === 'native-close').length===2;
+    });
+    await qrGate('focus-loss case did not return to QR opener', () => window.__fixtureQrState().atTrigger);
+    // A different focus target selected during close remains in charge. The
+    // fixture emulates the unrelated focus action, never invoking QR focus.
+    await p.evaluate(() => {
+      const qr = document.querySelector('dialog.qrcode-modal-layer');
+      const other = document.createElement('button');
+      other.type = 'button';
+      other.id = 'ci-qr-other-focus';
+      other.textContent = 'Unrelated focus fixture';
+      document.body.append(other);
+      window.__fixtureQrOtherSettled = false;
+      qr.addEventListener('close', () => {
+        other.focus({preventScroll:true});
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.__fixtureQrOtherSettled = true;
+        }));
+      }, {once:true});
+    });
+    try {
+      await widgets[1].focus();
+      await p.keyboard.press('Space');
+      qrDeadline = Date.now() + 30_000;
+      await qrGate('no-steal case modal not ready', () => {
+        const s=window.__fixtureQrState(); return s.open&&s.modal&&s.focusInside;
+      });
+      await p.keyboard.press('Escape');
+      await qrGate('no-steal case did not close', () => {
+        const s=window.__fixtureQrState();
+        return !s.open && s.trace.filter(({event})=>event==='native-close').length===3;
+      });
+      await qrGate('no-steal case did not settle', () => window.__fixtureQrOtherSettled);
+      assert.equal(await p.evaluate(()=>document.activeElement?.id),'ci-qr-other-focus');
+    } finally {
+      await p.evaluate(()=>document.querySelector('#ci-qr-other-focus')?.remove());
+    }
+    // Replay a reopen during the previous native event, preserving one
+    // trusted Esc per close. The test clicks the actual launcher; it never
+    // calls focus() to make either reopen or return pass.
+    await p.evaluate(() => {
+      const qr=document.querySelector('dialog.qrcode-modal-layer');
+      qr.addEventListener('close', () => {
+        queueMicrotask(()=>document.querySelector('button.qrcode-action')?.click());
+      }, {once:true});
+    });
+    await widgets[1].focus();
+    await p.keyboard.press('Space');
+    qrDeadline = Date.now()+30_000;
+    await qrGate('reopen case first modal not ready', () => {
+      const s=window.__fixtureQrState(); return s.open&&s.modal&&s.focusInside;
+    });
+    await p.keyboard.press('Escape');
+    await qrGate('rapidly reopened dialog established its own focus', () => {
+      const s=window.__fixtureQrState();
+      return s.open && s.modal && s.focusInside &&
+        s.trace.filter(({event})=>event==='native-close').length===4;
+    });
+    await p.keyboard.press('Escape');
+    await qrGate('reopened QR did not close or return focus', () => {
+      const s=window.__fixtureQrState();
+      return !s.open && s.atTrigger && s.trace.filter(({event})=>event==='native-close').length===5 &&
+        s.trace.filter(({event})=>event==='trusted-Escape').length===5;
+    });
     await widgets[2].focus(); await p.keyboard.press('Space');
     assert.equal(await p.evaluate(()=>window.__shadowrocketKeyClicks),1);
     const more=section.locator('button.platform-option[aria-expanded]');
@@ -760,7 +851,7 @@ async function winterScene(browser,base,engine,round) {
           await imports(b,base);
           await keyboardNav(b,base,round);
           if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
-          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
+          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
