@@ -1,9 +1,9 @@
 name: Hark reindeer plus two-card 3D tilt, verified once
 on:
   push:
-    branches: [ci/ez1122-hark-reindeer-tilt-combined-20261214]
+    branches: [ci/ez1122-hark-reindeer-tilt-watchdog-20261214]
     paths:
-      - 'ci/hark-reindeer-tilt-combined-build.request'
+      - 'ci/hark-reindeer-tilt-watchdog-build.request'
 
 concurrency:
   group: ez-hark-only-reindeer-tilt-20261214
@@ -29,16 +29,16 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-reindeer-tilt-combined-20261214" ]]
-          test "$(cat ez-theme-build/ci/hark-reindeer-tilt-combined-build.request)" = '10d3aef7cb2c4c5ad7be2361a28d6426e61f3007'
-          printf '%s\n' 'source_ref=10d3aef7cb2c4c5ad7be2361a28d6426e61f3007' 'dist_branch=ez1122-dist-hark-reindeer-tilt-combined-20261214' >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214" ]]
+          test "$(cat ez-theme-build/ci/hark-reindeer-tilt-watchdog-build.request)" = '10d3aef7cb2c4c5ad7be2361a28d6426e61f3007'
+          printf '%s\n' 'source_ref=10d3aef7cb2c4c5ad7be2361a28d6426e61f3007' 'dist_branch=ez1122-dist-hark-reindeer-tilt-watchdog-20261214' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
           set -euo pipefail
           install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-reindeer-tilt-combined-20261214 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
@@ -261,11 +261,11 @@ jobs:
           node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-combined-20261214' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
       - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-combined-20261214' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
@@ -302,7 +302,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          [[ "$DIST_BRANCH" == "ez1122-dist-hark-reindeer-tilt-combined-20261214" ]]
+          [[ "$DIST_BRANCH" == "ez1122-dist-hark-reindeer-tilt-watchdog-20261214" ]]
           if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
             echo "Isolated dist already exists; refusing overwrite"; exit 1
           else
@@ -313,7 +313,7 @@ jobs:
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
   deploy-hark-christmas:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-combined-20261214' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-reindeer-tilt-watchdog-20261214' }}
     needs: build-and-smoke
     permissions:
       contents: read
