@@ -918,6 +918,11 @@ jobs:
             }
           }
 
+          function cleanStack(error) {
+            return String(error.stack || error)
+              .replace(/(https?:\/\/[^\s?#)]+)[?#][^\s)]*/g, '$1?[redacted]')
+              .split('\n').slice(0, 9).join('\n');
+          }
           const browser = await chromium.launch({ headless: true });
 
           try {
@@ -926,7 +931,12 @@ jobs:
               const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
               const page = await ctx.newPage();
               const pageErrors = [];
-              page.on('pageerror', (e) => pageErrors.push(String(e)));
+              let latestAction = 'start';
+              page.on('pageerror', (e) => {
+                const route = (new URL(page.url()).hash.replace(/^#/, '').split('?')[0] || '/');
+                const area = route.match(/^\/(login|dashboard|shop|order\/confirm)(?:\/|$)/)?.[1] || '(other)';
+                pageErrors.push(`area=${area} action=${latestAction}\n${cleanStack(e)}`);
+              });
 
               let loginCapturedEmail = null;
               let orderSaveAttempted = false;
@@ -1163,6 +1173,7 @@ jobs:
               });
 
               // 1. Open #/login and log in as demo-admin@wonderx.preview
+              latestAction = "Open login and log in as demo-admin wonderx preview";
               await page.goto(`${baseUrl}/#/login`, { waitUntil: 'domcontentloaded', timeout: 45000 });
               await page.waitForSelector('#email', { timeout: 25000 });
               await page.waitForSelector('[data-testid="loyalty-demo-capsule"]', { timeout: 20000 });
@@ -1171,6 +1182,7 @@ jobs:
               await page.click('button[type="submit"]');
 
               // 2. Verify authenticated #/dashboard for demo-admin (is_admin=1, Plan 7 Ultra) and undisturbed default view
+              latestAction = "Verify authenticated dashboard for demo-admin is admin 1 Plan 7 Ultra and undist";
               await page.waitForFunction(
                 () =>
                   window.location.hash.startsWith('#/dashboard') &&
@@ -1185,6 +1197,7 @@ jobs:
               assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: default post-login must NOT show loyalty banner when enabled=false`);
 
               // 3. Click 1-click capsule -> 满12月弹窗, verify modal content, close, switch directly to 9/12进度 on dashboard, then reopen 满12月弹窗
+              latestAction = "Click 1-click capsule - 12 verify modal content close switch directly to 9 12 on";
               await page.click('[data-testid="loyalty-switch-reward"]');
               await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
               assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
@@ -1211,12 +1224,14 @@ jobs:
               await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 15000 });
 
               // 4. Click 去续费 -> OrderConfirm for demo-admin's Plan 7 (Ultra)
+              latestAction = "Click - OrderConfirm for demo-admin s Plan 7 Ultra";
               assert.equal(await page.getAttribute('[data-testid="loyalty-banner-toggle"]','aria-expanded'),'false'); await page.click('[data-testid="loyalty-banner-toggle"]'); await page.waitForTimeout(260); await page.click('[data-testid="loyalty-banner-renew-btn"]');
               await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
               const checkoutHash = await page.evaluate(() => window.location.hash);
               assert.ok(checkoutHash.includes('/order-confirm') && checkoutHash.includes('id=7'), `round ${round}: unexpected checkout route ${checkoutHash}`);
 
               // 4a. 1-Year (2063.40 -> 1954.80, -108.60)
+              latestAction = "1-Year 2063 40 - 1954 80 -108 60";
               const yearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
               const yearDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
               const yearTotal = await page.locator('[data-testid="summary-total"]').innerText();
@@ -1224,17 +1239,20 @@ jobs:
               assert.ok(yearDiscount.includes('108.60') && yearTotal.includes('1954.80'), `round ${round}: year discount/total=${yearDiscount}/${yearTotal}`);
 
               // 4b. Month (181.00 -> 162.90, -18.10)
+              latestAction = "Month 181 00 - 162 90 -18 10";
               await page.locator('.period-card', { hasText: '181.00' }).first().click();
               await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('162.90'), null, { timeout: 10000 });
               const monthDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
               assert.ok(monthDiscount.includes('18.10'), `round ${round}: month discount=${monthDiscount}`);
 
               // 4c. 2-Year (3909.60, already 9折 -> unconsumed)
+              latestAction = "2-Year 3909 60 already 9 - unconsumed";
               await page.locator('.period-card', { hasText: '3909.60' }).first().click();
               await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('3909.60'), null, { timeout: 10000 });
               assert.equal(await page.locator('[data-testid="summary-discount"]').count(), 0, `round ${round}: 2-year must not consume reward`);
 
               // 4d. Switch back to 1-Year, apply SAVE15 (1846.20) -> remove -> back to 1954.80
+              latestAction = "Switch back to 1-Year apply SAVE15 1846 20 - remove - back to 1954 80";
               await page.locator('.period-card', { hasText: '2063.40' }).first().click();
               await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
               await page.fill('.coupon-field', 'SAVE15');
@@ -1244,6 +1262,7 @@ jobs:
               await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
 
               // 5. Capsule -> 9/12进度 on /shop
+              latestAction = "Capsule - 9 12 on shop";
               await page.click('[data-testid="loyalty-switch-progress"]');
               await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 });
               await dismissShopPopup();
@@ -1259,6 +1278,7 @@ jobs:
               assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
 
               // 6. Capsule -> 正常 (stays logged in as demo-admin, removes loyalty banner)
+              latestAction = "Capsule - stays logged in as demo-admin removes loyalty banner";
               await page.click('[data-testid="loyalty-switch-normal"]');
               await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), null, { timeout: 15000 });
               const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
@@ -1267,6 +1287,7 @@ jobs:
               assert.ok((normalHash.startsWith('#/shop') || normalHash.startsWith('#/dashboard')) && !normalHash.includes('loyalty_demo='), `round ${round}: unexpected hash after normal reset: ${normalHash}`);
 
               // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as demo-admin
+              latestAction = "Direct URL loyalty demo reward dashboard while logged in as demo-admin";
               await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
               await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
               assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
@@ -1278,14 +1299,14 @@ jobs:
               const ctxDirect = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
               const pageDirect = await ctxDirect.newPage();
               const directErrors = [];
-              pageDirect.on('pageerror', (e) => directErrors.push(String(e)));
+              pageDirect.on('pageerror', (e) => directErrors.push(cleanStack(e)));
 
               await pageDirect.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
               await pageDirect.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
               assert.equal(directErrors.length, 0, `round ${round}: unauth direct link pageErrors=${directErrors.join('; ')}`);
               await ctxDirect.close();
               const ctxM = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
-              const pM = await ctxM.newPage(); const mErr = []; pM.on('pageerror', (e) => mErr.push(String(e)));
+              const pM = await ctxM.newPage(); const mErr = []; pM.on('pageerror', (e) => mErr.push(cleanStack(e)));
               const rgb = (s) => (s || '').match(/\d+/g)?.map(Number) || [0,0,0];
               const setT = async (m) => { await pM.evaluate((x) => localStorage.setItem('theme', x), m); await pM.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }); };
               await pM.goto(baseUrl + '/?loyalty_demo=reward#/dashboard', { waitUntil: 'domcontentloaded', timeout: 45000 });
