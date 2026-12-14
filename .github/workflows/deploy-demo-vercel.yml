@@ -1381,6 +1381,15 @@ jobs:
           NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
         run: node notice-ci/ci/smoke-hark-notice-route.cjs
 
+      - name: Verify live dashboard composition in both themes at five widths (Chromium and WebKit)
+        if: ${{ inputs.verify_winter }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: node notice-ci/ci/smoke-hark-winter-composition.cjs
+
       - name: Upload mobile visual screenshots
         if: ${{ false }} # Recovery branch never exposes visual artifacts.
         uses: actions/upload-artifact@v4
