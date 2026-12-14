@@ -209,6 +209,105 @@ async function verifyOpened(page, chosen, animate, input) {
     maxFrameGapMs:ms(Math.max(0,...gaps)), overshootPx:ms(finished.y-peak.y), overshootScalePct:ms((peak.scale-finished.scale)*100)
   }));
 }
+async function verifyNoticeTilt(page,s,mode,signX,signY) {
+  const data=await page.waitForFunction(({s,mode,signX,signY})=>{
+    const card=document.querySelector(s);
+    if(!card) return false;
+    const c=getComputedStyle(card), m=new DOMMatrixReadOnly(c.transform);
+    const light=getComputedStyle(card,'::before');
+    const rx=parseFloat(c.getPropertyValue('--notice-cursor-rx'));
+    const ry=parseFloat(c.getPropertyValue('--notice-cursor-ry'));
+    const lx=parseFloat(c.getPropertyValue('--notice-gloss-x'));
+    const ly=parseFloat(c.getPropertyValue('--notice-gloss-y'));
+    const active=card.hasAttribute(mode==='mouse'?'data-notice-hover':'data-notice-touch-tilt');
+    if (!active || !Number.isFinite(rx) || !Number.isFinite(ry) ||
+        rx*signY > -.23 || ry*signX < .55 || (lx-50)*signX < 5 || (ly-50)*signY < 2 ||
+        Math.abs(m.m13)<.009 || Math.abs(m.m23)<.004 || m.is2D ||
+        Number(light.opacity)<.45 || light.pointerEvents!=='none' ||
+        !light.backgroundImage.includes('radial-gradient') || c.filter!=='none') return false;
+    return {rx,ry,lx,ly,hasPerspective:!m.is2D,glossOpacity:Number(light.opacity)};
+  },{s,mode,signX,signY},{timeout:5500});
+  return await data.jsonValue();
+}
+async function verifyTouchTilt(ctx,page,name,s) {
+  const point=await center(page,s);
+  let proof;
+  if(name==='chromium') {
+    const cdp=await ctx.newCDPSession(page);
+    const t=(type,coords)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:coords?[{...coords,id:1}]:[]});
+    try {
+      await t('touchStart',point);
+      await t('touchMove',{x:point.x+42,y:point.y-5});
+      await t('touchMove',{x:point.x+58,y:point.y-8});
+      proof=await verifyNoticeTilt(page,s,'touch',1,-1);
+      await t('touchCancel');
+    } finally { await cdp.detach(); }
+  } else {
+    // Playwright WebKit exposes a genuine native tap, not a continuous touch.
+    // Verify the app's real pointer handler and CSS with explicit simulated drag separate from that tap.
+    await page.locator(s).evaluate((card,{x,y})=>{
+      const emit=(type,dx,dy)=>card.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,cancelable:true,isPrimary:true,pointerType:'touch',pointerId:97,
+        button:type==='pointerdown'?0:-1,clientX:x+dx,clientY:y+dy
+      }));
+      emit('pointerdown',0,0); emit('pointermove',42,-5); emit('pointermove',58,-8);
+    },point);
+    proof=await verifyNoticeTilt(page,s,'touch',1,-1);
+    await page.locator(s).evaluate(card=>card.dispatchEvent(new PointerEvent('pointercancel',{
+      bubbles:true,isPrimary:true,pointerType:'touch',pointerId:97
+    })));
+  }
+  await page.waitForFunction(s=>{
+    const el=document.querySelector(s);
+    return el && !el.hasAttribute('data-notice-touch-tilt') &&
+           !el.hasAttribute('data-notice-hover') && !el.hasAttribute('data-notice-releasing') &&
+           parseFloat(getComputedStyle(el,'::before').opacity)<.08;
+  },s,{timeout:5000});
+  assert.equal(await page.locator(DETAILS).count(),0,'finger-follow drag/cancel must not open');
+  assert.deepEqual(await page.evaluate(()=>window.__noticeWrites),[],'finger-follow drag/cancel must not mark read');
+  console.log('[HARK NOTICE 3D TILT PASS]',JSON.stringify({
+    mode:online?'online':'compiled',engine:name,input:name==='chromium'?'native-touch-drag/cancel':'synthetic-pointer-drag/cancel, native tap separate',
+    proof
+  }));
+}
+async function verifyNativeVerticalHandoff(ctx,page,s) {
+  await page.locator(s).evaluate(el=>{
+    const dlg=el.closest('dialog');
+    const saved=dlg.getAttribute('style');
+    dlg.style.overflowY='auto';
+    dlg.scrollTop=0;
+    const runway=document.createElement('span');
+    runway.setAttribute('aria-hidden','true');
+    runway.style.cssText='display:block;position:absolute;top:calc(100% + 320px);width:1px;height:1px;pointer-events:none';
+    dlg.append(runway);
+    window.__noticeVerticalProbe={cancel:false,initial:dlg.scrollTop,
+      cleanup(){runway.remove();dlg.scrollTop=0;if(saved===null)dlg.removeAttribute('style');else dlg.setAttribute('style',saved);}};
+    el.addEventListener('pointercancel',e=>{if(e.isTrusted&&e.pointerType==='touch') window.__noticeVerticalProbe.cancel=true;},{once:true});
+  });
+  const point=await center(page,s);
+  const cdp=await ctx.newCDPSession(page);
+  const t=(type,coords)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:coords?[{...coords,id:1}]:[]});
+  try {
+    await t('touchStart',point); await probe(page,s,'press');
+    for(let i=1;i<=6;i++) await t('touchMove',{x:point.x,y:point.y-i*13});
+    // Probe before touchEnd: the UA, not our synthetic cleanup, took the gesture.
+    await page.waitForFunction(s=>{
+      const el=document.querySelector(s), f=window.__noticeVerticalProbe;
+      return f.cancel && el.closest('dialog').scrollTop>f.initial &&
+             !el.hasAttribute('data-notice-pressed')&&!el.hasAttribute('data-notice-touch-tilt')&&
+             !el.hasAttribute('data-notice-releasing');
+    },s,{timeout:4500});
+    assert.equal(await page.locator(DETAILS).count(),0,'native vertical gesture must not open');
+    assert.deepEqual(await page.evaluate(()=>window.__noticeWrites),[]);
+    console.log('[HARK NOTICE 3D TILT SCROLL PASS]',JSON.stringify({mode:online?'online':'compiled',
+      engine:'chromium',input:'native-touch',handoff:'trusted-pointercancel-before-touchend',scroll:'isolated-scroll-probe',click:false}));
+  } finally {
+    await t('touchEnd').catch(()=>{});
+    await cdp.detach();
+    await page.evaluate(()=>{window.__noticeVerticalProbe.cleanup();delete window.__noticeVerticalProbe;});
+  }
+  await probe(page,s,'rest');
+}
 async function desktop(b,base,i) {
   const [ctx,p]=await open(b,base,{});
   try {
@@ -216,8 +315,13 @@ async function desktop(b,base,i) {
     const before=await p.locator(s).evaluate(el=>[el.offsetWidth,el.offsetHeight,el.offsetTop]);
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
     await probe(p,s,'hover'); await probe(p,q(1-i),'peer');
-    await p.mouse.move(hoverPoint.x+42,hoverPoint.y);
+    await p.mouse.move(hoverPoint.x+42,hoverPoint.y-16);
     await probe(p,s,'follow');
+    const right=await verifyNoticeTilt(p,s,'mouse',1,-1);
+    await p.mouse.move(hoverPoint.x-42,hoverPoint.y+16);
+    const left=await verifyNoticeTilt(p,s,'mouse',-1,1);
+    console.log('[HARK NOTICE 3D TILT PASS]',JSON.stringify({mode:online?'online':'compiled',
+      engine:p.context().browser().browserType().name(),input:'native-mouse-both-axes',card:i,right,left}));
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
     await p.mouse.down();
     await probe(p,s,'press');
@@ -247,21 +351,20 @@ async function desktop(b,base,i) {
 async function touch(b,base,name,i) {
   const [ctx,p]=await open(b,base,{viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   try {
-    const s=q(i), point=await center(p,s);
-    if (name==='chromium') {
-      const c=await ctx.newCDPSession(p);
-      const t=(type,coords)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:coords?[{...coords,id:1}]:[]});
-      await t('touchStart',point); await probe(p,s,'press');
-      assert.equal(await p.locator(s).getAttribute('data-notice-hover'),null);
-      await t('touchMove',{x:point.x,y:point.y+35}); await t('touchEnd'); await probe(p,s,'rest');
-      assert.equal(await p.locator(DETAILS).count(),0,'real touch swipe opened detail');
-      assert.equal(await p.locator(STACK+' [data-notice-releasing]').count(),0,'touch swipe must not arm a delayed open');
-      assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
-    }
+    const s=q(i);
+    await verifyTouchTilt(ctx,p,name,s);
+    await probe(p,s,'rest');
+    const tapPoint=await center(p,s);
     await watchFrames(p,s);
-    await p.touchscreen.tap(point.x,point.y);
+    await p.touchscreen.tap(tapPoint.x,tapPoint.y);
     await verifyOpened(p,i?B:A,true,'touch');
   } finally {await ctx.close();}
+  if (name==='chromium') {
+    // Separate session: compositor fling from native scroll must not pollute the tap/tilt proof.
+    const [vertical, vp]=await open(b,base,{viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    try { await verifyNativeVerticalHandoff(vertical,vp,q(i)); }
+    finally { await vertical.close(); }
+  }
 }
 async function instant(b,base,kind,i) {
   const [ctx,p]=await open(b,base,kind==='keyboard'?{}:{reducedMotion:'reduce'});
@@ -273,7 +376,16 @@ async function instant(b,base,kind,i) {
       await p.keyboard.press('Enter');
     } else {
       const point=await center(p,s);
-      await p.mouse.move(point.x,point.y); await probe(p,s,'rest');
+      await p.mouse.move(point.x,point.y);
+      await p.mouse.move(point.x+37,point.y+15);
+      await probe(p,s,'rest');
+      const calm=await p.locator(s).evaluate(el=>({
+        hover:el.hasAttribute('data-notice-hover'),
+        touch:el.hasAttribute('data-notice-touch-tilt'),
+        gloss:Number(getComputedStyle(el,'::before').opacity)
+      }));
+      assert.deepEqual(calm,{hover:false,touch:false,gloss:0});
+      await p.mouse.move(point.x,point.y);
       await p.mouse.down(); await probe(p,s,'rest'); await p.mouse.up();
     }
     await verifyOpened(p,i?B:A,false);
