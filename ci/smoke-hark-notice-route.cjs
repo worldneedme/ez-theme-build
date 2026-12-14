@@ -392,8 +392,10 @@ async function keyboardNav(b,base,round) {
     await root.locator('a.nav-item').first().waitFor({state:'visible'});
     await p.evaluate(round=>{
       document.documentElement.classList.toggle('dark-theme', round%2===0);
-      const spacer=document.createElement('div');spacer.style.height='2200px';
-      document.querySelector('.main-board .content-area').append(spacer);
+      const spacer=document.createElement('div');
+      spacer.setAttribute('aria-hidden','true');
+      spacer.style.cssText='display:block;height:2200px;min-height:2200px;flex:0 0 2200px;pointer-events:none';
+      document.body.append(spacer);
       const before=document.createElement('button');before.textContent='Keyboard probe before bottom navigation';
       before.id='kb-before-nav';before.style.cssText='position:fixed;top:0;left:0';
       document.querySelector('.slide-tabs-container').before(before);
@@ -401,6 +403,7 @@ async function keyboardNav(b,base,round) {
     },round);
     await p.locator('#kb-before-nav').focus();
     await p.evaluate(()=>{window.scrollTo(0,240);document.body.scrollTop=240;});
+    await p.waitForFunction(()=>Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop)>=180);
     await p.waitForFunction(()=>document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'));
     await p.keyboard.press('Tab');
     assert(await p.evaluate(()=>{
@@ -410,7 +413,14 @@ async function keyboardNav(b,base,round) {
     await p.evaluate(()=>{window.scrollTo(0,410);document.body.scrollTop=410;});
     await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     assert.equal(await root.evaluate(e=>e.classList.contains('mobile-hidden')),false);
+    await p.evaluate(()=>{
+      window.__keyboardNavTrusted=0;
+      document.activeElement.addEventListener('click',e=>{
+        if(e.isTrusted&&e.detail===0) window.__keyboardNavTrusted++;
+      },{once:true});
+    });
     await p.keyboard.press('Enter');
+    await p.waitForFunction(()=>window.__keyboardNavTrusted===1);
     await p.waitForURL('**/#/dashboard');
   } finally { await ctx.close(); }
 }
