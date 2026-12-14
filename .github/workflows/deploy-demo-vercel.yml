@@ -33,7 +33,10 @@ on:
         required: true
         type: string
       expected_previous_deploy_id:
-        default: ''
+        required: true
+        type: string
+      expected_previous_index_sha:
+        required: true
         type: string
       upload_visual_artifact:
         default: false
@@ -135,9 +138,10 @@ jobs:
           done < <(find dist -type f -iname '*.php' -print0)
           echo "INTEGRITY_OK"
 
-      - name: Verify current DEMO is the known pre-fix build
+      - name: Verify original Hark is serving the exact rollback build
         env:
           DEMO_URL: ${{ inputs.demo_url }}
+          EXPECTED_PREVIOUS_INDEX_SHA: ${{ inputs.expected_previous_index_sha }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, urllib.request
@@ -149,7 +153,7 @@ jobs:
                   assert r.status == 200, f'{path} status {r.status}'
                   return r.read()
           index_sha = hashlib.sha256(get('/')).hexdigest()
-          assert len(index_sha) == 64
+          assert index_sha == os.environ['EXPECTED_PREVIOUS_INDEX_SHA'], f'Fixed Hark served wrong rollback bytes: index_sha256={index_sha}'
           with open('/tmp/demo_baseline.json', 'w') as f:
               json.dump({'index_sha256': index_sha, 'lucky_css_sha256': ''}, f)
           print(f'DEMO_BASELINE_OK index={index_sha}')
@@ -163,11 +167,13 @@ jobs:
           EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
         run: |
           python3 - <<'PYEOF'
-          import json, os, time, urllib.error, urllib.request
+          import json, os, re, time, urllib.error, urllib.parse, urllib.request
           expect = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", expect), "Rollback ID must be explicitly pinned"
+          proj = os.environ["PROJ_ID"].strip()
+          assert proj == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
           base = "https://api.vercel.com"
-          endpoint = ("/v13/deployments/ez1105-hark-demo.vercel.app" if expect else
-            f"/v6/deployments?projectId={os.environ['PROJ_ID']}&target=production&limit=20")
+          endpoint = "/v13/deployments/ez1105-hark-demo.vercel.app?" + urllib.parse.urlencode({"teamId": "team_roW16jzAbMJ9OtqETdQUYhKH"})
           req = urllib.request.Request(base + endpoint,
               headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"})
           for attempt in range(3):
@@ -180,13 +186,11 @@ jobs:
               except (urllib.error.URLError, TimeoutError):
                   if attempt == 2: raise
               time.sleep(2*(attempt+1))
-          if expect:
-              did = obj.get("id") or obj.get("uid")
-              assert did == expect and obj.get("readyState") == "READY", "Hark DEMO alias changed; refusing recovery"
-          else:
-              candidates = [d for d in obj.get("deployments", []) if d.get("readyState") == "READY" and d.get("target") == "production"]
-              assert candidates, "No READY previous production deployment; refusing DEMO deploy"
-              did = candidates[0].get("uid") or candidates[0].get("id")
+          did = obj.get("id") or obj.get("uid")
+          assert did == expect, "Hark DEMO alias does not match the pinned rollback ID"
+          assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj, "Fixed Hark alias project mismatch"
+          assert (obj.get("readyState") or obj.get("state")) == "READY", "Hark rollback is not READY"
+          assert obj.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"deployment_id={did}\n")
           print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
@@ -282,6 +286,7 @@ jobs:
           EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
           EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
           EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
+          VERIFIED_PREVIOUS_DEMO_ID: ${{ steps.previous.outputs.deployment_id }}
           DEMO_URL: ${{ inputs.demo_url }}
         shell: bash
         run: |
@@ -309,7 +314,9 @@ jobs:
           team_id = os.environ["VERCEL_DEMO_TEAM"]
           assert team_id == "team_roW16jzAbMJ9OtqETdQUYhKH", "Refusing non-Hark Vercel team"
           previous_id = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
-          assert previous_id == "dpl_DerynNoNLRHvj8ipLKvuihqXXi6n", "Wrong Hark rollback anchor"
+          verified_previous_id = os.environ["VERIFIED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", previous_id), "Rollback ID must be explicitly pinned"
+          assert previous_id == verified_previous_id, "Pinned rollback ID differs from the preflight READY readback"
 
           def team_url(path, params=None):
               return "https://api.vercel.com" + path + "?" + urllib.parse.urlencode(
@@ -549,6 +556,8 @@ jobs:
               current = get_deploy_status("ez1105-hark-demo.vercel.app")
               assert deploy_identity(current) == previous_id, "Fixed Hark alias changed; refusing to overwrite"
               assert (current.get("projectId") or (current.get("project") or {}).get("id")) == proj_id, "Fixed Hark alias project mismatch"
+              assert (current.get("readyState") or current.get("state")) == "READY", "Hark rollback is not READY"
+              assert current.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
 
           check_anchor()
           by_sha = {}
