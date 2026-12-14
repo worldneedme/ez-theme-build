@@ -467,10 +467,13 @@ async function winterScene(browser,base,engine,round) {
         if(route==='shop') await p.locator('.shop-container').waitFor({state:'visible'});
       }
       async function calibrate() {
-        await p.evaluate(()=>{
+        // Vue can update the hash before the async MainBoard view is mounted.
+        // Wait on the actual authenticated content container, not the hash alone.
+        const host=p.locator('.main-board .content-area[role="main"]');
+        await host.waitFor({state:'visible',timeout:15000});
+        await host.evaluate(content=>{
           document.querySelector('#ci-winter-card')?.remove();
           window.__winterTap=0;
-          const content=document.querySelector('.main-board .content-area');
           const card=document.createElement('section');
           card.id='ci-winter-card';
           card.setAttribute('data-winter-anchor','');
