@@ -480,6 +480,106 @@ async function keyboardNav(b,base,round) {
     await p.waitForURL('**/#/dashboard');
   } finally { await ctx.close(); }
 }
+async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
+  const sleigh=enabled.locator('.winter-scene-sleigh');
+  for (const selector of ['.ws-holiday-sack','.ws-holiday-cane-base','.ws-holiday-antlers','.ws-holiday-deer']) {
+    assert.equal(await sleigh.locator(selector).count(),selector==='.ws-holiday-deer'?2:1,selector+' identifies the new vector art');
+  }
+  await p.waitForFunction(()=>{
+    const a=document.querySelector('.winter-snow-origin.is-christmas .winter-scene-sleigh');
+    if(!a)return false;
+    const r=a.getBoundingClientRect();
+    const x=r.left+r.width*.52,y=r.top+r.height*.48;
+    const hit=document.elementFromPoint(x,y);
+    return r.width>=88 && y>12 && hit &&
+      !document.querySelector('dialog[open]') && !hit.closest('button,a,input,[role="button"]');
+  },undefined,{timeout:10000});
+  const r=await sleigh.boundingBox();
+  assert(r && r.width>=(mobile?88:110));
+  const x=r.x+r.width*.52,y=r.y+r.height*.48;
+  const clickIt=async (px=x,py=y)=> mobile ? p.touchscreen.tap(px,py) : p.mouse.click(px,py);
+  const burst=enabled.locator('.winter-holiday-burst');
+  // The actual site is running, but the API and underlay probes are isolated.
+  await p.evaluate(({x,y})=>{
+    const root=document.querySelector('.winter-snow-origin.is-christmas');
+    window.__hxEffect={count:0,at:0,protectedClicks:0,latest:[]};
+    window.__hxObserver=new MutationObserver(records=>{
+      for(const record of records) for(const node of record.addedNodes)
+        if(node instanceof Element && node.matches('.winter-holiday-burst')) {
+          window.__hxEffect.count++;
+          window.__hxEffect.at=performance.now();
+          window.__hxEffect.latest=[...node.querySelectorAll('svg')].map(n=>({
+            kind:n.getAttribute('class'), pointer:getComputedStyle(n).pointerEvents, aria:n.getAttribute('aria-hidden')
+          }));
+        }
+    });
+    window.__hxObserver.observe(root,{childList:true,subtree:true});
+    const hit=document.createElement('button');
+    hit.type='button';hit.id='ci-hx-hit';hit.textContent='Decoration overlap hit test';
+    hit.style.cssText='position:fixed;z-index:9000;width:26px;height:22px;opacity:.06;left:'+(x-13)+'px;top:'+(y-11)+'px';
+    hit.addEventListener('click',e=>{if(e.isTrusted) window.__hxEffect.protectedClicks++;});
+    document.body.appendChild(hit);
+  },{x,y});
+  try {
+    assert.equal(await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,{x,y}),'ci-hx-hit');
+    await clickIt();
+    await p.waitForFunction(()=>window.__hxEffect.protectedClicks===1,undefined,{timeout:3000});
+    assert.equal(await burst.count(),0,'sleigh event must never react over a real interactive target');
+    const button=p.locator('#ci-hx-hit');
+    await button.focus(); await p.keyboard.press('Enter');
+    await p.waitForFunction(()=>window.__hxEffect.protectedClicks===2,undefined,{timeout:3000});
+    assert.equal(await burst.count(),0,'keyboard activation should not animate decorative art');
+    await button.evaluate(b=>b.remove());
+    if(!mobile) {
+      await p.mouse.move(x,y); await p.mouse.down();
+      await p.mouse.move(x+18,y,{steps:3}); await p.mouse.move(x,y,{steps:2}); await p.mouse.up();
+    } else if(engine==='chromium') {
+      const cdp=await ctx.newCDPSession(p);
+      try {
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+22,y,id:1}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y,id:1}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } finally { await cdp.detach(); }
+    } else {
+      // WebKit's Playwright transport exposes real taps, not touch drags.
+      // This additional guard check does not count as native mobile gesture evidence.
+      await p.evaluate(({x,y})=>{
+        const hit=document.elementFromPoint(x,y);
+        const emit=(type,clientX)=>hit.dispatchEvent(new PointerEvent(type,{
+          bubbles:true,isPrimary:true,pointerType:'touch',pointerId:97,button:0,clientX,clientY:y
+        }));
+        for(const [type,dx] of [['pointerdown',0],['pointermove',22],['pointermove',0],['pointerup',0]]) emit(type,x+dx);
+      },{x,y});
+    }
+    assert.equal(await p.evaluate(()=>window.__hxEffect.count),0,'drag before returning to the original pixel must not emit');
+    if(reduce) {
+      await clickIt();
+      assert.equal(await burst.count(),0,'reduced motion must never create a batch');
+      assert.equal(await p.evaluate(()=>window.__hxEffect.count),0);
+      return {variant:'reindeer',particles:0,reduce:true,controls:true,drag:mobile&&engine==='webkit'?'pointer-guard':'native'};
+    }
+    // Two immediate genuine releases => one batch, not a synthetic double trigger.
+    if (mobile) { await clickIt(); await clickIt(); }
+    else await p.mouse.dblclick(x,y);
+    await p.waitForFunction(()=>window.__hxEffect.count>=1,undefined,{timeout:3000});
+    assert.equal(await p.evaluate(()=>window.__hxEffect.count),1,'one burst per cooldown');
+    const icons=await p.evaluate(()=>window.__hxEffect.latest);
+    assert.equal(icons.length,mobile?4:5);
+    assert.deepEqual([...new Set(icons.map(i=>i.kind))].sort(),['is-cane','is-flake','is-sock']);
+    assert(icons.every(i=>i.pointer==='none'&&i.aria==='true'));
+    await burst.waitFor({state:'detached',timeout:2300});
+    await p.waitForFunction(()=>performance.now()-window.__hxEffect.at>755,undefined,{timeout:2300});
+    await clickIt(); 
+    await p.waitForFunction(()=>window.__hxEffect.count===2,undefined,{timeout:3000});
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await burst.waitFor({state:'detached',timeout:1200});
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    return {variant:'reindeer',particles:icons.length,reduce:false,controls:true,cooldown:true,cleanup:true,drag:mobile&&engine==='webkit'?'pointer-guard':'native'};
+  } finally {
+    await p.evaluate(()=>{document.querySelector('#ci-hx-hit')?.remove();window.__hxObserver?.disconnect();});
+  }
+}
 async function winterScene(browser,base,engine,round) {
   for (const mobile of [false,true]) {
     const reduce = round===2;
@@ -624,6 +724,7 @@ async function winterScene(browser,base,engine,round) {
       else await p.mouse.click(snapshot.point.x,snapshot.point.y);
       await p.waitForFunction(()=>window.__winterTap===1);
       assert.equal(await enabled.locator('.winter-burst-particle').count(),0);
+      const festiveTap = await verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine});
       await pickRoute('dashboard','?christmas=0');
       await enabled.waitFor({state:'hidden'});
       await winter.locator('.winter-scene-snowman').waitFor({state:'visible'});
@@ -640,7 +741,7 @@ async function winterScene(browser,base,engine,round) {
         await enabled.waitFor({state:'hidden'});
       }
       console.log('[HARK CHRISTMAS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,mobile,reduce,star:'static',
-        palettes,grounding:grounding.distances,flakes:snapshot.flakes,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
+        palettes,grounding:grounding.distances,flakes:snapshot.flakes,festiveTap,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
     } finally { await ctx.close(); }
   }
 }
