@@ -532,6 +532,40 @@ async function winterScene(browser,base,engine,round) {
       assert(snapshot.flakes<= (mobile?3:5));
       if(reduce) assert.equal(snapshot.fallDisplays,'none');
       assert(snapshot.spritesAbove,'holiday illustrations should not intrude into card content');
+      // Measure painted artwork, not the SVG's transparent viewBox bottom.
+      // Sample the upper half/path until its first far-right crossing.
+      const grounding = await enabled.evaluate(el=>{
+        const outline=el.querySelector('.winter-snow-fill'), m=outline.getScreenCTM(), len=outline.getTotalLength();
+        const ridge=[];
+        for(let i=0;i<=600;i++){
+          const p=outline.getPointAtLength(len*i/600);
+          ridge.push(p.matrixTransform(m));
+          if(p.x>598)break;
+        }
+        const props=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-lantern,.winter-scene-snowman,.winter-scene-gift')];
+        const distances=props.map(prop=>{
+          const b=prop.getBBox();
+          const foot=new DOMPoint(b.x+b.width/2,b.y+b.height).matrixTransform(prop.getScreenCTM());
+          const nearest=ridge.reduce((a,b)=>Math.abs(b.x-foot.x)<Math.abs(a.x-foot.x)?b:a);
+          return {kind:prop.classList[0],delta:+(foot.y-nearest.y).toFixed(2)};
+        });
+        const slots=[...el.querySelectorAll('.winter-scene-slot')];
+        const contact=slots.map(slot=>{
+          const snow=getComputedStyle(slot,'::before'), shadow=getComputedStyle(slot,'::after');
+          return {mound:parseFloat(snow.height),shadow:parseFloat(shadow.height),
+            snowImage:snow.backgroundImage,shadowImage:shadow.backgroundImage,
+            snowPointer:snow.pointerEvents,shadowPointer:shadow.pointerEvents,
+            snowMotion:snow.animationName,shadowMotion:shadow.animationName};
+        });
+        return {distances,contact};
+      });
+      for(const type of ['tree','cabin','lantern','snowman']) assert(grounding.distances.some(x=>x.kind==='winter-scene-'+type),type+' not measured');
+      assert(grounding.distances.every(x=>x.delta>=-1.75 && x.delta<=4.5),
+        'painted feet must meet the upper snow band: '+JSON.stringify(grounding.distances));
+      assert(grounding.contact.every(x=>Math.abs(x.mound-3.2)<.15 && Math.abs(x.shadow-2)<.15 &&
+        x.snowImage.includes('linear-gradient') && x.shadowImage.includes('radial-gradient') &&
+        x.snowPointer==='none' && x.shadowPointer==='none' && x.snowMotion==='none' && x.shadowMotion==='none'),
+        'each slot needs a static non-interactive mound and shadow');
       // Verify both live CSS palettes on the existing site. Synchronize
       // light/dark classes transiently in the isolated app context only.
       const palettes=await enabled.evaluate(el=>{
@@ -541,12 +575,16 @@ async function winterScene(browser,base,engine,round) {
         try {
           participants.forEach(([n,k])=>n.classList.remove(k));
           const light=getComputedStyle(el).getPropertyValue('--ws-xmas-red').trim();
+          const lightFoot=getComputedStyle(el.querySelector('.winter-snow-scenery')).getPropertyValue('--ws-holiday-contact').trim();
           html.classList.add('dark-theme');
           const dark=getComputedStyle(el).getPropertyValue('--ws-xmas-red').trim();
-          return [light,dark];
+          const darkFoot=getComputedStyle(el.querySelector('.winter-snow-scenery')).getPropertyValue('--ws-holiday-contact').trim();
+          return {light,dark,lightFoot,darkFoot};
         } finally { participants.forEach(([n,k],i)=>n.classList.toggle(k,previous[i])); }
       });
-      assert.deepEqual(palettes,['#a84b53','#c16872']);
+      assert.deepEqual([palettes.light,palettes.dark],['#a84b53','#c16872']);
+      const rgba = v => (v.match(/-?(?:\d+\.?\d*|\.\d+)/g)||[]).map(Number);
+      assert.deepEqual([rgba(palettes.lightFoot),rgba(palettes.darkFoot)],[[37,63,90,.31],[11,25,48,.44]]);
       if (mobile) await p.touchscreen.tap(snapshot.point.x,snapshot.point.y);
       else await p.mouse.click(snapshot.point.x,snapshot.point.y);
       await p.waitForFunction(()=>window.__winterTap===1);
@@ -565,7 +603,7 @@ async function winterScene(browser,base,engine,round) {
         await enabled.waitFor({state:'hidden'});
       }
       console.log('[HARK CHRISTMAS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,mobile,reduce,star:'static',
-        palettes,flakes:snapshot.flakes,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
+        palettes,grounding:grounding.distances,flakes:snapshot.flakes,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
     } finally { await ctx.close(); }
   }
 }
