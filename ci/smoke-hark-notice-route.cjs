@@ -566,9 +566,9 @@ async function imports(b,base) {
         s.trace.filter(({event})=>event==='trusted-Escape').length===5;
     });
     // Opening focus loss differs from closing BODY fallback. Exercise early
-    // and transition-time loss separately using real Space and Escape. Only
+    // transition-time, and post-transition loss separately using real Space and Escape. Only
     // the product is allowed to move focus into the modal after injected blur.
-    for (const [idx,delay] of [4,105].entries()) {
+    for (const [idx,delay] of [4,105,520].entries()) {
       await p.evaluate(delay=>{
         const qr = document.querySelector('dialog.qrcode-modal-layer');
         window.__fixtureQrOpenFault={fired:false,body:false};
@@ -770,7 +770,17 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     document.body.appendChild(hit);
   },{x,y});
   try {
-    assert.equal(await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,{x,y}),'ci-hx-hit');
+    try {
+      await p.waitForFunction(({x,y})=>document.elementFromPoint(x,y)?.id==='ci-hx-hit',{x,y},{timeout:2000});
+    } catch (e) {
+      const probe = await p.evaluate(({x,y})=>{
+        const hit=document.elementFromPoint(x,y), button=document.querySelector('#ci-hx-hit');
+        return {x,y,hit:hit&&[hit.tagName,hit.id,hit.classList.value],probe:button?.getBoundingClientRect().toJSON(),
+          scope:document.querySelector('.winter-snow-origin.is-christmas .winter-scene-sleigh')?.getBoundingClientRect().toJSON(),
+          modal:document.querySelector('dialog:modal')?.classList.value||null, viewport:[innerWidth,innerHeight]};
+      },{x,y});
+      throw new Error('Existing protected winter click must hit its own real button: '+JSON.stringify(probe),{cause:e});
+    }
     await clickIt();
     await p.waitForFunction(()=>window.__hxEffect.protectedClicks===1,undefined,{timeout:3000});
     assert.equal(await burst.count(),0,'sleigh event must never react over a real interactive target');
@@ -1009,7 +1019,7 @@ async function winterScene(browser,base,engine,round) {
           await imports(b,base);
           await keyboardNav(b,base,round);
           if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
-          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass QR-open-early-late-body=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
+          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass QR-open-early-transition-post-transition-body=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
