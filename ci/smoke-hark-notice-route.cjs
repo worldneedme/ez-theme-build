@@ -453,6 +453,52 @@ async function imports(b,base) {
       return !s.open && s.atTrigger && s.trace.filter(({event})=>event==='native-close').length===5 &&
         s.trace.filter(({event})=>event==='trusted-Escape').length===5;
     });
+    // Opening focus loss differs from closing BODY fallback. Exercise early
+    // and transition-time loss separately using real Space and Escape. Only
+    // the product is allowed to move focus into the modal after injected blur.
+    for (const [idx,delay] of [4,105].entries()) {
+      await p.evaluate(delay=>{
+        const qr = document.querySelector('dialog.qrcode-modal-layer');
+        window.__fixtureQrOpenFault={fired:false,body:false};
+        const watch = new MutationObserver(()=>{
+          if(!qr.open)return;
+          watch.disconnect();
+          setTimeout(()=>{
+            if(!qr.open)return;
+            window.__fixtureQrOpenFault.fired = true;
+            document.activeElement?.blur();
+            window.__fixtureQrOpenFault.body = document.activeElement===document.body;
+          },delay);
+        });
+        watch.observe(qr,{attributes:true,attributeFilter:['open']});
+      },delay);
+      await widgets[1].focus();
+      await p.keyboard.press('Space');
+      qrDeadline=Date.now()+30_000;
+      await qrGate('open-focus fault did not reach native modal and BODY', () => {
+        const s=window.__fixtureQrState(), f=window.__fixtureQrOpenFault;
+        return s.open && s.modal && f.fired && f.body;
+      });
+      await qrGate('opened modal did not recover the designated internal control', () => {
+        const s=window.__fixtureQrState();
+        return s.open && s.modal && s.focusInside &&
+          document.activeElement?.matches('[data-hark-dialog-initial-focus]');
+      });
+      await p.keyboard.press('Escape');
+      const target = 6+idx;
+      try {
+        await p.waitForFunction(expected=>{
+          const s=window.__fixtureQrState();
+          return !s.open && s.atTrigger &&
+            s.trace.filter(({event})=>event==='trusted-Escape').length===expected &&
+            s.trace.filter(({event})=>event==='native-cancel').length===expected &&
+            s.trace.filter(({event})=>event==='native-close').length===expected;
+        },target,{timeout:Math.max(1,qrDeadline-Date.now())});
+      } catch(e) {
+        const trace=await p.evaluate(()=>window.__fixtureQrState()).catch(()=>null);
+        throw new Error('QR post-open-fault Escape failed '+JSON.stringify(trace),{cause:e});
+      }
+    }
     await widgets[2].focus(); await p.keyboard.press('Space');
     assert.equal(await p.evaluate(()=>window.__shadowrocketKeyClicks),1);
     const more=section.locator('button.platform-option[aria-expanded]');
@@ -851,7 +897,7 @@ async function winterScene(browser,base,engine,round) {
           await imports(b,base);
           await keyboardNav(b,base,round);
           if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
-          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
+          console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass QR-open-early-late-body=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
           console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
