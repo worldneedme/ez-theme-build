@@ -402,17 +402,33 @@ async function keyboardNav(b,base,round) {
       window.scrollTo(0,0);
     },round);
     await p.locator('#kb-before-nav').focus();
-    await p.evaluate(()=>{window.scrollTo(0,240);document.body.scrollTop=240;});
-    await p.waitForFunction(()=>Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop)>=180);
-    await p.waitForFunction(()=>document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'));
+    const scrollAndObserve=async(top)=>{
+      const measured=await p.evaluate(async top=>{
+        const y=()=>Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop);
+        const start=performance.now();
+        do {
+          // The dashboard can restore scroll while mounting. Use real instant
+          // scroll events, and only accept an observed offset, never a fake hide class.
+          window.scrollTo({top,behavior:'instant'});
+          document.body.scrollTo({top,behavior:'instant'});
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          const state={y:y(),hidden:document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden')};
+          if(state.y>=top-20&&(top>240||state.hidden)) return state;
+        } while(performance.now()-start<5000);
+        return {y:y(),hidden:document.querySelector('.slide-tabs-container').classList.contains('mobile-hidden'),
+          sizes:[document.body.clientHeight,document.body.scrollHeight,document.documentElement.scrollHeight],
+          scrollOwner:document.scrollingElement?.tagName};
+      },top);
+      assert(measured.y>=top-20,`Fixture must scroll the actual page: ${JSON.stringify(measured)}`);
+      return measured;
+    };
+    assert.equal((await scrollAndObserve(240)).hidden,true,'real downward scroll hides mobile navigation');
     await p.keyboard.press('Tab');
     assert(await p.evaluate(()=>{
       const e=document.activeElement, r=e?.getBoundingClientRect();
       return e?.closest('.slide-tabs-container') && r.top>=0 && r.bottom<=innerHeight && e.matches(':focus-visible');
     }),'native Tab from hidden nav must immediately reveal the focused link');
-    await p.evaluate(()=>{window.scrollTo(0,410);document.body.scrollTop=410;});
-    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-    assert.equal(await root.evaluate(e=>e.classList.contains('mobile-hidden')),false);
+    assert.equal((await scrollAndObserve(410)).hidden,false,'real scroll must not hide a keyboard-focused navigation');
     await p.evaluate(()=>{
       window.__keyboardNavTrusted=0;
       document.activeElement.addEventListener('click',e=>{
