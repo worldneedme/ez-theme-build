@@ -784,9 +784,12 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
   // The actual site is running, but the API and underlay probes are isolated.
   await p.evaluate(({x,y})=>{
     window.__hxEffect={count:0,at:0,protectedClicks:0,latest:[]};
+    const unique=new WeakSet();
     window.__hxObserver=new MutationObserver(records=>{
       for(const record of records) for(const node of record.addedNodes)
         if(node instanceof Element && node.matches('.winter-holiday-burst')) {
+          if(unique.has(node)) continue;
+          unique.add(node);
           window.__hxEffect.count++;
           window.__hxEffect.at=performance.now();
           const rect=node.getBoundingClientRect();
@@ -800,7 +803,7 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
           }));
         }
     });
-    window.__hxObserver.observe(document.body,{childList:true});
+    window.__hxObserver.observe(document.body,{childList:true,subtree:true});
     const hit=document.createElement('button');
     hit.type='button';hit.id='ci-hx-hit';hit.textContent='Decoration overlap hit test';
     hit.style.cssText='position:fixed;z-index:9000;width:26px;height:22px;opacity:.06;left:'+(x-13)+'px;top:'+(y-11)+'px';
@@ -836,8 +839,34 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     assert.equal(await p.evaluate(()=>window.__hxEffect.count),1);
     await button.evaluate(b=>b.remove());
     if(!mobile) {
-      await p.mouse.move(x,y); await p.mouse.down();
-      await p.mouse.move(x+18,y,{steps:3}); await p.mouse.move(x,y,{steps:2}); await p.mouse.up();
+      await p.mouse.move(x,y);
+      await p.evaluate(()=>{
+        const witness={id:null,x:0,max:0};
+        const eligible=e=>e.isTrusted&&e.pointerType==='mouse'&&(e.buttons&1)!==0;
+        const down=e=>{if(eligible(e)){witness.id=e.pointerId;witness.x=e.clientX;}};
+        const move=e=>{
+          if(!eligible(e)||e.pointerId!==witness.id) return;
+          for(const sample of [e,...(e.getCoalescedEvents?.()||[])])
+            witness.max=Math.max(witness.max,Math.abs(sample.clientX-witness.x));
+        };
+        window.__hxDragWitness=witness;
+        document.addEventListener('pointerdown',down,{capture:true,passive:true});
+        document.addEventListener('pointermove',move,{capture:true,passive:true});
+        window.__hxClearDragWitness=()=>{
+          document.removeEventListener('pointerdown',down,true);
+          document.removeEventListener('pointermove',move,true);
+          delete window.__hxDragWitness;delete window.__hxClearDragWitness;
+        };
+      });
+      try {
+        await p.mouse.down();
+        await p.mouse.move(x+18,y,{steps:3});
+        await p.waitForFunction(()=>window.__hxDragWitness.max>=12,undefined,{timeout:2500});
+        await p.mouse.move(x,y,{steps:2});
+      } finally {
+        await p.mouse.up();
+        await p.evaluate(()=>window.__hxClearDragWitness());
+      }
     } else if(engine==='chromium') {
       const cdp=await ctx.newCDPSession(p);
       try {
@@ -857,6 +886,7 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
         for(const [type,dx] of [['pointerdown',0],['pointermove',22],['pointermove',0],['pointerup',0]]) emit(type,x+dx);
       },{x,y});
     }
+    await p.evaluate(()=>new Promise(resolve=>setTimeout(resolve,200)));
     assert.equal(await p.evaluate(()=>window.__hxEffect.count),1,'drag before returning to the original pixel must not emit');
     if(reduce) {
       await clickIt();
@@ -930,6 +960,15 @@ async function winterScene(browser,base,engine,round) {
           button.addEventListener('click',(e)=>{if(e.isTrusted) window.__winterTap++;});
           card.append(button);content.prepend(card);
           document.scrollingElement?.scrollTo(0,0);document.body.scrollTop=0;
+        });
+        // The fixture is inserted after the authenticated view mounts. A
+        // query-only navigation keeps that view and fixture, and asks the
+        // real route watcher to rescan instead of racing its initial timers.
+        await p.evaluate(()=>{
+          const [route,query='']=location.hash.slice(1).split('?');
+          const params=new URLSearchParams(query);
+          params.set('_hark_winter_fixture','1');
+          location.hash=route+'?'+params.toString();
         });
         // A fixture-defined safe backing surface in the real app. This
         // deliberately puts a native button under the decorated cap.
