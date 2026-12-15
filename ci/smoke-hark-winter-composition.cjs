@@ -677,6 +677,46 @@ async function verifyLongPopup(br,base,engine){
  }finally{await ctx.close();}
  }
 }
+async function verifyStarSnowContinuous(br,base,engine){
+ for(const [width,touch] of [[390,true],[1440,false]]) for(const theme of ['light','dark']){
+  const [ctx,page]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,
+    viewport:{width,height:900},isMobile:touch,hasTouch:touch,reducedMotion:'no-preference'},true);
+  try {
+    const root=page.locator('.winter-snow-origin.is-active.is-paper-holiday');
+    await root.locator('img.winter-scene-tree').waitFor({state:'visible'});
+    await page.waitForFunction(()=>document.querySelector('.winter-snow-origin.is-active.is-paper-holiday .winter-paper-star-light')?.getAnimations().some(a=>a.animationName==='wxPaperStarBreath'));
+    await root.evaluate(el=>{el.querySelector('.winter-paper-star-light').getAnimations().find(a=>a.animationName==='wxPaperStarBreath').currentTime=0;});
+    await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.winter-snow-origin.is-active.is-paper-holiday .winter-paper-star-light')).opacity)>.78);
+    const proof=await root.evaluate(async el=>{
+      const read=()=>[...el.querySelectorAll('.winter-fall-flake')].map(f=>({
+        anim:f.getAnimations().find(a=>a.animationName==='wxPaperSnowDrift'),
+        y:f.getBoundingClientRect().y
+      }));
+      const star=el.querySelector('.winter-paper-star-light');
+      const live=read();
+      if(!live.length || live.some(x=>!x.anim || x.anim.playState!=='running')) throw Error('snow is not running at bright star');
+      const bright=+getComputedStyle(star).opacity;
+      const sa=star.getAnimations().find(a=>a.animationName==='wxPaperStarBreath');
+      sa.pause(); await sa.ready;
+      const starTime=sa.currentTime, snowTime=live.map(x=>x.anim.currentTime);
+      const y0=read().map(x=>x.y);
+      await new Promise(r=>setTimeout(r,260));
+      const again=read();
+      const minAdvance=Math.min(...again.map((x,i)=>x.anim.currentTime-snowTime[i]));
+      const down=Math.max(...again.map((x,i)=>x.y-y0[i]));
+      const held=Math.abs(sa.currentTime-starTime)<1;
+      sa.play();
+      return {bright,flakes:live.length,minAdvance,down,starPausedIndependently:held};
+    });
+    assert(proof.bright>.75&&proof.flakes===(touch?3:5)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
+      'star/snow independence failed '+JSON.stringify({engine,width,theme,...proof}));
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>[...document.querySelectorAll('.winter-paper-star-light,.winter-fall-flake')].every(e=>e.getAnimations().length===0));
+    console.log('[HARK STAR SNOW INDEPENDENCE PASS]',JSON.stringify({engine,width,theme,...proof,mode:online?'online':'compiled'}));
+  } finally{await ctx.close();}
+ }
+}
+
 (async()=>{
  const site=await serve();
  try {
@@ -771,6 +811,7 @@ async function verifyLongPopup(br,base,engine){
      }finally{await ctx.close();}
     }
    }
+   await verifyStarSnowContinuous(br,site.base,engine);
    await verifyPaperBreakpoints(br,site.base,engine);
    await holidayPointerMatrix(br,site.base,engine);
    await verifyWideNoticeHover(br,site.base,engine);
