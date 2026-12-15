@@ -38,7 +38,13 @@ on:
       expected_previous_index_sha:
         required: true
         type: string
-      expected_release_key:
+      expected_build_run_id:
+        required: true
+        type: string
+      expected_dist_index_sha:
+        required: true
+        type: string
+      blocked_prior_release_key:
         required: true
         type: string
       reconcile_since_ms:
@@ -110,18 +116,31 @@ jobs:
           path: notice-ci
           persist-credentials: false
 
-      - name: Verify dist integrity
+      - name: Verify fresh private dist integrity and provenance
         env:
           EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          EXPECTED_BUILD_RUN_ID: ${{ inputs.expected_build_run_id }}
+          EXPECTED_DIST_INDEX_SHA: ${{ inputs.expected_dist_index_sha }}
+          EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          for f in INFO.txt SHA256SUMS dist/index.html dist/SOURCE_COMMIT dist/SMOKE_RESULT.txt; do
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && -z "$ARTIFACT_RUN_ID" ]]
+          [[ "$EXPECTED_BUILD_RUN_ID" =~ ^[0-9]+$ && "$EXPECTED_BUILD_RUN_ID" == "$GITHUB_RUN_ID" ]]
+          [[ "$EXPECTED_DIST_COMMIT" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_DIST_COMMIT" ]]
+          for f in INFO.txt SHA256SUMS ez-theme-dist.tar.gz dist/index.html dist/SOURCE_COMMIT dist/BUILD_RUN_ID dist/SMOKE_RESULT.txt; do
             test -s "$f" || { echo "Missing required file: $f"; exit 1; }
           done
           if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
             test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
           fi
+          test "$(cat dist/BUILD_RUN_ID)" = "$EXPECTED_BUILD_RUN_ID"
+          grep -Fx "run=$EXPECTED_BUILD_RUN_ID" INFO.txt
+          grep -Fx "source_commit=$EXPECTED_SOURCE_COMMIT" INFO.txt
+          [[ "$EXPECTED_DIST_INDEX_SHA" =~ ^[0-9a-f]{64}$ ]]
+          test "$(sha256sum dist/index.html | cut -d' ' -f1)" = "$EXPECTED_DIST_INDEX_SHA"
+          sha256sum -c SHA256SUMS
           echo "=== INFO.txt ==="
           cat INFO.txt
           echo "=== dist/SMOKE_RESULT.txt ==="
@@ -293,7 +312,7 @@ jobs:
           EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
           EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
           VERIFIED_PREVIOUS_DEMO_ID: ${{ steps.previous.outputs.deployment_id }}
-          EXPECTED_RELEASE_KEY: ${{ inputs.expected_release_key }}
+          BLOCKED_PRIOR_RELEASE_KEY: ${{ inputs.blocked_prior_release_key }}
           RECONCILE_SINCE_MS: ${{ inputs.reconcile_since_ms }}
           DEMO_URL: ${{ inputs.demo_url }}
         shell: bash
@@ -382,7 +401,8 @@ jobs:
               [rel, hashlib.sha256(data).hexdigest(), sz] for rel, data, _, sz in entries
           ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
           release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
-          assert release_key == os.environ["EXPECTED_RELEASE_KEY"], "Supplied recovery key does not match the verified private manifest"
+          blocked_prior_key = os.environ["BLOCKED_PRIOR_RELEASE_KEY"].strip()
+          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and blocked_prior_key != release_key, "Fresh recovery may not reuse the previous transaction"
           reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
           assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
           release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
@@ -551,6 +571,7 @@ jobs:
                       # A filtered empty list is not conclusive if metadata has not
                       # been indexed. Read an independent recent project list too.
                       filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact metadata")
+                      earlier = read_project_results({"meta-ezHarkRelease": blocked_prior_key, "limit": "12"}, "previous transaction metadata")
                       recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "bounded project list")
                   except urllib.error.HTTPError as exc:
                       if exc.code not in (429, 500, 502, 503, 504) or n == read_attempts-1:
@@ -561,12 +582,12 @@ jobs:
                   else:
                       # If either listing is truncated we cannot rule out a
                       # duplicate or someone else's candidate. Fail shut.
-                      for label,payload,limit in (("exact",filtered,12),("recent",recent,20)):
+                      for label,payload,limit in (("exact",filtered,12),("previous",earlier,12),("recent",recent,20)):
                           next_cursor=(payload.get("pagination") or {}).get("next")
                           if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
                               raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
                       ids=set()
-                      for row in filtered["deployments"]+recent["deployments"]:
+                      for row in filtered["deployments"]+earlier["deployments"]+recent["deployments"]:
                           assert isinstance(row,dict), "Invalid Vercel deployment record"
                           ident=deploy_identity(row)
                           assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
@@ -584,6 +605,8 @@ jobs:
                           if meta.get("ezHarkRelease")==release_key:
                               assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
                               matched.add(ident)
+                          elif meta.get("ezHarkRelease")==blocked_prior_key or meta.get("ezHarkSource")==source_commit:
+                              raise RuntimeError("Earlier candidate for this source appeared; no fresh create or Hark alias change")
                       if len(matched)>1:
                           raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
                       if matched:
@@ -745,6 +768,8 @@ jobs:
           verify_deployment_file_tree(dep_id, inlined_paths=inlined_paths,
                                       recovery_inline_budget=max_inline_files if recovered_manifest else 0)
           print(f"VERCEL_CANDIDATE_READY deployment={dep_id} release={release_key}", flush=True)
+          observed_id = find_candidate(read_attempts=3)
+          assert observed_id is None or observed_id == dep_id, "Exact receipt changed before Hark alias assignment"
           check_anchor()
           assign_demo_alias(dep_id)
 
