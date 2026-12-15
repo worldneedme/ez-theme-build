@@ -158,13 +158,13 @@ async function verifyPaperBreakpoints(br,base,engine){
     const steps=[];
     for(const width of [480,481,768,769,1440,481]){
       await page.setViewportSize({width,height:900});
-      await page.waitForFunction(({width,n})=>{
+      await page.waitForFunction(({width,n,expectedEdge})=>{
         const el=document.querySelector('.winter-snow-origin.is-active .winter-paper-scene');
         if(innerWidth!==width || !el||el.querySelectorAll('img.winter-paper-art').length!==n)return false;
         const wide=el.getBoundingClientRect().width>=900&&width>768;
-        return el.querySelectorAll('.winter-paper-edge-prop').length===(wide?2:0) &&
+        return (wide?2:0)===expectedEdge && el.querySelectorAll('.winter-paper-edge-prop').length===expectedEdge &&
           Math.abs(el.querySelector('img.winter-scene-tree').getBoundingClientRect().width-(width<=768?15.58:20.7))<.2;
-      },{width,n:width<=768?3:4});
+      },{width,n:width<=768?3:4,expectedEdge:width===1440?2:0});
       const state=await area.evaluate(el=>({art:el.querySelectorAll('img.winter-paper-art').length,edge:el.querySelectorAll('.winter-paper-edge-prop').length}));
       steps.push([width,state.art,state.edge]);
     }
