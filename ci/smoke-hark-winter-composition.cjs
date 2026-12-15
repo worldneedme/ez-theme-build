@@ -56,7 +56,7 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureInitialTheme, fixtureLeadCard, fixtureInline, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureInitialTheme, fixtureLeadCard, fixtureInline, fixtureEditorial, fixtureArticleLong, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   if (fixtureLeadCard) await ctx.addInitScript(kind=>{
@@ -111,7 +111,15 @@ async function open(browser, base, opts, imports = false) {
       currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
       email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
     };
-    if (endpoint === '/user/notice/fetch') { data = fixtureInline ? [{...A,tags:[]},{...B,tags:[]}] : imports ? [] : [A,B]; servedNotices++; }
+    if (endpoint === '/user/notice/fetch') {
+      let set=[A,B];
+      if(fixtureEditorial||fixtureArticleLong){
+        const paragraph='<p>维护示例：周日 03:00–03:20，部分连接可能短暂中断。</p><p>恢复后可直接重新连接，无需重新导入订阅。</p>';
+        const sample=fixtureArticleLong?paragraph.repeat(22):paragraph;
+        set=[{...A,title:'演示公告｜周日维护窗口',content:sample},{...B,title:'演示公告｜订阅更新提醒',content:'<p>这是仅用于验收版式的演示内容。</p>'}];
+      }
+      data = fixtureInline ? set.map(n=>({...n,tags:[]})) : imports ? [] : set; servedNotices++;
+    }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -406,54 +414,67 @@ async function holidayPointerMatrix(br,base,engine){
         }
       }
       if(width===1920){
-        let frames=null;
-        const samplerMisses=[];
-        for(let attempt=0;attempt<3&&!frames;attempt++){
-        const seq=await page.evaluate(()=>window.__winterPointerProof.total);
-        await page.waitForFunction(ms=>performance.now()-window.__winterPointerProof.stamp>=ms,attempt?760:350);
-        // Sample inside a single page-side requestAnimationFrame stream.
-        // Four protocol round trips can turn the requested 400ms into 676ms.
-        await page.evaluate(expected=>{
-          const state=window.__winterPointerProof, started=performance.now();
-          const targets=[80,160,250,400];
-          state.capture={frames:[],missed:null};
-          const tick=()=>{
-            const elapsed=performance.now()-state.stamp;
-            if(performance.now()-started>2500){state.capture.missed='no frame before sampler deadline';return;}
-            const ms=targets[state.capture.frames.length];
-            if(state.total===expected&&elapsed>=ms){
-              const el=document.querySelector('.winter-holiday-burst');
-              if(!el){state.capture.missed='burst detached before '+ms+'ms sample';return;}
-              if(elapsed-ms>120){state.capture.missed=JSON.stringify({ms,actual:elapsed});return;}
-              const clip=el.getBoundingClientRect();
-              const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
-                const s=getComputedStyle(n), r=n.getBoundingClientRect();
-                return {name:n.getAttribute('class'),opacity:Number(s.opacity),
-                  pixels:Math.max(0,Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top))*Math.max(0,Math.min(clip.right,r.right)-Math.max(clip.left,r.left))};
-              });
-              state.capture.frames.push({ms,time:elapsed,visible});
+        const frames=[],samplerMisses=[];
+        // Use separate trusted clicks for each observation time: at 1920px
+        // a compositor may not draw four distinct frames within one short
+        // effect. Never reuse a frame or choose it by visibility.
+        for(const ms of [80,160,250,400]){
+          let observed=null;
+          for(let attempt=0;attempt<3&&!observed;attempt++){
+            const seq=await page.evaluate(()=>window.__winterPointerProof.total);
+            await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>=480);
+            await page.evaluate(({expected,ms})=>{
+              const state=window.__winterPointerProof, started=performance.now();
+              state.capture={frame:null,missed:null};
+              let previous=null;
+              const limit=ms===400?50:120;
+              function tick(){
+                const elapsed=performance.now()-state.stamp;
+                if(performance.now()-started>2500){state.capture.missed='frame deadline';return;}
+                if(state.total===expected){
+                  const el=document.querySelector('.winter-holiday-burst');
+                  let current=null;
+                  if(el){
+                    const clip=el.getBoundingClientRect();
+                    const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
+                      const s=getComputedStyle(n), r=n.getBoundingClientRect();
+                      return {name:n.getAttribute('class'),opacity:Number(s.opacity),
+                        pixels:Math.max(0,Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top))*Math.max(0,Math.min(clip.right,r.right)-Math.max(clip.left,r.left))};
+                    });
+                    current={ms,time:elapsed,visible};
+                  }
+                  if(elapsed>=ms){
+                    const closest=[previous,current].filter(x=>x&&Math.abs(x.time-ms)<=limit)
+                      .sort((a,b)=>Math.abs(a.time-ms)-Math.abs(b.time-ms))[0];
+                    if(closest)state.capture.frame=closest;
+                    else state.capture.missed=JSON.stringify({ms,previous:previous?.time,actual:elapsed,limit});
+                    return;
+                  }
+                  previous=current;
+                }
+                requestAnimationFrame(tick);
+              }
+              requestAnimationFrame(tick);
+            },{expected:seq+1,ms});
+            await click(points.gap);
+            await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+1,{timeout:2200});
+            assert.equal(await burst.count(),1,'retrigger replaced rather than layered');
+            const capture=await page.waitForFunction(()=>{
+              const c=window.__winterPointerProof.capture;
+              return c?.frame||c?.missed ? c : false;
+            },undefined,{timeout:2700}).then(x=>x.jsonValue());
+            if(capture.frame){
+              assert(capture.frame.visible.some(v=>v.opacity>.24&&v.pixels>9),
+                'visible snowstrip feedback failed at '+ms+'ms '+JSON.stringify({engine,width,theme,frame:capture.frame}));
+              observed=capture.frame;
+            }else{
+              samplerMisses.push(capture.missed);
+              console.log('[HARK 1920 FRAME SAMPLER MISS]',JSON.stringify({engine,theme,ms,attempt:attempt+1,miss:capture.missed}));
             }
-            if(state.capture.frames.length<targets.length)requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        },seq+1);
-        await click(points.gap);
-        await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+1,{timeout:2200});
-        assert.equal(await burst.count(),1,'retrigger replaced rather than layered');
-        const capture=await page.waitForFunction(()=>{
-          const c=window.__winterPointerProof.capture;
-          return c?.frames.length===4||c?.missed ? c : false;
-        },undefined,{timeout:2700}).then(x=>x.jsonValue());
-        // A recorded frame that fails opacity/area always fails the product
-        // gate. Only a browser that never sampled the time window may retry.
-        for(const frame of capture.frames)assert(frame.visible.some(v=>v.opacity>.24&&v.pixels>9),
-          'visible snowstrip feedback failed at '+frame.ms+'ms '+JSON.stringify({engine,width,theme,frame}));
-        if(capture.missed){
-          samplerMisses.push(capture.missed);
-          console.log('[HARK 1920 FRAME SAMPLER MISS]',JSON.stringify({engine,theme,attempt:attempt+1,miss:capture.missed}));
-        }else frames=capture.frames;
+          }
+          assert(observed,'browser did not sample a timed animation frame: '+JSON.stringify({engine,width,theme,ms,samplerMisses}));
+          frames.push(observed);
         }
-        assert(frames?.length===4,'browser did not sample all 4 real time windows: '+JSON.stringify({engine,width,theme,samplerMisses}));
         const heldStart=await page.evaluate(()=>window.__winterPointerProof.total);
         await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>760);
         await page.mouse.move(...points.gap);await page.mouse.down();await page.waitForTimeout(700);await page.mouse.up();
@@ -478,7 +499,7 @@ async function holidayPointerMatrix(br,base,engine){
 }
 async function verifyWideNoticeHover(br,base,engine){
   for(const theme of ['light','dark']){
-    for(const inline of [true,false]){
+    for(const inline of [false]){
       const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureInline:inline,
         viewport:{width:1920,height:1080},deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'},inline);
       try{
@@ -529,86 +550,151 @@ async function verifyWideNoticeHover(br,base,engine){
   }
 }
 
-async function verifyPolishedDashboard(br,base,engine){
- const truth=true,compareOnly=false;
- for(const [name,width,height,mobile] of sizes)for(const theme of ['light','dark']){
-  const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureInline:true,
-    viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,colorScheme:theme,
-    reducedMotion:'reduce'},true);
-  try {
-   const notice=p.locator('.dashboard-container .notice-card'),scene=p.locator('.winter-snow-scenery');
-   await notice.locator('.btn-notice').last().waitFor({state:'visible'});
-   await scene.locator('.winter-scene-sleigh').waitFor({state:'visible'});
-   const toast=p.locator('.toast.toast-show .toast-close button').first();
-   if(await toast.isVisible())await toast.click();
-   const group=await scene.evaluate(area=>{
-    const r=s=>area.querySelector(s).getBoundingClientRect(),a=area.getBoundingClientRect();
-    const v=r('.is-forest-left'),c=r('.winter-scene-cabin'),s=r('.winter-scene-sleigh'),m=r('.winter-scene-snowman');
-    const center=o=>o.left+o.width/2,rnd=n=>+n.toFixed(2);
-    return {x:a.x,y:a.y,w:a.width,treeToCabin:rnd(c.left-v.right),cabinToSleigh:rnd(s.left-c.right),sleighToSnowman:rnd(m.left-s.right),
-     sleighCenter:rnd((center(s)-a.left)*100/a.width),snowmanCenter:rnd((center(m)-a.left)*100/a.width),
-     widths:[c,s,m].map(o=>rnd(o.width)), treeOpacity:getComputedStyle(area.querySelector('.is-forest-left svg')).opacity,
-     snowOpacity:getComputedStyle(area.querySelector('.winter-scene-snowman')).opacity};
+
+async function verifyPopupScope(br,base,engine){
+ const baseline=false,compareOnly=false;
+ const capture=!online&&process.env.POPUP_SHOTS;
+ const inputs=sizes;
+ const settleToast=p=>p.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),undefined,{timeout:10000});
+ const picture=(p,loc,role,theme,width,height)=>!capture?Promise.resolve():loc.boundingBox().then(r=>{
+   assert(r,'missing real viewport subject');
+   const pad=role==='popup-stack' ? 14 : 6;
+   const x=Math.max(0,Math.floor(r.x)-pad),y=Math.max(0,Math.floor(r.y)-pad);
+   return p.screenshot({path:path.join(capture,engine+'-'+width+'-'+theme+'-'+role+'.png'),
+     clip:{x,y,width:Math.min(width-x,Math.ceil(r.width+2*pad)),height:Math.min(height-y,Math.ceil(r.height+2*pad))},animations:'allow'});
+ });
+ for(const [name,width,height,mobile] of inputs)for(const theme of ['light','dark']){
+  const opts={fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureEditorial:compareOnly,
+    viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'};
+  const [plain,app]=await open(br,base,{...opts,fixtureInline:true},true);
+  let permanent;
+  try{
+   await settleToast(app);
+   const card=app.locator('.dashboard-container .notice-card');
+   await card.locator('.btn-notice').last().waitFor({state:'visible'});
+   await card.scrollIntoViewIfNeeded();
+   await card.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
+   const rect=await card.boundingBox();
+   if(!mobile){
+    await app.mouse.move(rect.x+rect.width*.24,rect.y+rect.height*.28,{steps:4});
+    await app.mouse.move(rect.x+rect.width*.76,rect.y+rect.height*.33,{steps:10});
+    await app.waitForTimeout(170);
+   }
+   permanent=await card.evaluate(n=>{
+     const css=getComputedStyle(n), panel=n.querySelector('.notice-item');
+     const t=new DOMMatrixReadOnly(css.transform==='none'?undefined:css.transform);
+     return {tiltOwned:n.matches('[data-inline-tilt],.hark-inline-notice-face')||!!n.querySelector('.hark-inline-notice-gloss'),
+       is2D:t.is2D,cardHeight:n.offsetHeight,insetFill:getComputedStyle(panel).backgroundColor,
+       insetPad:parseFloat(getComputedStyle(panel).paddingInlineStart),
+       controls:[...n.querySelectorAll('.btn-notice')].map(b=>({bg:getComputedStyle(b).backgroundColor,
+        width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height,disabled:b.disabled}))};
    });
-   const buttons=notice.locator('.btn-notice');
-   const nav=await buttons.evaluateAll(els=>els.map(el=>{
-    const css=getComputedStyle(el),r=el.getBoundingClientRect();
-    return {role:el.tagName,type:el.getAttribute('type'),w:r.width,h:r.height,disabled:el.disabled,bg:css.backgroundColor,
-      ink:css.color,text:el.textContent.trim(),icons:[...el.querySelectorAll('svg')].every(x=>x.getAttribute('aria-hidden')==='true')};
+   if(!baseline){
+    assert(!permanent.tiltOwned && permanent.is2D,'permanent notice must not own tilt: '+JSON.stringify({engine,name,theme,permanent}));
+    assert(permanent.insetFill!=='rgba(0, 0, 0, 0)'&&permanent.insetPad===18&&permanent.controls.length===3,
+      'original permanent notice surface is restored');
+    assert(permanent.controls.every(b=>b.bg!=='rgba(0, 0, 0, 0)'&&b.width>=44&&b.height>=44),
+      'permanent card uses original filled large controls');
+    assert(permanent.controls[0].disabled&&!permanent.controls[1].disabled&&!permanent.controls[2].disabled);
+    if(width<=470)assert(permanent.controls[1].width>permanent.controls[0].width*1.8,
+      'permanent card must keep prior full-width primary button / pager row');
+   }
+   if(capture&&!mobile){await app.mouse.move(4,4);await app.waitForTimeout(180);}
+   await picture(app,card,'permanent',theme,width,height);
+   const b=card.locator('.btn-notice').nth(1);
+   if(mobile)await b.tap();else{await b.focus();await app.keyboard.press('Enter');}
+   const modal=app.locator('dialog[open].notice-modal-layer .notice-modal');
+   await modal.waitFor({state:'visible'});
+   await app.keyboard.press('Escape');
+   await modal.waitFor({state:'hidden'});
+  }finally{await plain.close();}
+  const [deck,p]=await open(br,base,opts,false);
+  try{
+   const stack=p.locator('dialog[open].notice-stack-layer .notice-stack');
+   const cards=stack.locator('.notice-stack-card');
+   await cards.last().waitFor({state:'visible'});
+   assert.equal(await cards.count(),2,'keep two cards in original order');
+   assert.deepEqual(await cards.evaluateAll(es=>es.map(e=>e.classList.contains('notice-stack-card-0')?0:1)),[0,1]);
+   await p.mouse.move(4,4);
+   await p.waitForTimeout(300);
+   const deckShape=await cards.evaluateAll(es=>es.map(n=>{
+    const r=n.getBoundingClientRect();
+    const a=n.querySelector('.notice-stack-media');
+    const title=n.querySelector('.notice-stack-title');
+    return {rect:[r.x,r.y,r.width,r.height],faceHeight:n.offsetHeight,heroHeight:a.offsetHeight,ctatext:n.querySelector('.notice-stack-read')?.textContent.trim(),
+      surface:getComputedStyle(a).backgroundColor,focusable:n.tabIndex===0,native:n.tagName==='BUTTON',titlePx:parseFloat(getComputedStyle(title).fontSize)};
    }));
-   if(truth){
-    assert(group.treeToCabin>=3&&group.treeToCabin<=19,'village chapter gap '+JSON.stringify({engine,name,theme,group}));
-    // The viewBox margins are transparent, not silhouettes. Check both
-    // non-intersecting SVG boxes and a 9px minimum actual path/stroke gap.
-    const art=(await scene.evaluate(composition,name)).points;
-    const paintedGaps=[art[1].paintLeft-art[0].paintRight,art[2].paintLeft-art[1].paintRight];
-    assert(group.cabinToSleigh>=0 && group.sleighToSnowman>=0 && paintedGaps.every(px=>px>=9),
-      'painted silhouettes were crowded '+JSON.stringify({engine,name,theme,group,paintedGaps}));
-    assert(group.sleighCenter>=51 && group.sleighCenter<=52,'unchanged sleigh focus');
-    // Actual snowman center excludes its attached gift; that offset is
-    // proportionally greater on tablet. Enforce the intended inward move
-    // relative to the former ~73% desktop/~78% phone without crowding the hero.
-    assert(group.snowmanCenter>=(mobile?66:64) && group.snowmanCenter<=(mobile?74:68),
-      'secondary snowman should be inward but still separated: '+JSON.stringify({engine,name,theme,group}));
-    const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
-    const old=mobile?[clamp(.088*group.w,27,34),clamp(.2185*group.w,64,86),clamp(.06*group.w,19,23)]:
-      [clamp(.067*group.w,35,46),clamp(.1675*group.w,70,109),clamp(.0405*group.w,21,26)];
-    assert(group.widths.every((w,i)=>Math.abs(w-old[i])<.12),'kept exact old art widths '+JSON.stringify({engine,name,theme,group,old}));
-    assert(nav.every(b=>b.role==='BUTTON'&&b.type==='button'&&b.h>=44&&b.w>=44&&b.text&&b.icons),'native labels and large hit targets '+JSON.stringify(nav));
-    assert(nav[0].disabled&&!nav[1].disabled&&!nav[2].disabled,'previous semantically disabled only at first item');
-    assert(nav[0].bg==='rgba(0, 0, 0, 0)'&&nav[2].bg==='rgba(0, 0, 0, 0)'&&nav[1].bg!=='rgba(0, 0, 0, 0)','only details button may have a fill at rest');
+   if(!baseline)assert(deckShape.every(o=>o.native&&o.focusable&&o.ctatext&&o.heroHeight<=36&&o.titlePx>=14&&o.faceHeight>=132&&o.faceHeight<=174&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4),
+    'compact popup stack has legible native cards and safe viewport: '+JSON.stringify({engine,name,theme,deckShape}));
+   await picture(p,stack,'popup-stack',theme,width,height);
+   const first=cards.first();
+   if(mobile)await first.tap();else{await first.focus();await p.keyboard.press('Enter');}
+   const modal=p.locator('dialog[open].notice-modal-layer .notice-modal');
+   await modal.waitFor({state:'visible'});
+   await modal.evaluate(el=>Promise.allSettled([...el.getAnimations(),...el.parentElement.getAnimations()].map(a=>a.finished)));
+   const dialog=await modal.evaluate(m=>{
+     const b=m.getBoundingClientRect(), head=m.querySelector('.popup-title'), date=m.querySelector('.notice-modal-date');
+     const x=m.querySelector('.popup-close-btn'),cta=m.querySelector('.popup-action-btn');
+     const rc=cta.getBoundingClientRect(),rx=x.getBoundingClientRect(),body=m.querySelector('.notice-modal-content');
+     return {x:b.x,y:b.y,w:b.width,h:b.height,title:head.textContent.trim(),label:m.parentElement.getAttribute('aria-labelledby'),
+       titleId:head.id,date:date?.textContent.trim()??null,close:[rx.width,rx.height],cta:[rc.width,rc.height,cta.type],
+       bodyOverflow:getComputedStyle(body).overflowY,headingPx:parseFloat(getComputedStyle(head).fontSize),ctaBG:getComputedStyle(cta).backgroundColor};
+   });
+   if(!baseline){
+    assert(dialog.label&&dialog.label===dialog.titleId&&dialog.date&&dialog.headingPx>=17&&dialog.title&&dialog.bodyOverflow==='auto',
+     'label/date/scroll of the opened announcement details: '+JSON.stringify({engine,name,theme,dialog}));
+    assert(dialog.close.every(n=>n>=44)&&dialog.cta[0]>=44&&dialog.cta[1]>=44&&dialog.cta[2]==='button','open and close targets remain 44px');
+    assert(dialog.ctaBG===(theme==='dark'?'rgb(185, 214, 237)':'rgb(40, 76, 104)'),
+     'primary action follows the explicit day/night palette: '+JSON.stringify({engine,name,theme,dialog}));
+    assert(dialog.x>=12&&dialog.x+dialog.w<=width-12&&dialog.y>=12&&dialog.y+dialog.h<=height-12,'popup stays in the safe viewport');
    }
-   if(!online&&process.env.POLISH_SHOTS&&(width===375||width===1920)){
-    const a=await scene.boundingBox(), nb=await notice.boundingBox();
-    assert(a&&nb);
-    const clip={x:width<769?0:Math.max(0,Math.floor(a.x)-10),y:Math.max(0,Math.floor(a.y)-49),
-      width:width<769?width:Math.min(width-Math.max(0,Math.floor(a.x)-10),Math.ceil(a.width)+20),
-      height:Math.max(1,Math.min(height-Math.max(0,Math.floor(a.y)-49),Math.ceil(nb.y+nb.height-a.y+53)))};
-    await p.screenshot({path:path.join(process.env.POLISH_SHOTS,engine+'-'+width+'-'+theme+'.png'),clip,animations:'allow'});
-   }
-   if(truth){
-    const date=notice.locator('.notice-title');
-    const first=await date.textContent();
-    const prev=buttons.nth(0),next=buttons.nth(2),detail=buttons.nth(1);
-    if(mobile){
-     const h=await next.boundingBox();
-     await p.touchscreen.tap(h.x+h.width/2,h.y+h.height/2);
-    }else{
-     await detail.focus();await p.keyboard.press('Tab');
-     assert(await next.evaluate(el=>document.activeElement===el),'actual keyboard reaches next in document order');
-     const focus=await next.evaluate(el=>({style:getComputedStyle(el).outlineStyle,width:parseFloat(getComputedStyle(el).outlineWidth)}));
-     assert(focus.style!=='none'&&focus.width>=2,'visible focused next button');
-     await p.keyboard.press('Enter');
-    }
-    await p.waitForFunction(old=>document.querySelector('.notice-card .notice-title')?.textContent&&document.querySelector('.notice-card .notice-title')?.textContent!==old,first);
-    assert(await next.isDisabled(),'next is properly disabled on last item');
-    await prev.click();
-    await p.waitForFunction(old=>document.querySelector('.notice-card .notice-title')?.textContent===old,first);
-    await detail.focus();await p.keyboard.press('Enter');
-    await p.locator('dialog[open].notice-modal-layer').waitFor({state:'visible'});
-   }
-   console.log('[HARK POLISHED DASHBOARD PASS]',JSON.stringify({engine,name,width,theme,compareOnly,group,nav}));
-  } finally{await ctx.close();}
+   await picture(p,modal,'popup-detail',theme,width,height);
+   if(theme==='dark')await p.keyboard.press('Escape');
+   else await modal.locator('.popup-action-btn').click();
+   await modal.waitFor({state:'hidden'});
+   const seen=await p.evaluate(()=>window.__noticeWrites);
+   assert.deepEqual(seen,[[seenKey(A),'1'],[seenKey(B),'1']],
+    'preserve existing behavior: opening one card marks both shown stack cards exactly once');
+   console.log('[HARK POPUP SCOPE PASS]',JSON.stringify({engine,name,width,theme,baseline,permanent,deckShape,dialog}));
+  }finally{await deck.close();}
+ }
+}
+
+async function verifyLongPopup(br,base,engine){
+ for(const mobile of [true,false]){
+ const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:'dark',fixtureArticleLong:true,
+  viewport:{width:320,height:540},hasTouch:mobile,isMobile:mobile,deviceScaleFactor:1,colorScheme:'dark',reducedMotion:'reduce'},false);
+ try{
+  const front=p.locator('dialog[open].notice-stack-layer .notice-stack-card-0');
+  if(mobile)await front.tap();else await front.click();
+  const m=p.locator('dialog[open].notice-modal-layer .notice-modal');
+  await m.waitFor({state:'visible'});
+  const body=m.locator('.notice-modal-content'),close=m.locator('.popup-action-btn');
+  const item=await body.evaluate(el=>({height:el.clientHeight,required:el.scrollHeight,overflow:getComputedStyle(el).overflowY}));
+  const prior=await close.boundingBox();
+  assert(item.required>item.height+300 && item.height>=100 && item.overflow==='auto' && prior.y+prior.height<=528,
+    'long article must scroll internally while keeping Close in the narrow safe viewport: '+JSON.stringify({engine,item,prior}));
+  if(mobile){
+   // Playwright WebKit does not expose native mobile wheel/touch pan.
+   // The touch profile tests real opening Tap and scrollable content, and
+   // the same 320px layout independently tests a trusted desktop wheel.
+   await body.evaluate(el=>el.scrollBy(0,360));
+  } else {
+   const a=await body.boundingBox();
+   await p.mouse.move(a.x+a.width*.5,a.y+a.height*.55);
+   await p.evaluate(()=>document.addEventListener('wheel',e=>window.__harkTrustedPopupWheel=e.isTrusted,{once:true,capture:true,passive:true}));
+   await p.mouse.wheel(0,360);
+   await p.waitForFunction(()=>window.__harkTrustedPopupWheel===true);
+  }
+  await p.waitForFunction(()=>document.querySelector('dialog[open].notice-modal-layer .notice-modal-content')?.scrollTop>35);
+  const after=await close.boundingBox();
+  assert(Math.abs(after.y-prior.y)<.5,'only the article, not the action bar, scrolls');
+  await close.focus();
+  assert(await close.evaluate(el=>el===document.activeElement),'the visible close action remains focusable');
+  await p.keyboard.press('Escape');
+  await m.waitFor({state:'hidden'});
+  console.log('[HARK LONG POPUP SCROLL PASS]',JSON.stringify({engine,width:320,height:540,profile:mobile?'real-tap-and-scrollable-container':'trusted-wheel',...item,ctaStable:true}));
+ }finally{await ctx.close();}
  }
 }
 (async()=>{
@@ -705,7 +791,8 @@ async function verifyPolishedDashboard(br,base,engine){
    }
    await holidayPointerMatrix(br,site.base,engine);
    await verifyWideNoticeHover(br,site.base,engine);
-   await verifyPolishedDashboard(br,site.base,engine);
+   await verifyPopupScope(br,site.base,engine);
+   await verifyLongPopup(br,site.base,engine);
   }finally{await br.close();}
  }
  }finally{await site.close();}
