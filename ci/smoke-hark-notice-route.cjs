@@ -909,7 +909,7 @@ async function winterScene(browser,base,engine,round) {
       assert.equal(await enabled.getAttribute('aria-hidden'),'true');
       assert.equal(await enabled.locator('.ws-xmas-snowman').count(),1);
       assert.equal(await enabled.locator('.ws-xmas-star').count(),1);
-      assert.equal(await enabled.locator('.winter-scene-gift').count(), mobile ? 0 : 1);
+      assert.equal(await enabled.locator('.winter-scene-gift:visible').count(),0,'separate support-gift is hidden; keep the present bag inside the hero');
       assert.equal(await enabled.locator('.winter-scene-sleigh').count(),1);
       assert.equal(await enabled.locator('.winter-scene-lantern').count(),0);
       assert.equal(await enabled.locator('.winter-scene-sleigh').evaluate(e=>getComputedStyle(e).animationName),'none');
@@ -946,13 +946,13 @@ async function winterScene(browser,base,engine,round) {
           if(p.x>598)break;
         }
         const props=[...el.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-sleigh,.winter-scene-snowman,.winter-scene-gift')];
-        const distances=props.map(prop=>{
+        const distances=props.filter(prop=>prop.getBoundingClientRect().width>0).map(prop=>{
           const b=prop.getBBox();
           const foot=new DOMPoint(b.x+b.width/2,b.y+b.height).matrixTransform(prop.getScreenCTM());
           const nearest=ridge.reduce((a,b)=>Math.abs(b.x-foot.x)<Math.abs(a.x-foot.x)?b:a);
           return {kind:prop.classList[0],delta:+(foot.y-nearest.y).toFixed(2)};
         });
-        const slots=[...el.querySelectorAll('.winter-scene-slot')];
+        const slots=[...el.querySelectorAll('.winter-scene-slot')].filter(slot=>slot.getBoundingClientRect().height>0);
         const contact=slots.map(slot=>{
           const snow=getComputedStyle(slot,'::before'), shadow=getComputedStyle(slot,'::after');
           return {moundContent:snow.content,shadow:parseFloat(shadow.height),
@@ -960,9 +960,10 @@ async function winterScene(browser,base,engine,round) {
             snowPointer:snow.pointerEvents,shadowPointer:shadow.pointerEvents,
             snowMotion:snow.animationName,shadowMotion:shadow.animationName};
         });
-        return {distances,contact};
+        return {distances,contact,width:innerWidth};
       });
-      for(const type of ['tree','cabin','sleigh','snowman']) assert(grounding.distances.some(x=>x.kind==='winter-scene-'+type),type+' not measured');
+      assert.equal(grounding.distances.filter(x=>x.kind==='winter-scene-tree').length,grounding.width<=480?0:1,'only wider screens retain one tree');
+      for(const type of ['cabin','sleigh','snowman']) assert(grounding.distances.some(x=>x.kind==='winter-scene-'+type),type+' not measured');
       assert(grounding.distances.every(x=>x.delta>=-1.75 && x.delta<=4.5),
         'painted feet must meet the upper snow band: '+JSON.stringify(grounding.distances));
       assert(grounding.contact.every(x=>x.moundContent==='none' && Math.abs(x.shadow-1.65)<.15 &&

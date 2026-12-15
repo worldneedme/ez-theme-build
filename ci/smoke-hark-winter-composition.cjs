@@ -143,7 +143,7 @@ async function open(browser, base, opts, imports = false) {
   } catch (e) { await ctx.close(); throw e; }
 }
 const sizes=[
- ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-430',430,932,true],
+ ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-390',390,844,true], ['phone-430',430,932,true],
  ['tablet-820',820,1180,false], ['desktop-1280',1280,900,false], ['desktop-1440',1440,900,false], ['desktop-1920',1920,1080,false]
 ];
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
@@ -213,7 +213,8 @@ async function holidayPointerMatrix(br,base,engine){
     const card=document.querySelector('.dashboard-container .welcome-card').getBoundingClientRect();
     const strip=root.querySelector('.winter-snow-scenery').getBoundingClientRect();
     return {
-      tree:center(t), cabin:center(c), sleigh:center(s), snowman:center(m),
+      tree:t.width ? center(t) : null, cabin:center(c), sleigh:center(s), snowman:center(m),
+      gapRight:[(s.right+m.left)*.5,s.top+s.height*.49],
       gap:[(c.right+s.left)*.5,s.top+s.height*.49],
       ridge:[(c.right+s.left)*.5,Math.min(card.top+2,strip.top+5)],
       outside:[card.left+card.width*.55,card.top+32],
@@ -253,12 +254,14 @@ async function holidayPointerMatrix(br,base,engine){
       const scope=await active.evaluate(e=>{
         const art=e.querySelector('.winter-snow-scenery');
         return {pick:[...art.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-sleigh,.winter-scene-snowman')]
+          .filter(n=>n.getBoundingClientRect().width>0)
           .map(n=>[n.classList[0],Number(getComputedStyle(n).opacity),!!n.closest('.is-forest-right')]), pointer:getComputedStyle(art).pointerEvents,
           aria:e.getAttribute('aria-hidden')};
       });
       assert.equal(scope.pointer,'none');assert.equal(scope.aria,'true');
       const weight={'winter-scene-cabin':.86,'winter-scene-sleigh':1,'winter-scene-snowman':.83};
-      assert(scope.pick.every(([kind,a,far])=>Math.abs(a-(kind==='winter-scene-tree'?(far ? .52 : .76):weight[kind]))<.001),
+      assert.equal(scope.pick.length,width<=480?3:4,'three separate phone subjects and one tree on wider screens');
+      assert(scope.pick.every(([kind,a,far])=>!far&&Math.abs(a-(kind==='winter-scene-tree'?.66:weight[kind]))<.001),
         'sleigh stays at full contrast while the real forest and snowman recede: '+JSON.stringify(scope.pick));
       // Real fixed underlying button clipped to the selected gap + a neighboring
       // non-button banner fixture; both must receive trusted clicks without art.
@@ -366,7 +369,7 @@ async function holidayPointerMatrix(br,base,engine){
       }
       // Each view gets a real peripheral tap. At narrow/desktop extremes
       // cover every figure and the open snow between them in both themes.
-      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'] : [theme==='light'?'cabin':'gap'];
+      const names=width===320||width>=1440 ? ['tree','cabin','gap','gapRight','snowman','sleigh','ridge'].filter(k=>points[k]) : [theme==='light'?'gap':'gapRight'];
       const tested=[];
       for(const id of names){
         const stamp=await page.evaluate(()=>window.__winterPointerProof.stamp);
@@ -485,6 +488,7 @@ async function holidayPointerMatrix(br,base,engine){
       await burst.waitFor({state:'detached',timeout:1300});
       await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>350);
       const count=await page.evaluate(()=>window.__winterPointerProof.total);
+      await page.waitForFunction(()=>matchMedia('(prefers-reduced-motion: reduce)').matches&&!!document.querySelector('.winter-snow-origin.is-christmas.is-paused'));
       await click(points.gap);
       await active.locator('.winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
       assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),count+1,'reduced-motion tap must give a stationary visual cue');
@@ -726,21 +730,29 @@ async function verifyLongPopup(br,base,engine){
       if(checks){
         assert.deepEqual([x.darkClass,x.palette],[theme==='dark',theme==='dark'?'#c16872':'#a84b53']);
         assert(x.decorative&&x.fits&&x.closestHeader,'must render on original dashboard, without overflow or intercepting clicks');
-        // Independent check against the exact currently shipped CSS and its measured path envelope.
-        // These are the prior version's measurements, not computed from the new SVG's outer width.
-        const w=x.scene.w;
-        const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-        const before=mobile ? [clamp(.105*w,32,40),clamp(.26*w,76,102),clamp(.071*w,22,27)] :
-          [clamp(.08*w,42,55),clamp(.20*w,84,130),clamp(.048*w,25,31)];
+        // Anchor dimensions to approved 48ec5aed, not to the old full-size
+        // art. This release disperses subjects without enlarging them.
+        const w=x.scene.w,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+        const prior=mobile ? [clamp(.088*w,27,34),clamp(.2185*w,64,86),clamp(.06*w,19,23)] :
+          [clamp(.067*w,35,46),clamp(.1675*w,70,109),clamp(.0405*w,21,26)];
         const inkWidthFactor=[.860,.932,.846],inkHeightFactor=[.619,.282,.927];
         for(const [i,prop] of x.points.entries()){
-          const movement=[prop.width/before[i],prop.inkWidth/(before[i]*inkWidthFactor[i]),prop.inkHeight/(before[i]*inkHeightFactor[i])];
-          assert(movement.every(value=>value>=.78&&value<=.9),
-            'each actual subject must visibly shrink on both axes without becoming unreadable: '+JSON.stringify({prop,movement,before,w,name,theme}));
+          const motion=[prop.width/prior[i],prop.inkWidth/(prior[i]*inkWidthFactor[i]),prop.inkHeight/(prior[i]*inkHeightFactor[i])];
+          assert(motion.every(n=>i===1?Math.abs(n-1)<=.035:n>=.89&&n<=1.025),
+            'hero must stay the shipped size and supporting art cannot enlarge: '+JSON.stringify({prop,motion,prior,w,name,theme}));
         }
         assert(c.width*1.75<s.width && m.width<c.width*.82,'sleigh leads; cabin bigger than snowman');
         assert(c.height<m.height*1.75 && s.height<m.height*1.3, 'avoid oversized character beside the snowman');
-        assert(gap.every(n=>n>=9),'painted props need separated silhouettes: '+JSON.stringify(gap));
+        assert(gap.every(n=>n>=24),'painted props need genuinely separate silhouettes: '+JSON.stringify(gap));
+        const visibleTrees=x.trees.filter(r=>r[1]>r[0]);
+        assert.equal(visibleTrees.length,width<=480?0:1,'only the intentional tree remains visible on wide screens');
+        const left=Math.min(c.paintLeft,...visibleTrees.map(r=>r[0])),right=m.paintRight;
+        const span=(right-left)/x.scene.w;
+        if(width<=480) {
+          assert(left-x.scene.x>=45&&x.scene.x+x.scene.w-right>=40,'room at both mobile ends');
+          assert(span>=.60&&span<=.72,'disperse, but do not fill the whole mobile line');
+          assert(c.relativeCenter>=22.8&&c.relativeCenter<=23.2&&m.relativeCenter>=80.3&&m.relativeCenter<=80.7,'measured mobile anchors');
+        }
         assert(x.points.every(v=>v.delta>=-1.75 && v.delta<=4.5 && v.paintBottom<=x.closestHeader.y+3&&v.paintTop>=0),
           'feet and original content clearance '+JSON.stringify({engine,name,theme,scene:x.scene,card:x.closestHeader,points:x.points}));
         assert(x.points.every(v=>v.paintLeft>=16&&v.paintRight<=width-16),'conservative narrow-device viewport safe-edge clearance exceeded');
