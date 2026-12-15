@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { inspectPaperArt, assertPaperMetrics, verifyPaperPayload } = require('./paper-winter-inspect.cjs');
+const { inspectPaperArt, assertPaperMetrics, verifyPaperPayload } = require('./paper-winter-inspect-drain.cjs');
 const { chromium, webkit } = require(process.env.NOTICE_PLAYWRIGHT ||
   path.join(process.env.RUNNER_TEMP, 'ez-faq-playwright/node_modules/playwright'));
 
@@ -858,7 +858,19 @@ async function verifyStarSnowContinuous(br,base,engine){
           return paper?.querySelectorAll('img').length===(innerWidth<=768?3:4)&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
             !document.body.classList.contains('theme-switching');
         },undefined,{timeout:7000});
-        assertPaperMetrics(await scenery.evaluate(inspectPaperArt),theme==='dark'?'light':'dark',width);
+        // Vue may replace the scenery during async image decode after a
+        // theme toggle. Require a fresh stable pose on the current live node.
+        await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});
+        let switched;
+        for(let attempt=1;attempt<=3;attempt++){
+          try { switched=await scenery.evaluate(inspectPaperArt); break; }
+          catch(error){
+            if(attempt===3 || !String(error.message).includes('HARK_PAPER_SCENE_DETACHED')) throw error;
+            console.log('[HARK PAPER SCENE RESAMPLED]',JSON.stringify({engine,width,started:theme,attempt}));
+            await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});
+          }
+        }
+        assertPaperMetrics(switched,theme==='dark'?'light':'dark',width);
         await toggle.click();
         await page.waitForFunction(want=>document.documentElement.classList.contains('dark-theme')===want,theme==='dark');
         await page.waitForFunction(()=>{

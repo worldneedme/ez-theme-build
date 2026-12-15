@@ -798,6 +798,8 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
             inert:getComputedStyle(node).pointerEvents==='none',
             visible:rect.width>0&&rect.height>0,
           };
+          const mark=node.querySelector('.winter-holiday-touch-mark');
+          window.__hxEffect.origin=[parseFloat(mark?.style.getPropertyValue('--ws-h-x')),parseFloat(mark?.style.getPropertyValue('--ws-h-y'))];
           window.__hxEffect.latest=[...node.querySelectorAll('svg')].map(n=>({
             kind:n.getAttribute('class'), pointer:getComputedStyle(n).pointerEvents, aria:n.getAttribute('aria-hidden')
           }));
@@ -827,7 +829,9 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     await p.waitForFunction(()=>window.__hxEffect.count===1,undefined,{timeout:2200});
     // Snapshot in the browser as the layer mounts. A slow CI protocol
     // roundtrip may arrive after the finite cue legitimately expires.
-    const protectedEvent=await p.evaluate(()=>({mount:window.__hxEffect.protectedMount,icons:window.__hxEffect.latest}));
+    const protectedEvent=await p.evaluate(()=>({mount:window.__hxEffect.protectedMount,icons:window.__hxEffect.latest,origin:window.__hxEffect.origin}));
+    assert(protectedEvent.origin?.every((v,i)=>Math.abs(v-[x,y][i])<=2),
+      'the first counted batch belongs to the protected click, not an earlier paint');
     assert.deepEqual(protectedEvent.mount,{global:true,inert:true,visible:true},
       'a real interactive click also emits one visible inert global effect');
     assert(protectedEvent.icons.some(i=>i.kind==='is-sock'));
@@ -1044,9 +1048,32 @@ async function winterScene(browser,base,engine,round) {
       await toggle.click();
       await p.waitForFunction(d=>document.documentElement.classList.contains('dark-theme')===d,measured.darkClass);
       const grounding={distances:measured.points.map(o=>({kind:o.k,delta:o.delta}))};
+      // Queued visual paints are asynchronous. "No attached layer yet" does not
+      // mean the preceding legitimate click has painted and drained. Witness
+      // its actual coordinates before the next observer starts counting.
+      await p.evaluate(({x,y})=>{
+        window.__winterUnderlayCue=null;
+        const samePosition = el => {
+          const mark=el.querySelector('.winter-holiday-touch-mark');
+          return mark && Math.abs(parseFloat(mark.style.getPropertyValue('--ws-h-x'))-x)<=2 &&
+            Math.abs(parseFloat(mark.style.getPropertyValue('--ws-h-y'))-y)<=2;
+        };
+        const observer=new MutationObserver(records=>{
+          for(const record of records) for(const el of record.addedNodes){
+            if(el instanceof Element && el.matches('.winter-holiday-burst.is-global-festive') && samePosition(el)){
+              window.__winterUnderlayCue=el;
+              observer.disconnect();
+              return;
+            }
+          }
+        });
+        observer.observe(document.body,{childList:true,subtree:true});
+      },snapshot.point);
       if (mobile) await p.touchscreen.tap(snapshot.point.x,snapshot.point.y);
       else await p.mouse.click(snapshot.point.x,snapshot.point.y);
       await p.waitForFunction(()=>window.__winterTap===1);
+      await p.waitForFunction(()=>!!window.__winterUnderlayCue,undefined,{timeout:3000});
+      await p.waitForFunction(()=>!window.__winterUnderlayCue.isConnected,undefined,{timeout:2400});
       assert.equal(await enabled.locator('.winter-burst-particle').count(),0);
       const festiveTap = await verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine});
       await pickRoute('dashboard','?christmas=0');
