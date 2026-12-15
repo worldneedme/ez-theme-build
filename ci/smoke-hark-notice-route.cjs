@@ -817,9 +817,14 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     assert.equal(await p.evaluate(()=>window.__hxEffect.count),0,'drag before returning to the original pixel must not emit');
     if(reduce) {
       await clickIt();
-      assert.equal(await burst.count(),0,'reduced motion must never create a batch');
-      assert.equal(await p.evaluate(()=>window.__hxEffect.count),0);
-      return {variant:'reindeer',particles:0,reduce:true,controls:true,drag:mobile&&engine==='webkit'?'pointer-guard':'native'};
+      await enabled.locator('.winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
+      const still=await burst.evaluate(e=>({static:e.classList.contains('is-still'),items:[...e.querySelectorAll('svg,.winter-holiday-touch-mark')]
+        .map(x=>[getComputedStyle(x).animationName,Number(getComputedStyle(x).opacity),getComputedStyle(x).pointerEvents])}));
+      assert(still.static&&still.items.length===2&&still.items.every(i=>i[0]==='none'&&i[1]>=.9&&i[2]==='none'),
+        'reduced-motion tap gives a single visibly static cue, never animated '+JSON.stringify(still));
+      assert.equal(await p.evaluate(()=>window.__hxEffect.count),1);
+      await burst.waitFor({state:'detached',timeout:1600});
+      return {variant:'reindeer',particles:0,staticCue:true,reduce:true,controls:true,drag:mobile&&engine==='webkit'?'pointer-guard':'native'};
     }
     // Two immediate genuine releases => one batch, not a synthetic double trigger.
     if (mobile) { await clickIt(); await clickIt(); }

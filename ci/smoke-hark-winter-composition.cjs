@@ -56,7 +56,7 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureInitialTheme, fixtureLeadCard, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureInitialTheme, fixtureLeadCard, fixtureInline, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   if (fixtureLeadCard) await ctx.addInitScript(kind=>{
@@ -111,7 +111,7 @@ async function open(browser, base, opts, imports = false) {
       currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
       email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
     };
-    if (endpoint === '/user/notice/fetch') { data = imports ? [] : [A,B]; servedNotices++; }
+    if (endpoint === '/user/notice/fetch') { data = fixtureInline ? [{...A,tags:[]},{...B,tags:[]}] : imports ? [] : [A,B]; servedNotices++; }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -136,7 +136,7 @@ async function open(browser, base, opts, imports = false) {
 }
 const sizes=[
  ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-430',430,932,true],
- ['tablet-820',820,1180,false], ['desktop-1280',1280,900,false], ['desktop-1440',1440,900,false]
+ ['tablet-820',820,1180,false], ['desktop-1280',1280,900,false], ['desktop-1440',1440,900,false], ['desktop-1920',1920,1080,false]
 ];
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
 const captures=process.env.WINTER_MATRIX_CAPTURES;
@@ -225,7 +225,13 @@ async function holidayPointerMatrix(br,base,engine){
       const click=([x,y])=>mobile?page.touchscreen.tap(x,y):page.mouse.click(x,y);
       const burst=active.locator('.winter-holiday-burst');
       await active.evaluate(root=>{
-        window.__winterPointerProof={total:0,protect:0,stamp:0,items:[]};
+        window.__winterPointerProof={total:0,protect:0,stamp:0,items:[],contacts:[]};
+        for(const type of ['pointerdown','pointerup','pointercancel','contextmenu','scroll']){
+          document.addEventListener(type,e=>{
+            if(window.__winterPointerProof.contacts.length>80)window.__winterPointerProof.contacts.shift();
+            window.__winterPointerProof.contacts.push([type,e.clientX??null,e.clientY??null,e.isTrusted,e.target?.classList?.value??null]);
+          },{capture:true,passive:true});
+        }
         const state=window.__winterPointerProof;
         window.__winterPointerTapEvents=new MutationObserver(records=>{
           for(const rec of records) for(const n of rec.addedNodes) if(n.nodeType===1&&n.matches('.winter-holiday-burst')){
@@ -333,7 +339,7 @@ async function holidayPointerMatrix(br,base,engine){
       }
       // Each view gets a real peripheral tap. At narrow/desktop extremes
       // cover every figure and the open snow between them in both themes.
-      const names=width===320||width===1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'] : [theme==='light'?'cabin':'gap'];
+      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'] : [theme==='light'?'cabin':'gap'];
       const tested=[];
       for(const id of names){
         const stamp=await page.evaluate(()=>window.__winterPointerProof.stamp);
@@ -346,7 +352,16 @@ async function holidayPointerMatrix(br,base,engine){
         assert(underlying,'measured decorative point is shielded by a real element: '+JSON.stringify({engine,width,theme,id,x,y}));
         const count=await page.evaluate(()=>window.__winterPointerProof.total);
         await click(points[id]);
-        await page.waitForFunction(n=>window.__winterPointerProof.total===n,count+1,{timeout:2200});
+        try{await page.waitForFunction(n=>window.__winterPointerProof.total===n,count+1,{timeout:2200});}catch(error){
+          const state=await active.evaluate(r=>({
+            observed:window.__winterPointerProof.total, recent:window.__winterPointerProof.contacts.slice(-15),
+            classes:r.classList.value,prefersReduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
+            card:document.querySelector('.dashboard-container .welcome-card').getBoundingClientRect().toJSON(),
+            scene:r.querySelector('.winter-snow-scenery').getBoundingClientRect().toJSON(),
+            visibility:document.visibilityState,windowScroll:window.scrollY
+          }));
+          throw new Error('trusted snow tap did not yield one batch: '+JSON.stringify({engine,width,theme,id,x,y,expected:count+1,state}),{cause:error});
+        }
         const painted=await page.waitForFunction(()=>{
           const lb=document.querySelector('.winter-holiday-burst');
           if(!lb)return false;
@@ -371,15 +386,100 @@ async function holidayPointerMatrix(br,base,engine){
           await page.screenshot({path:path.join(process.env.WINTER_TAP_CAPTURE,'tap-scene-'+engine+'-'+width+'-'+theme+'.png'),clip:crop});
         }
       }
+      if(width===1920){
+        const seq=await page.evaluate(()=>window.__winterPointerProof.total);
+        await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>=350);
+        await click(points.gap);
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+1,{timeout:2200});
+        assert.equal(await burst.count(),1,'retrigger replaced rather than layered');
+        const frames=[];
+        for(const ms of [80,160,250,400]){
+          await page.waitForFunction(want=>performance.now()-window.__winterPointerProof.stamp>=want,ms);
+          const frame=await burst.evaluate(el=>{
+            const clip=el.getBoundingClientRect();
+            const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
+              const s=getComputedStyle(n), r=n.getBoundingClientRect();
+              return {name:n.getAttribute('class'),opacity:Number(s.opacity),
+                pixels:Math.max(0,Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top))*Math.max(0,Math.min(clip.right,r.right)-Math.max(clip.left,r.left))};
+            });
+            return {time:performance.now()-window.__winterPointerProof.stamp,visible};
+          });
+          assert(frame.visible.some(v=>v.opacity>.24&&v.pixels>9),
+            'visible snowstrip feedback failed at '+ms+'ms '+JSON.stringify({engine,width,theme,frame}));
+          frames.push({ms,...frame});
+        }
+        await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>760);
+        await page.mouse.move(...points.gap);await page.mouse.down();await page.waitForTimeout(700);await page.mouse.up();
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+2,{timeout:2200});
+        console.log('[HARK 1920 WINTER FEEDBACK PASS]',JSON.stringify({engine,theme,frames,protected:true,retrigger:true,hold:700}));
+      }
       await page.emulateMedia({reducedMotion:'reduce'});
       await burst.waitFor({state:'detached',timeout:1300});
-      await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>750);
+      await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>350);
       const count=await page.evaluate(()=>window.__winterPointerProof.total);
       await click(points.gap);
-      assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),count,'reduced motion produced an expanded-strip burst');
+      await active.locator('.winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
+      assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),count+1,'reduced-motion tap must give a stationary visual cue');
+      const still=await burst.evaluate(e=>[...e.querySelectorAll('svg,.winter-holiday-touch-mark')].map(x=>
+        [getComputedStyle(x).animationName,Number(getComputedStyle(x).opacity),getComputedStyle(x).pointerEvents]));
+      assert(still.length===2&&still.every(x=>x[0]==='none'&&x[1]>.9&&x[2]==='none'));
+      await burst.waitFor({state:'detached',timeout:1600});
       console.log('[HARK WINTER FULL-STRIP INPUT PASS]',JSON.stringify({engine,name,theme,width,input:mobile?'trusted-touchscreen.tap':'mouse',
         tested,controls:true,banner:true,reduced:true,dialog:width===320||width===1280?true:'covered-other-width',drag:mobile&&engine==='webkit'?'covered-guard-only-in-notice-suite':'native'}));
     } finally {await ctx.close();}
+  }
+}
+async function verifyWideNoticeHover(br,base,engine){
+  for(const theme of ['light','dark']){
+    for(const inline of [true,false]){
+      const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureInline:inline,
+        viewport:{width:1920,height:1080},deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'},inline);
+      try{
+        const target=inline?p.locator('.dashboard-container .notice-card'):p.locator('dialog[open] .notice-stack-card-0');
+        await target.waitFor({state:'visible'});
+        const toast=p.locator('.toast.toast-show .toast-close button').first();
+        if(inline&&await toast.isVisible())await toast.click();
+        if(inline)await target.scrollIntoViewIfNeeded();
+        const box=await target.boundingBox();
+        assert(box && box.height>75 && box.width>110);
+        const left=[box.x+box.width*.29,box.y+box.height*.26],right=[box.x+box.width*.73,box.y+box.height*.35];
+        const marker=inline?'data-inline-tilt':'data-notice-hover';
+        const look=(side)=>p.waitForFunction(({marker,inline,side})=>{
+          const el=document.querySelector(inline?'.dashboard-container .notice-card':'dialog[open] .notice-stack-card-0');
+          if(!el?.hasAttribute(marker)) return false;
+          const css=getComputedStyle(el), l=el.querySelector('.hark-inline-notice-gloss');
+          const g=parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-gloss-x':'--notice-gloss-x'));
+          const a=Math.abs(parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-ry':'--notice-ry')));
+          const matrix=new DOMMatrixReadOnly(css.transform==='none'?undefined:css.transform);
+          // Check the actual rendered matrix follows the latest pointer, not just updated CSS variables.
+          if(matrix.is2D || matrix.m13*side > -.025) return false;
+          const opacity=Number(l?getComputedStyle(l).opacity:getComputedStyle(el,'::before').opacity);
+          if((g-50)*side<8 || a<2.6 || opacity<.50) return false;
+          return {angle:a,gloss:g,opacity,r:css.rotate,transform:css.transform,w:el.offsetWidth,h:el.offsetHeight};
+        },{marker,inline,side},{timeout:3800}).then(x=>x.jsonValue());
+        await p.mouse.move(...left,{steps:10});
+        const first=await look(-1);
+        await p.mouse.move(...right,{steps:12});
+        const second=await look(1);
+        assert.deepEqual([first.w,first.h],[second.w,second.h],'tilt may not affect layout size');
+        assert.equal(await p.locator('dialog[open].notice-modal-layer').count(),0,'pointer sweep must not open details');
+        await p.emulateMedia({reducedMotion:'reduce'});
+        await p.mouse.move(...left,{steps:6});
+        await p.waitForFunction(inline=>{
+          const e=document.querySelector(inline?'.notice-card':'dialog[open] .notice-stack-card-0');
+          const mark=e?.querySelector('.hark-inline-notice-gloss');
+          const c=e&&getComputedStyle(e), o=inline?getComputedStyle(mark).opacity:getComputedStyle(e,'::before').opacity;
+          if(!e||Number(o)>.02)return false;
+          return inline ? new DOMMatrixReadOnly(c.transform==='none'?undefined:c.transform).is2D
+            : (parseFloat(c.getPropertyValue('--notice-rx'))===0&&parseFloat(c.getPropertyValue('--notice-ry'))===0);
+        },inline);
+        if(inline){
+          await target.locator('.btn-notice').nth(1).click();
+          await p.locator('dialog[open].notice-modal-layer').waitFor({state:'visible'});
+        }
+        console.log('[HARK 1920 NOTICE HOVER PASS]',JSON.stringify({engine,theme,surface:inline?'dashboard-inline':'popup-stack',first,second,reduced:true,details:inline?'opened-by-actual-button':'no-accidental-open'}));
+      }finally{await ctx.close();}
+    }
   }
 }
 (async()=>{
@@ -475,6 +575,7 @@ async function holidayPointerMatrix(br,base,engine){
     }
    }
    await holidayPointerMatrix(br,site.base,engine);
+   await verifyWideNoticeHover(br,site.base,engine);
   }finally{await br.close();}
  }
  }finally{await site.close();}
