@@ -325,6 +325,7 @@ jobs:
           import os
           import pathlib
           import re
+          import ssl
           import subprocess
           import time
           import urllib.error
@@ -402,7 +403,8 @@ jobs:
           ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
           release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
           blocked_prior_key = os.environ["BLOCKED_PRIOR_RELEASE_KEY"].strip()
-          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and blocked_prior_key != release_key, "Fresh recovery may not reuse the previous transaction"
+          legacy_failed_receipt = "6fd2c02b347fcf28b6adfefa317dd717c04e6040061b19e235d332c2cc6f6837"
+          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and release_key not in (blocked_prior_key, legacy_failed_receipt), "Fresh recovery may not reuse a previous transaction"
           reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
           assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
           release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
@@ -556,65 +558,103 @@ jobs:
               ensure_budget()
               return min(cap, max(1, api_budget - time.monotonic()))
 
+          def safe_error_type(error):
+              reason = getattr(error, "reason", error)
+              # Do not print exception values, header values, URLs or request data.
+              return ("timeout" if isinstance(reason, TimeoutError) else
+                      "tls-certificate" if isinstance(reason, ssl.SSLCertVerificationError) else
+                      "tls" if isinstance(reason, ssl.SSLError) else
+                      "transport")
+
           def read_project_results(params, label):
+              # A failing GET backs off independently: never discard a successful
+              # sibling read just to retry this endpoint. The global transaction
+              # deadline still caps all calls, including ambiguous POST reconciliation.
               req = urllib.request.Request(team_url("/v6/deployments", {
                   "projectId": proj_id, "target": "production", **params
               }), headers=headers)
-              with urllib.request.urlopen(req, timeout=remaining_timeout(15)) as response:
-                  payload = json.loads(response.read().decode("utf-8"))
-              assert isinstance(payload, dict) and isinstance(payload.get("deployments"), list), f"Invalid {label} read from Vercel"
-              return payload
+              local_deadline = min(api_budget, time.monotonic() + 45)
+              for attempt in range(1, 5):
+                  remaining = min(api_budget, local_deadline) - time.monotonic()
+                  if remaining <= 0:
+                      break
+                  retry_after = 0
+                  try:
+                      with urllib.request.urlopen(req, timeout=min(9, remaining)) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      kind = f"http-{exc.code}"
+                      retry = exc.code in (408, 429, 500, 502, 503, 504)
+                      raw_delay = (exc.headers or {}).get("Retry-After", "").strip()
+                      if re.fullmatch(r"[0-9]{1,3}", raw_delay):
+                          retry_after = int(raw_delay)
+                  except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                      kind = safe_error_type(exc)
+                      retry = kind not in ("tls-certificate", "tls")
+                  except (ValueError, UnicodeError):
+                      print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-json retry=false", flush=True)
+                      raise RuntimeError(f"Vercel project lookup invalid JSON: {label}; no further deployment or alias write") from None
+                  else:
+                      if time.monotonic() > min(api_budget, local_deadline):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=deadline-after-response retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
+                      if not isinstance(payload, dict) or not isinstance(payload.get("deployments"), list):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-shape retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup invalid shape: {label}; no further deployment or alias write")
+                      if attempt > 1:
+                          print(f"VERCEL_RECEIPT_READ_RECOVERED label={label} attempt={attempt}", flush=True)
+                      return payload
+                  delay = max(2 ** (attempt - 1), retry_after)
+                  retry = retry and attempt < 4 and (min(api_budget, local_deadline) - time.monotonic()) > delay
+                  print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind={kind} retry={str(retry).lower()}", flush=True)
+                  if not retry:
+                      raise RuntimeError(f"Vercel project lookup unavailable: {label} ({kind}); no further deployment or alias write") from None
+                  time.sleep(delay)
+              raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
 
           def find_candidate(read_attempts=1, wait_on_empty=False):
               for n in range(read_attempts):
-                  try:
-                      # A filtered empty list is not conclusive if metadata has not
-                      # been indexed. Read an independent recent project list too.
-                      filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact metadata")
-                      earlier = read_project_results({"meta-ezHarkRelease": blocked_prior_key, "limit": "12"}, "previous transaction metadata")
-                      recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "bounded project list")
-                  except urllib.error.HTTPError as exc:
-                      if exc.code not in (429, 500, 502, 503, 504) or n == read_attempts-1:
-                          raise
-                  except (urllib.error.URLError, TimeoutError, OSError):
-                      if n == read_attempts-1:
-                          raise
-                  else:
-                      # If either listing is truncated we cannot rule out a
-                      # duplicate or someone else's candidate. Fail shut.
-                      for label,payload,limit in (("exact",filtered,12),("previous",earlier,12),("recent",recent,20)):
-                          next_cursor=(payload.get("pagination") or {}).get("next")
-                          if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
-                              raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
-                      ids=set()
-                      for row in filtered["deployments"]+earlier["deployments"]+recent["deployments"]:
-                          assert isinstance(row,dict), "Invalid Vercel deployment record"
-                          ident=deploy_identity(row)
-                          assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
-                          if ident == previous_id:
-                              continue
-                          ids.add(ident)
-                      matched=set()
-                      for ident in sorted(ids):
-                          ensure_budget()
-                          obj=get_deploy_status(ident)
-                          assert deploy_identity(obj)==ident, "Recovery deployment readback ID mismatch"
-                          assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj_id, "Recovery deployment is not from the fixed Hark project"
-                          assert obj.get("target")=="production", "Unexpected target on Hark recovery list"
-                          meta=obj.get("meta") or {}
-                          if meta.get("ezHarkRelease")==release_key:
-                              assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
-                              matched.add(ident)
-                          elif meta.get("ezHarkRelease")==blocked_prior_key or meta.get("ezHarkSource")==source_commit:
-                              raise RuntimeError("Earlier candidate for this source appeared; no fresh create or Hark alias change")
-                      if len(matched)>1:
-                          raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
-                      if matched:
-                          recovered=matched.pop()
-                          print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}",flush=True)
-                          return recovered
-                      if not wait_on_empty:
-                          return None
+                  # Read all three views before interpreting an empty result.
+                  # These short snapshots are refreshed in full only when waiting
+                  # for a receipt after an ambiguous POST, never on endpoint retry.
+                  filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact")
+                  earlier = read_project_results({"meta-ezHarkRelease": blocked_prior_key, "limit": "12"}, "previous")
+                  recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "recent")
+                  # If either listing is truncated we cannot rule out a
+                  # duplicate or someone else's candidate. Fail shut.
+                  for label,payload,limit in (("exact",filtered,12),("previous",earlier,12),("recent",recent,20)):
+                      next_cursor=(payload.get("pagination") or {}).get("next")
+                      if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
+                          raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
+                  ids=set()
+                  for row in filtered["deployments"]+earlier["deployments"]+recent["deployments"]:
+                      assert isinstance(row,dict), "Invalid Vercel deployment record"
+                      ident=deploy_identity(row)
+                      assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
+                      if ident == previous_id:
+                          continue
+                      ids.add(ident)
+                  matched=set()
+                  for ident in sorted(ids):
+                      ensure_budget()
+                      obj=get_deploy_status(ident)
+                      assert deploy_identity(obj)==ident, "Recovery deployment readback ID mismatch"
+                      assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj_id, "Recovery deployment is not from the fixed Hark project"
+                      assert obj.get("target")=="production", "Unexpected target on Hark recovery list"
+                      meta=obj.get("meta") or {}
+                      if meta.get("ezHarkRelease")==release_key:
+                          assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
+                          matched.add(ident)
+                      elif meta.get("ezHarkRelease") in (blocked_prior_key, legacy_failed_receipt) or meta.get("ezHarkSource")==source_commit:
+                          raise RuntimeError("Earlier candidate for this source appeared; no fresh create or Hark alias change")
+                  if len(matched)>1:
+                      raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
+                  if matched:
+                      recovered=matched.pop()
+                      print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}",flush=True)
+                      return recovered
+                  if not wait_on_empty:
+                      return None
                   if n<read_attempts-1:
                       time.sleep(min(5*(n+1),25))
               return None
@@ -650,6 +690,7 @@ jobs:
 
           def create_once_or_reconcile():
               ensure_budget()
+              check_anchor() # Do not POST on an anchor that drifted during independent receipt reads.
               req = urllib.request.Request(team_url("/v13/deployments"),
                   data=build_body(), method="POST", headers={**headers,"Content-Type":"application/json"})
               try:
@@ -1499,28 +1540,59 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PYEOF'
-          import json, os, urllib.request
+          import json, os, time, urllib.error, urllib.request
           alias="ez1105-hark-demo.vercel.app"
-          from urllib.error import URLError
-          import time
-          state_req=urllib.request.Request(f"https://api.vercel.com/v13/deployments/{alias}", headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}"})
-          for attempt in range(3):
-              try:
-                  with urllib.request.urlopen(state_req, timeout=20) as state_res:
-                      state=json.loads(state_res.read().decode("utf-8"))
-                  break
-              except URLError:
-                  if attempt == 2: raise
-                  time.sleep(2*(attempt+1))
-          active_id=state.get("id") or state.get("uid")
-          if active_id != os.environ["FAILED_DEPLOYMENT_ID"]:
-              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active_id}")
+          proj=os.environ["PROJ_ID"]
+          previous=os.environ["PREVIOUS_DEPLOYMENT_ID"]
+          failed=os.environ["FAILED_DEPLOYMENT_ID"]
+          assert proj=="prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS" and previous!=failed, "Refusing a rollback outside the fixed Hark project"
+          headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"}
+          def read(did):
+              req=urllib.request.Request(f"https://api.vercel.com/v13/deployments/{did}", headers=headers)
+              for attempt in range(1,4):
+                  try:
+                      with urllib.request.urlopen(req, timeout=12) as response:
+                          obj=json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      if exc.code not in (408,429,500,502,503,504) or attempt==3: raise
+                  except (urllib.error.URLError,TimeoutError,OSError):
+                      if attempt==3: raise
+                  else:
+                      assert (obj.get("projectId") or (obj.get("project") or {}).get("id"))==proj, "Hark rollback read returned a different project"
+                      return obj
+                  time.sleep(attempt)
+          def identity(obj):
+              return obj.get("id") or obj.get("uid")
+          active=identity(read(alias))
+          if active!=failed:
+              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active}",flush=True)
               raise SystemExit(0)
-          url=f"https://api.vercel.com/v2/deployments/{os.environ['PREVIOUS_DEPLOYMENT_ID']}/aliases"
-          body=json.dumps({"alias":alias}).encode("utf-8")
-          req=urllib.request.Request(url, data=body, method="POST", headers={"Authorization":f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent":"ez-demo-ci", "Content-Type":"application/json", "Accept":"application/json"})
-          with urllib.request.urlopen(req, timeout=45) as r:
-              result=json.loads(r.read().decode("utf-8", errors="replace"))
-              assert result.get("alias")==alias, f"Unexpected rollback alias response: {result}"
-              print(f"DEMO_ROLLBACK_ALIAS={alias} deployment={os.environ['PREVIOUS_DEPLOYMENT_ID']} previous={result.get('oldDeploymentId')}")
+          old=read(previous)
+          assert identity(old)==previous and (old.get("readyState") or old.get("state"))=="READY", "Hark rollback target is not the verified READY build"
+          assert old.get("target")=="production", "Hark rollback target not in the DEMO project's stable environment"
+          active=identity(read(alias))
+          if active!=failed:
+              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active}",flush=True)
+              raise SystemExit(0)
+          req=urllib.request.Request(f"https://api.vercel.com/v2/deployments/{previous}/aliases",
+              data=json.dumps({"alias":alias}).encode("utf-8"), method="POST",
+              headers={**headers,"Content-Type":"application/json","Accept":"application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=40) as response:
+                  result=json.loads(response.read().decode("utf-8"))
+                  assert result.get("alias")==alias, "Unexpected rollback alias response"
+          except urllib.error.HTTPError as exc:
+              if exc.code not in (408,409,429,500,502,503,504): raise
+              print(f"DEMO_ROLLBACK_WRITE_UNCERTAIN kind=http-{exc.code}; reading alias only",flush=True)
+          except (urllib.error.URLError,TimeoutError,OSError,ValueError,AssertionError):
+              print("DEMO_ROLLBACK_WRITE_UNCERTAIN kind=transport-or-response; reading alias only",flush=True)
+          for attempt in range(6):
+              active=identity(read(alias))
+              if active==previous:
+                  print(f"DEMO_ROLLBACK_ALIAS={alias} deployment={previous} previous={failed}",flush=True)
+                  break
+              assert active==failed, "Another release moved the fixed alias; no further rollback write"
+              time.sleep(2)
+          else:
+              raise RuntimeError("Rollback outcome unconfirmed; no second rollback POST")
           PYEOF
