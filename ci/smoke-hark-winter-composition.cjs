@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { inspectPaperArt, assertPaperMetrics, verifyPaperPayload } = require('./paper-winter-inspect.cjs');
 const { chromium, webkit } = require(process.env.NOTICE_PLAYWRIGHT ||
   path.join(process.env.RUNNER_TEMP, 'ez-faq-playwright/node_modules/playwright'));
 
@@ -45,7 +46,7 @@ async function serve() {
     return { base: demourl, close: () => {} };
   }
   const root = path.resolve('dist');
-  const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png' };
+  const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp' };
   const server = http.createServer((req,res)=>{
     const p = path.resolve(root, '.' + (new URL(req.url, 'http://fixture').pathname === '/' ? '/index.html' : new URL(req.url, 'http://fixture').pathname));
     if (!p.startsWith(root + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404).end(); return; }
@@ -143,68 +144,12 @@ async function open(browser, base, opts, imports = false) {
   } catch (e) { await ctx.close(); throw e; }
 }
 const sizes=[
- ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-430',430,932,true],
+ ['phone-320',320,700,true], ['phone-375',375,812,true], ['phone-390',390,844,true], ['phone-430',430,932,true],
  ['tablet-820',820,1180,false], ['desktop-1280',1280,900,false], ['desktop-1440',1440,900,false], ['desktop-1920',1920,1080,false]
 ];
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
 const captures=process.env.WINTER_MATRIX_CAPTURES;
-const composition=(area,screen)=>{
-  const props=['tree','cabin','sleigh','snowman'];
-  const round=n=>+n.toFixed(2), a=area.getBoundingClientRect();
-  const pick=k=>area.querySelector('.winter-scene-'+k);
-  const outline=document.querySelector('.winter-snow-origin.is-christmas .winter-snow-fill');
-  const len=outline.getTotalLength(),ctm=outline.getScreenCTM();
-  const ridge=[];
-  for(let i=0;i<=600;i++){
-    const point=outline.getPointAtLength(len*i/600); if(point.x>=598)break;
-    ridge.push(point.matrixTransform(ctm));
-  }
-  const ink = (svg) => {
-    const projections=[];
-    for(const el of svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse,text,use')){
-      const css=getComputedStyle(el);
-      if(css.display==='none'||css.visibility!=='visible'||Number(css.opacity)===0)continue;
-      const fill=css.fill!=='none'&&Number(css.fillOpacity)>0 && el.tagName!=='line';
-      const stroke=css.stroke!=='none'&&Number(css.strokeOpacity)>0;
-      if(!fill&&!stroke)continue;
-      const b=el.getBBox(),t=el.getScreenCTM();
-      if(!t || (b.width===0&&b.height===0))continue;
-      const half=stroke ? (parseFloat(css.strokeWidth)||0)*.5 : 0;
-      // A conservative stroke envelope around visible SVG paths, excluding transparent viewBox margins.
-      const padX=Math.hypot(t.a,t.c)*half,padY=Math.hypot(t.b,t.d)*half;
-      for(const X of [b.x,b.x+b.width]) for(const Y of [b.y,b.y+b.height]){
-        const p=new DOMPoint(X,Y).matrixTransform(t);
-        projections.push([p.x-padX,p.y-padY],[p.x+padX,p.y+padY]);
-      }
-    }
-    if(!projections.length)throw Error('no visible SVG geometry');
-    const xs=projections.map(p=>p[0]),ys=projections.map(p=>p[1]);
-    return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
-  };
-  const points = ['cabin','sleigh','snowman'].map(k=>{
-    const item=pick(k), css=getComputedStyle(item), r=item.getBoundingClientRect(), b=item.getBBox();
-    const ctm=item.getScreenCTM();
-    const p=(x,y)=>new DOMPoint(x,y).matrixTransform(ctm);
-    const g=ink(item);
-    const foot=p(b.x+b.width/2,b.y+b.height), ground=ridge.reduce((v,cur)=>Math.abs(cur.x-foot.x)<Math.abs(v.x-foot.x)?cur:v);
-    return {k,left:r.left,right:r.right,width:round(r.width),height:round(r.height),paintLeft:g.left,
-      paintRight:g.right,paintTop:g.top,paintBottom:g.bottom,inkWidth:round(g.right-g.left),inkHeight:round(g.bottom-g.top),delta:round(foot.y-ground.y),
-      relativeCenter:round(((r.left+r.right)/2-a.left)*100/a.width),animation:css.animationName};
-  });
-  const wrap=area.closest('.winter-snow-cap-wrap');
-  const layer=area.closest('.winter-snow-origin');
-  const trees=[...area.querySelectorAll('.winter-scene-tree')].map(item=>{
-    const r=item.getBoundingClientRect();
-    return [r.left,r.right];
-  });
-  const closestHeader = [...document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')].map(e=>({className:e.className,y:e.getBoundingClientRect().y})).sort((a,b)=>a.y-b.y)[0];
-  return {scene:{x:round(a.x),y:round(a.y),w:round(a.width)},points,trees,width:innerWidth,
-    palette:getComputedStyle(layer).getPropertyValue('--ws-xmas-red').trim(),
-    fits:document.documentElement.scrollWidth<=innerWidth+1,
-    decorative: layer.getAttribute('aria-hidden')==='true'&&getComputedStyle(wrap).pointerEvents==='none',
-    darkClass:document.documentElement.classList.contains('dark-theme'), closestHeader,
-    viewport:screen};
-};
+
 async function holidayPointerMatrix(br,base,engine){
   const pointsFor=(root)=>{
     const r=k=>root.querySelector('.winter-scene-'+k).getBoundingClientRect();
@@ -253,13 +198,13 @@ async function holidayPointerMatrix(br,base,engine){
       const scope=await active.evaluate(e=>{
         const art=e.querySelector('.winter-snow-scenery');
         return {pick:[...art.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-sleigh,.winter-scene-snowman')]
-          .map(n=>[n.classList[0],Number(getComputedStyle(n).opacity),!!n.closest('.is-forest-right')]), pointer:getComputedStyle(art).pointerEvents,
+          .map(n=>[n.className,Number(getComputedStyle(n).opacity),n.tagName]), pointer:getComputedStyle(art).pointerEvents,
           aria:e.getAttribute('aria-hidden')};
       });
       assert.equal(scope.pointer,'none');assert.equal(scope.aria,'true');
-      const weight={'winter-scene-cabin':.86,'winter-scene-sleigh':1,'winter-scene-snowman':.83};
-      assert(scope.pick.every(([kind,a,far])=>Math.abs(a-(kind==='winter-scene-tree'?(far ? .52 : .76):weight[kind]))<.001),
-        'sleigh stays at full contrast while the real forest and snowman recede: '+JSON.stringify(scope.pick));
+      assert(scope.pick.length===4&&scope.pick.every(([kind,a,tag])=>tag==='IMG'&&
+        (kind.includes('winter-scene-cabin') ? Math.abs(a-(theme==='dark'?.91:.87))<.001 : a===1)),
+        'only approved paper silhouettes paint, with lightly softened cabin: '+JSON.stringify(scope.pick));
       // Real fixed underlying button clipped to the selected gap + a neighboring
       // non-button banner fixture; both must receive trusted clicks without art.
       for(const protectedKind of ['button','banner']){
@@ -705,7 +650,7 @@ async function verifyLongPopup(br,base,engine){
   try{
    for(const [name,width,height,mobile] of sizes){
     for(const [theme,fixtureLeadCard] of ['light','dark'].flatMap(theme=>(width===320?['','header-card','alert-card']:['']).map(lead=>[theme,lead]))){
-     const [ctx,page]=await open(br,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureLeadCard,viewport:{width,height},hasTouch:mobile,isMobile:mobile,colorScheme:theme,reducedMotion:'reduce'},true);
+     const [ctx,page]=await open(br,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureLeadCard,viewport:{width,height},hasTouch:mobile,isMobile:mobile,colorScheme:theme==='dark'?'light':'dark',reducedMotion:'reduce'},true);
      try{
       await page.waitForURL(/#\/dashboard/);
       await page.waitForFunction((dark)=>document.documentElement.classList.contains('dark-theme')===dark,theme==='dark');
@@ -718,33 +663,35 @@ async function verifyLongPopup(br,base,engine){
         window.__winterLastElement=area;
         return window.__winterStableFrames>=3;
       });
-      const x=await scenery.evaluate(composition,name);
-      const [c,s,m]=x.points;
+      const x=await scenery.evaluate(inspectPaperArt);
+      const [c,t,s,m]=x.points;
       if(fixtureLeadCard) assert(x.closestHeader?.className.split(' ').includes(fixtureLeadCard),JSON.stringify(x.closestHeader));
       const gap=[+(s.paintLeft-c.paintRight).toFixed(2),+(m.paintLeft-s.paintRight).toFixed(2)];
       const checks=version==='baseline'?false:true;
-      if(checks){
-        assert.deepEqual([x.darkClass,x.palette],[theme==='dark',theme==='dark'?'#c16872':'#a84b53']);
-        assert(x.decorative&&x.fits&&x.closestHeader,'must render on original dashboard, without overflow or intercepting clicks');
-        // Independent check against the exact currently shipped CSS and its measured path envelope.
-        // These are the prior version's measurements, not computed from the new SVG's outer width.
-        const w=x.scene.w;
-        const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-        const before=mobile ? [clamp(.105*w,32,40),clamp(.26*w,76,102),clamp(.071*w,22,27)] :
-          [clamp(.08*w,42,55),clamp(.20*w,84,130),clamp(.048*w,25,31)];
-        const inkWidthFactor=[.860,.932,.846],inkHeightFactor=[.619,.282,.927];
-        for(const [i,prop] of x.points.entries()){
-          const movement=[prop.width/before[i],prop.inkWidth/(before[i]*inkWidthFactor[i]),prop.inkHeight/(before[i]*inkHeightFactor[i])];
-          assert(movement.every(value=>value>=.78&&value<=.9),
-            'each actual subject must visibly shrink on both axes without becoming unreadable: '+JSON.stringify({prop,movement,before,w,name,theme}));
-        }
-        assert(c.width*1.75<s.width && m.width<c.width*.82,'sleigh leads; cabin bigger than snowman');
-        assert(c.height<m.height*1.75 && s.height<m.height*1.3, 'avoid oversized character beside the snowman');
-        assert(gap.every(n=>n>=9),'painted props need separated silhouettes: '+JSON.stringify(gap));
-        assert(x.points.every(v=>v.delta>=-1.75 && v.delta<=4.5 && v.paintBottom<=x.closestHeader.y+3&&v.paintTop>=0),
-          'feet and original content clearance '+JSON.stringify({engine,name,theme,scene:x.scene,card:x.closestHeader,points:x.points}));
-        assert(x.points.every(v=>v.paintLeft>=16&&v.paintRight<=width-16),'conservative narrow-device viewport safe-edge clearance exceeded');
-        assert.equal(s.animation,'none');
+      const composition=assertPaperMetrics(x,theme,width);
+      assert.equal(x.osDark,theme!=='dark','explicit site mode must override opposite OS appearance');
+      if(width===390&&!fixtureLeadCard){
+        console.log('[HARK PAPER WEBP PASS]',JSON.stringify({engine,theme,mode:online?'online':'compiled',files:await verifyPaperPayload(page,site.base,x)}));
+        const toggle=page.locator('.static-layout .theme-toggle');
+        await toggle.click();
+        await page.waitForFunction(want=>document.documentElement.classList.contains('dark-theme')===want,theme!=='dark');
+        await page.waitForFunction(()=>{
+          const paper=document.querySelector('.winter-paper-scene');
+          const active=paper?.closest('.winter-snow-origin');
+          return paper?.querySelectorAll('img').length===4&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
+            !document.body.classList.contains('theme-switching');
+        },undefined,{timeout:7000});
+        assertPaperMetrics(await scenery.evaluate(inspectPaperArt),theme==='dark'?'light':'dark',width);
+        await toggle.click();
+        await page.waitForFunction(want=>document.documentElement.classList.contains('dark-theme')===want,theme==='dark');
+        await page.waitForFunction(()=>{
+          const card=document.querySelector('.dashboard-container .welcome-card');
+          if(!card||document.body.classList.contains('theme-switching'))return false;
+          const moving=card.getAnimations().some(a=>a.playState==='running');
+          const m=new DOMMatrixReadOnly(getComputedStyle(card).transform);
+          return !moving&&Math.abs(m.m42)<.05&&Math.abs(m.m41)<.05;
+        },undefined,{timeout:7000});
+        console.log('[HARK PAPER THEME CONTROL PASS]',JSON.stringify({engine,started:theme,oppositeOS:true,roundTrip:true}));
       }
       if(checks && mobile){
         const telemetry=await scenery.evaluate(async (area)=>{
@@ -785,7 +732,7 @@ async function verifyLongPopup(br,base,engine){
         const clip={x:Math.max(0,Math.floor(x.scene.x)-3), y:top, width:Math.min(width-Math.max(0,Math.floor(x.scene.x)-3),Math.ceil(x.scene.w)+6),height:Math.min(height-top,Math.round(x.scene.y-top+48))};
         await page.screenshot({ path:path.join(captures,version+'-'+engine+'-'+name+'-'+theme+'.png'), clip, animations:'disabled'});
       }
-      console.log(fixtureLeadCard?'[HARK WINTER PRECEDING CARD PASS]':'[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,fixtureLeadCard,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta,v.inkWidth,v.inkHeight]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight))}));
+      console.log(fixtureLeadCard?'[HARK WINTER PRECEDING CARD PASS]':'[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,fixtureLeadCard,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta,v.inkWidth,v.inkHeight]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight)),composition}));
      }finally{await ctx.close();}
     }
    }
