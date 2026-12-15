@@ -56,9 +56,25 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureInitialTheme, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureInitialTheme, fixtureLeadCard, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
+  if (fixtureLeadCard) await ctx.addInitScript(kind=>{
+    const insert=()=>{
+      const welcome=document.querySelector('.dashboard-container .welcome-card');
+      if (!welcome || !welcome.parentElement || !welcome.isConnected) return;
+      const lead=document.createElement('div');
+      lead.className='dashboard-card '+kind;
+      lead.setAttribute('data-winter-fixture-lead',kind);
+      lead.style.cssText='position:relative;min-height:112px;overflow:visible';
+      lead.textContent='Synthetic preceding dashboard card';
+      welcome.before(lead);
+      observer.disconnect();
+    };
+    const observer=new MutationObserver(insert);
+    observer.observe(document,{childList:true,subtree:true});
+    insert();
+  },fixtureLeadCard);
   let servedNotices = 0;
   const errors = [];
   await ctx.addInitScript(() => {
@@ -188,8 +204,8 @@ const composition=(area,screen)=>{
   const br=await launch.launch();
   try{
    for(const [name,width,height,mobile] of sizes){
-    for(const theme of ['light','dark']){
-     const [ctx,page]=await open(br,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,viewport:{width,height},hasTouch:mobile,isMobile:mobile,colorScheme:theme,reducedMotion:'reduce'},true);
+    for(const [theme,fixtureLeadCard] of ['light','dark'].flatMap(theme=>(width===320?['','header-card','alert-card']:['']).map(lead=>[theme,lead]))){
+     const [ctx,page]=await open(br,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureLeadCard,viewport:{width,height},hasTouch:mobile,isMobile:mobile,colorScheme:theme,reducedMotion:'reduce'},true);
      try{
       await page.waitForURL(/#\/dashboard/);
       await page.waitForFunction((dark)=>document.documentElement.classList.contains('dark-theme')===dark,theme==='dark');
@@ -204,6 +220,7 @@ const composition=(area,screen)=>{
       });
       const x=await scenery.evaluate(composition,name);
       const [c,s,m]=x.points;
+      if(fixtureLeadCard) assert(x.closestHeader?.className.split(' ').includes(fixtureLeadCard),JSON.stringify(x.closestHeader));
       const gap=[+(s.paintLeft-c.paintRight).toFixed(2),+(m.paintLeft-s.paintRight).toFixed(2)];
       const checks=version==='baseline'?false:true;
       if(checks){
@@ -224,16 +241,51 @@ const composition=(area,screen)=>{
         assert(c.width*1.75<s.width && m.width<c.width*.82,'sleigh leads; cabin bigger than snowman');
         assert(c.height<m.height*1.75 && s.height<m.height*1.3, 'avoid oversized character beside the snowman');
         assert(gap.every(n=>n>=9),'painted props need separated silhouettes: '+JSON.stringify(gap));
-        assert(x.points.every(v=>v.delta>=-1.75 && v.delta<=4.5 && v.paintBottom<=x.closestHeader.y+3&&v.paintTop>=0),'feet and original content clearance '+JSON.stringify(x.points));
+        assert(x.points.every(v=>v.delta>=-1.75 && v.delta<=4.5 && v.paintBottom<=x.closestHeader.y+3&&v.paintTop>=0),
+          'feet and original content clearance '+JSON.stringify({engine,name,theme,scene:x.scene,card:x.closestHeader,points:x.points}));
         assert(x.points.every(v=>v.paintLeft>=16&&v.paintRight<=width-16),'conservative narrow-device viewport safe-edge clearance exceeded');
         assert.equal(s.animation,'none');
       }
-      if(captures&&!online){
+      if(checks && mobile){
+        const telemetry=await scenery.evaluate(async (area)=>{
+          const target=[...document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')]
+            .sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top)[0];
+          const anchor=area.closest('.winter-snow-origin');
+          if (!target || anchor.parentElement!==target) throw Error('mobile scene not bound to the real card');
+          const stamp=()=>({card:target.getBoundingClientRect().y,scene:area.getBoundingClientRect().y,
+            candidates:[...document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')]
+              .map(el=>({className:el.className,y:el.getBoundingClientRect().y,height:el.getBoundingClientRect().height,transform:getComputedStyle(el).transform,translate:getComputedStyle(el).translate})),scroll:window.scrollY});
+          const frames=[];
+          const base=stamp(), oldTranslate=target.style.translate, oldTransition=target.style.transition;
+          target.style.transition='none';
+          try {
+            // Pure translation moves the card without resizing it. Read the very first
+            // layout and next two painted frames; do not give observers time to catch up.
+            for(const dy of [-8, 4, 0]) {
+              target.style.translate='0 '+dy+'px';
+              const immediate=stamp();
+              const after=await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(stamp()))));
+              frames.push({dy,immediate,after});
+            }
+          } finally {
+            target.style.translate=oldTranslate;
+            target.style.transition=oldTransition;
+          }
+          return {base,frames};
+        });
+        for(const {dy,immediate,after} of telemetry.frames) for(const stamp of [immediate,after]){
+          assert(Math.abs(stamp.card-telemetry.base.card-dy)<=.25 &&
+            Math.abs((stamp.scene-stamp.card)-(telemetry.base.scene-telemetry.base.card))<=.25,
+            'mobile Christmas card/scene moved independently '+JSON.stringify({engine,name,theme,telemetry}));
+        }
+        console.log('[HARK WINTER NARROW FOLLOW PASS]',JSON.stringify({engine,name,theme,telemetry}));
+      }
+      if(captures&&!online&&!fixtureLeadCard){
         const top=Math.max(0,Math.floor(Math.min(...x.points.map(v=>v.paintTop))-16));
         const clip={x:Math.max(0,Math.floor(x.scene.x)-3), y:top, width:Math.min(width-Math.max(0,Math.floor(x.scene.x)-3),Math.ceil(x.scene.w)+6),height:Math.min(height-top,Math.round(x.scene.y-top+48))};
         await page.screenshot({ path:path.join(captures,version+'-'+engine+'-'+name+'-'+theme+'.png'), clip, animations:'disabled'});
       }
-      console.log('[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta,v.inkWidth,v.inkHeight]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight))}));
+      console.log(fixtureLeadCard?'[HARK WINTER PRECEDING CARD PASS]':'[HARK WINTER COMPOSITION PASS]',JSON.stringify({engine,name,theme,fixtureLeadCard,mode:online?'online':version,scene:x.scene,props:x.points.map(v=>[v.k,v.width,v.height,v.relativeCenter,v.delta,v.inkWidth,v.inkHeight]),gap,decorative:x.decorative,cssViewport:x.width,anchor:x.closestHeader?.className,viewportSafe:Math.round(Math.min(c.paintLeft,width-m.paintRight))}));
      }finally{await ctx.close();}
     }
    }
