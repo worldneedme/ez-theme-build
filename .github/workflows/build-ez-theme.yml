@@ -1,12 +1,12 @@
-name: Hark visible winter feedback and desktop notice tilt
+name: Hark quieter winter composition and announcement controls
 on:
   push:
-    branches: [ci/ez1122-hark-winter-visible-feedback-tilt-20261215]
+    branches: [ci/ez1122-hark-winter-composition-polish-20261215]
     paths:
-      - 'ci/hark-winter-visible-feedback-tilt.request'
+      - 'ci/hark-winter-composition-polish.request'
 
 concurrency:
-  group: ez-hark-only-winter-visible-feedback-tilt-20261215
+  group: ez-hark-only-winter-composition-polish-20261215
   cancel-in-progress: false
 
 permissions:
@@ -30,10 +30,10 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-winter-visible-feedback-tilt-20261215" ]]
+          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-winter-composition-polish-20261215" ]]
           [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          test "$(cat ez-theme-build/ci/hark-winter-visible-feedback-tilt.request)" = '0147ed487793349c53c39ada0f3e47294269d006'
-          printf '%s\n' 'source_ref=0147ed487793349c53c39ada0f3e47294269d006' 'dist_branch=ez1122-dist-hark-winter-visible-feedback-tilt-20261215' >> "$GITHUB_OUTPUT"
+          test "$(cat ez-theme-build/ci/hark-winter-composition-polish.request)" = 'e0da8cb4e32ad1e28168d33566a2da0f34f6e07f'
+          printf '%s\n' 'source_ref=e0da8cb4e32ad1e28168d33566a2da0f34f6e07f' 'dist_branch=ez1122-dist-hark-winter-composition-polish-20261215' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
@@ -43,7 +43,7 @@ jobs:
           install -m 0644 ez-theme-build/ci/smoke-hark-chatwoot.cjs "$RUNNER_TEMP/smoke-hark-chatwoot.cjs"
           install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-winter-visible-feedback-tilt-20261215 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-winter-composition-polish-20261215 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
@@ -65,7 +65,7 @@ jobs:
 
       - name: Verify touch watchdog state machine against delayed frame fixture
         run: |
-          test "$(git rev-parse HEAD)" = '0147ed487793349c53c39ada0f3e47294269d006'
+          test "$(git rev-parse HEAD)" = 'e0da8cb4e32ad1e28168d33566a2da0f34f6e07f'
           node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
 
       - name: Install dependencies cleanly
@@ -299,11 +299,11 @@ jobs:
         run: node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-winter-visible-feedback-tilt-20261215' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-winter-composition-polish-20261215' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
       - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-winter-visible-feedback-tilt-20261215' }}
+        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-winter-composition-polish-20261215' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
@@ -314,7 +314,7 @@ jobs:
           QR_LOCAL_ROUNDS=12 QR_LOCAL_EXPECT_PATCH=1 node "$RUNNER_TEMP/smoke-hark-qr-focus-pressure.cjs"
           QR_LOCAL_CASE=mixed QR_LOCAL_ROUNDS=6 QR_LOCAL_EXPECT_PATCH=1 node "$RUNNER_TEMP/smoke-hark-qr-focus-pressure.cjs"
 
-      - name: Verify six-width winter composition and snow-strip input (Chromium and WebKit)
+      - name: Verify seven-width winter composition, snow feedback and announcement controls in both browsers
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-winter-composition.cjs"
 
@@ -360,7 +360,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          [[ "$DIST_BRANCH" == "ez1122-dist-hark-winter-visible-feedback-tilt-20261215" ]]
+          [[ "$DIST_BRANCH" == "ez1122-dist-hark-winter-composition-polish-20261215" ]]
           if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
             echo "Isolated dist already exists; refusing overwrite"; exit 1
           else
@@ -372,7 +372,7 @@ jobs:
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
   deploy-hark-christmas:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-winter-visible-feedback-tilt-20261215' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-winter-composition-polish-20261215' }}
     needs: build-and-smoke
     permissions:
       contents: read
@@ -384,9 +384,9 @@ jobs:
       expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
       blocked_prior_release_key: '7e9038a53680930ce8ab8139bc97a2171ab64396dcf142b47923ad27eb7fac60'
       reconcile_since_ms: 1797270300000
-      expected_source_commit: '0147ed487793349c53c39ada0f3e47294269d006'
-      expected_previous_deploy_id: 'dpl_RWLmiFS2vKf1y1fc6jETck9Jv7vw'
-      expected_previous_index_sha: '9997b3fb79f4c6dba22366d5b8c3b6e5ffb91dc2b76efbe633d08b8731eab20a'
+      expected_source_commit: 'e0da8cb4e32ad1e28168d33566a2da0f34f6e07f'
+      expected_previous_deploy_id: 'dpl_DJtP7jKs3mu3AJX3YHrS1dfLKiMp'
+      expected_previous_index_sha: 'b346e2591309f556ce81ec90e5d3e37e9f2d0e8a95c037324e91281b44321363'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'

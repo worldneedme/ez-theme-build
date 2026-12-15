@@ -217,10 +217,9 @@ async function holidayPointerMatrix(br,base,engine){
     const active=page.locator('.winter-snow-origin.is-active.is-christmas');
     try{
       await active.locator('.winter-scene-sleigh').waitFor({state:'visible'});
-      // Remove only an actual test-login toast, not any UI layer or input guard.
-      const toast=page.locator('.toast.toast-show .toast-close button').first();
-      if(await toast.isVisible()) await toast.click();
-      await page.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.2&&e.getBoundingClientRect().height>0),undefined,{timeout:8000});
+      // Let the test login toast naturally dismiss. Do not click its close
+      // button while it is already animating out in WebKit, or remove DOM.
+      await page.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),undefined,{timeout:10000});
       const points=await active.evaluate(pointsFor);
       const click=([x,y])=>mobile?page.touchscreen.tap(x,y):page.mouse.click(x,y);
       const burst=active.locator('.winter-holiday-burst');
@@ -246,11 +245,13 @@ async function holidayPointerMatrix(br,base,engine){
       const scope=await active.evaluate(e=>{
         const art=e.querySelector('.winter-snow-scenery');
         return {pick:[...art.querySelectorAll('.winter-scene-tree,.winter-scene-cabin,.winter-scene-sleigh,.winter-scene-snowman')]
-          .map(n=>[n.classList[0],Number(getComputedStyle(n).opacity)]), pointer:getComputedStyle(art).pointerEvents,
+          .map(n=>[n.classList[0],Number(getComputedStyle(n).opacity),!!n.closest('.is-forest-right')]), pointer:getComputedStyle(art).pointerEvents,
           aria:e.getAttribute('aria-hidden')};
       });
       assert.equal(scope.pointer,'none');assert.equal(scope.aria,'true');
-      assert(scope.pick.every(([kind,a])=>['winter-scene-cabin','winter-scene-tree'].includes(kind)?a<.92:kind==='winter-scene-sleigh'?a===1:a>=.9&&a<1));
+      const weight={'winter-scene-cabin':.86,'winter-scene-sleigh':1,'winter-scene-snowman':.83};
+      assert(scope.pick.every(([kind,a,far])=>Math.abs(a-(kind==='winter-scene-tree'?(far ? .52 : .76):weight[kind]))<.001),
+        'sleigh stays at full contrast while the real forest and snowman recede: '+JSON.stringify(scope.pick));
       // Real fixed underlying button clipped to the selected gap + a neighboring
       // non-button banner fixture; both must receive trusted clicks without art.
       for(const protectedKind of ['button','banner']){
@@ -263,8 +264,26 @@ async function holidayPointerMatrix(br,base,engine){
           el.addEventListener('click',ev=>{if(ev.isTrusted) window.__winterPointerProof.protect++;});
           document.body.append(el);
         },{x,y,protectedKind});
+        // Cross the compositor boundary before injecting the trusted input.
+        // Without this, WebKit may still click yesterday's hit-test tree
+        // immediately after we append this test-only fixed layer.
+        await page.waitForFunction(({x,y})=>{
+          const probe=document.getElementById('winter-pointer-protected-probe');
+          return probe&&document.elementFromPoint(x,y)?.closest('#winter-pointer-protected-probe')===probe;
+        },{x,y},{timeout:4500});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
         await click(points.gap);
-        await page.waitForFunction(n=>window.__winterPointerProof.protect===n,protectedKind==='button'?1:2);
+        try{
+          await page.waitForFunction(n=>window.__winterPointerProof.protect===n,protectedKind==='button'?1:2,{timeout:3800});
+        }catch(error){
+          const state=await page.evaluate(({x,y})=>({
+            hit:document.elementFromPoint(x,y)?.outerHTML.slice(0,320),
+            rect:document.getElementById('winter-pointer-protected-probe')?.getBoundingClientRect().toJSON(),
+            protect:window.__winterPointerProof.protect,total:window.__winterPointerProof.total,
+            contacts:window.__winterPointerProof.contacts.slice(-4)
+          }),{x,y});
+          throw new Error('trusted protected control missed: '+JSON.stringify({engine,name,theme,protectedKind,state}),{cause:error});
+        }
         assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0);
         await page.locator('#winter-pointer-protected-probe').evaluate(e=>e.remove());
       }
@@ -387,31 +406,59 @@ async function holidayPointerMatrix(br,base,engine){
         }
       }
       if(width===1920){
+        let frames=null;
+        const samplerMisses=[];
+        for(let attempt=0;attempt<3&&!frames;attempt++){
         const seq=await page.evaluate(()=>window.__winterPointerProof.total);
-        await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>=350);
+        await page.waitForFunction(ms=>performance.now()-window.__winterPointerProof.stamp>=ms,attempt?760:350);
+        // Sample inside a single page-side requestAnimationFrame stream.
+        // Four protocol round trips can turn the requested 400ms into 676ms.
+        await page.evaluate(expected=>{
+          const state=window.__winterPointerProof, started=performance.now();
+          const targets=[80,160,250,400];
+          state.capture={frames:[],missed:null};
+          const tick=()=>{
+            const elapsed=performance.now()-state.stamp;
+            if(performance.now()-started>2500){state.capture.missed='no frame before sampler deadline';return;}
+            const ms=targets[state.capture.frames.length];
+            if(state.total===expected&&elapsed>=ms){
+              const el=document.querySelector('.winter-holiday-burst');
+              if(!el){state.capture.missed='burst detached before '+ms+'ms sample';return;}
+              if(elapsed-ms>120){state.capture.missed=JSON.stringify({ms,actual:elapsed});return;}
+              const clip=el.getBoundingClientRect();
+              const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
+                const s=getComputedStyle(n), r=n.getBoundingClientRect();
+                return {name:n.getAttribute('class'),opacity:Number(s.opacity),
+                  pixels:Math.max(0,Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top))*Math.max(0,Math.min(clip.right,r.right)-Math.max(clip.left,r.left))};
+              });
+              state.capture.frames.push({ms,time:elapsed,visible});
+            }
+            if(state.capture.frames.length<targets.length)requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        },seq+1);
         await click(points.gap);
         await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+1,{timeout:2200});
         assert.equal(await burst.count(),1,'retrigger replaced rather than layered');
-        const frames=[];
-        for(const ms of [80,160,250,400]){
-          await page.waitForFunction(want=>performance.now()-window.__winterPointerProof.stamp>=want,ms);
-          const frame=await burst.evaluate(el=>{
-            const clip=el.getBoundingClientRect();
-            const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
-              const s=getComputedStyle(n), r=n.getBoundingClientRect();
-              return {name:n.getAttribute('class'),opacity:Number(s.opacity),
-                pixels:Math.max(0,Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top))*Math.max(0,Math.min(clip.right,r.right)-Math.max(clip.left,r.left))};
-            });
-            return {time:performance.now()-window.__winterPointerProof.stamp,visible};
-          });
-          assert(frame.visible.some(v=>v.opacity>.24&&v.pixels>9),
-            'visible snowstrip feedback failed at '+ms+'ms '+JSON.stringify({engine,width,theme,frame}));
-          frames.push({ms,...frame});
+        const capture=await page.waitForFunction(()=>{
+          const c=window.__winterPointerProof.capture;
+          return c?.frames.length===4||c?.missed ? c : false;
+        },undefined,{timeout:2700}).then(x=>x.jsonValue());
+        // A recorded frame that fails opacity/area always fails the product
+        // gate. Only a browser that never sampled the time window may retry.
+        for(const frame of capture.frames)assert(frame.visible.some(v=>v.opacity>.24&&v.pixels>9),
+          'visible snowstrip feedback failed at '+frame.ms+'ms '+JSON.stringify({engine,width,theme,frame}));
+        if(capture.missed){
+          samplerMisses.push(capture.missed);
+          console.log('[HARK 1920 FRAME SAMPLER MISS]',JSON.stringify({engine,theme,attempt:attempt+1,miss:capture.missed}));
+        }else frames=capture.frames;
         }
+        assert(frames?.length===4,'browser did not sample all 4 real time windows: '+JSON.stringify({engine,width,theme,samplerMisses}));
+        const heldStart=await page.evaluate(()=>window.__winterPointerProof.total);
         await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>760);
         await page.mouse.move(...points.gap);await page.mouse.down();await page.waitForTimeout(700);await page.mouse.up();
-        await page.waitForFunction(n=>window.__winterPointerProof.total===n,seq+2,{timeout:2200});
-        console.log('[HARK 1920 WINTER FEEDBACK PASS]',JSON.stringify({engine,theme,frames,protected:true,retrigger:true,hold:700}));
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,heldStart+1,{timeout:2200});
+        console.log('[HARK 1920 WINTER FEEDBACK PASS]',JSON.stringify({engine,theme,frames,protected:true,retrigger:true,hold:700,samplerMisses}));
       }
       await page.emulateMedia({reducedMotion:'reduce'});
       await burst.waitFor({state:'detached',timeout:1300});
@@ -451,7 +498,6 @@ async function verifyWideNoticeHover(br,base,engine){
           const g=parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-gloss-x':'--notice-gloss-x'));
           const a=Math.abs(parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-ry':'--notice-ry')));
           const matrix=new DOMMatrixReadOnly(css.transform==='none'?undefined:css.transform);
-          // Check the actual rendered matrix follows the latest pointer, not just updated CSS variables.
           if(matrix.is2D || matrix.m13*side > -.025) return false;
           const opacity=Number(l?getComputedStyle(l).opacity:getComputedStyle(el,'::before').opacity);
           if((g-50)*side<8 || a<2.6 || opacity<.50) return false;
@@ -481,6 +527,89 @@ async function verifyWideNoticeHover(br,base,engine){
       }finally{await ctx.close();}
     }
   }
+}
+
+async function verifyPolishedDashboard(br,base,engine){
+ const truth=true,compareOnly=false;
+ for(const [name,width,height,mobile] of sizes)for(const theme of ['light','dark']){
+  const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureInline:true,
+    viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,colorScheme:theme,
+    reducedMotion:'reduce'},true);
+  try {
+   const notice=p.locator('.dashboard-container .notice-card'),scene=p.locator('.winter-snow-scenery');
+   await notice.locator('.btn-notice').last().waitFor({state:'visible'});
+   await scene.locator('.winter-scene-sleigh').waitFor({state:'visible'});
+   const toast=p.locator('.toast.toast-show .toast-close button').first();
+   if(await toast.isVisible())await toast.click();
+   const group=await scene.evaluate(area=>{
+    const r=s=>area.querySelector(s).getBoundingClientRect(),a=area.getBoundingClientRect();
+    const v=r('.is-forest-left'),c=r('.winter-scene-cabin'),s=r('.winter-scene-sleigh'),m=r('.winter-scene-snowman');
+    const center=o=>o.left+o.width/2,rnd=n=>+n.toFixed(2);
+    return {x:a.x,y:a.y,w:a.width,treeToCabin:rnd(c.left-v.right),cabinToSleigh:rnd(s.left-c.right),sleighToSnowman:rnd(m.left-s.right),
+     sleighCenter:rnd((center(s)-a.left)*100/a.width),snowmanCenter:rnd((center(m)-a.left)*100/a.width),
+     widths:[c,s,m].map(o=>rnd(o.width)), treeOpacity:getComputedStyle(area.querySelector('.is-forest-left svg')).opacity,
+     snowOpacity:getComputedStyle(area.querySelector('.winter-scene-snowman')).opacity};
+   });
+   const buttons=notice.locator('.btn-notice');
+   const nav=await buttons.evaluateAll(els=>els.map(el=>{
+    const css=getComputedStyle(el),r=el.getBoundingClientRect();
+    return {role:el.tagName,type:el.getAttribute('type'),w:r.width,h:r.height,disabled:el.disabled,bg:css.backgroundColor,
+      ink:css.color,text:el.textContent.trim(),icons:[...el.querySelectorAll('svg')].every(x=>x.getAttribute('aria-hidden')==='true')};
+   }));
+   if(truth){
+    assert(group.treeToCabin>=3&&group.treeToCabin<=19,'village chapter gap '+JSON.stringify({engine,name,theme,group}));
+    // The viewBox margins are transparent, not silhouettes. Check both
+    // non-intersecting SVG boxes and a 9px minimum actual path/stroke gap.
+    const art=(await scene.evaluate(composition,name)).points;
+    const paintedGaps=[art[1].paintLeft-art[0].paintRight,art[2].paintLeft-art[1].paintRight];
+    assert(group.cabinToSleigh>=0 && group.sleighToSnowman>=0 && paintedGaps.every(px=>px>=9),
+      'painted silhouettes were crowded '+JSON.stringify({engine,name,theme,group,paintedGaps}));
+    assert(group.sleighCenter>=51 && group.sleighCenter<=52,'unchanged sleigh focus');
+    // Actual snowman center excludes its attached gift; that offset is
+    // proportionally greater on tablet. Enforce the intended inward move
+    // relative to the former ~73% desktop/~78% phone without crowding the hero.
+    assert(group.snowmanCenter>=(mobile?66:64) && group.snowmanCenter<=(mobile?74:68),
+      'secondary snowman should be inward but still separated: '+JSON.stringify({engine,name,theme,group}));
+    const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+    const old=mobile?[clamp(.088*group.w,27,34),clamp(.2185*group.w,64,86),clamp(.06*group.w,19,23)]:
+      [clamp(.067*group.w,35,46),clamp(.1675*group.w,70,109),clamp(.0405*group.w,21,26)];
+    assert(group.widths.every((w,i)=>Math.abs(w-old[i])<.12),'kept exact old art widths '+JSON.stringify({engine,name,theme,group,old}));
+    assert(nav.every(b=>b.role==='BUTTON'&&b.type==='button'&&b.h>=44&&b.w>=44&&b.text&&b.icons),'native labels and large hit targets '+JSON.stringify(nav));
+    assert(nav[0].disabled&&!nav[1].disabled&&!nav[2].disabled,'previous semantically disabled only at first item');
+    assert(nav[0].bg==='rgba(0, 0, 0, 0)'&&nav[2].bg==='rgba(0, 0, 0, 0)'&&nav[1].bg!=='rgba(0, 0, 0, 0)','only details button may have a fill at rest');
+   }
+   if(!online&&process.env.POLISH_SHOTS&&(width===375||width===1920)){
+    const a=await scene.boundingBox(), nb=await notice.boundingBox();
+    assert(a&&nb);
+    const clip={x:width<769?0:Math.max(0,Math.floor(a.x)-10),y:Math.max(0,Math.floor(a.y)-49),
+      width:width<769?width:Math.min(width-Math.max(0,Math.floor(a.x)-10),Math.ceil(a.width)+20),
+      height:Math.max(1,Math.min(height-Math.max(0,Math.floor(a.y)-49),Math.ceil(nb.y+nb.height-a.y+53)))};
+    await p.screenshot({path:path.join(process.env.POLISH_SHOTS,engine+'-'+width+'-'+theme+'.png'),clip,animations:'allow'});
+   }
+   if(truth){
+    const date=notice.locator('.notice-title');
+    const first=await date.textContent();
+    const prev=buttons.nth(0),next=buttons.nth(2),detail=buttons.nth(1);
+    if(mobile){
+     const h=await next.boundingBox();
+     await p.touchscreen.tap(h.x+h.width/2,h.y+h.height/2);
+    }else{
+     await detail.focus();await p.keyboard.press('Tab');
+     assert(await next.evaluate(el=>document.activeElement===el),'actual keyboard reaches next in document order');
+     const focus=await next.evaluate(el=>({style:getComputedStyle(el).outlineStyle,width:parseFloat(getComputedStyle(el).outlineWidth)}));
+     assert(focus.style!=='none'&&focus.width>=2,'visible focused next button');
+     await p.keyboard.press('Enter');
+    }
+    await p.waitForFunction(old=>document.querySelector('.notice-card .notice-title')?.textContent&&document.querySelector('.notice-card .notice-title')?.textContent!==old,first);
+    assert(await next.isDisabled(),'next is properly disabled on last item');
+    await prev.click();
+    await p.waitForFunction(old=>document.querySelector('.notice-card .notice-title')?.textContent===old,first);
+    await detail.focus();await p.keyboard.press('Enter');
+    await p.locator('dialog[open].notice-modal-layer').waitFor({state:'visible'});
+   }
+   console.log('[HARK POLISHED DASHBOARD PASS]',JSON.stringify({engine,name,width,theme,compareOnly,group,nav}));
+  } finally{await ctx.close();}
+ }
 }
 (async()=>{
  const site=await serve();
@@ -576,7 +705,9 @@ async function verifyWideNoticeHover(br,base,engine){
    }
    await holidayPointerMatrix(br,site.base,engine);
    await verifyWideNoticeHover(br,site.base,engine);
+   await verifyPolishedDashboard(br,site.base,engine);
   }finally{await br.close();}
  }
  }finally{await site.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
