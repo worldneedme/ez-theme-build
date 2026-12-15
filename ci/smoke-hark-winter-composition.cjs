@@ -150,6 +150,29 @@ const sizes=[
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
 const captures=process.env.WINTER_MATRIX_CAPTURES;
 
+async function verifyPaperBreakpoints(br,base,engine){
+  const [ctx,page]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:'light',viewport:{width:480,height:900},reducedMotion:'reduce'},true);
+  try {
+    const area=page.locator('.winter-snow-origin.is-active .winter-paper-scene');
+    await area.locator('img.winter-scene-tree').waitFor({state:'visible'});
+    const steps=[];
+    for(const width of [480,481,768,769,1440,481]){
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(({width,n})=>{
+        const el=document.querySelector('.winter-snow-origin.is-active .winter-paper-scene');
+        if(innerWidth!==width || !el||el.querySelectorAll('img.winter-paper-art').length!==n)return false;
+        const wide=el.getBoundingClientRect().width>=900&&width>768;
+        return el.querySelectorAll('.winter-paper-edge-prop').length===(wide?2:0) &&
+          Math.abs(el.querySelector('img.winter-scene-tree').getBoundingClientRect().width-(width<=768?15.58:20.7))<.2;
+      },{width,n:width<=768?3:4});
+      const state=await area.evaluate(el=>({art:el.querySelectorAll('img.winter-paper-art').length,edge:el.querySelectorAll('.winter-paper-edge-prop').length}));
+      steps.push([width,state.art,state.edge]);
+    }
+    assert.deepEqual(steps,[[480,3,0],[481,3,0],[768,3,0],[769,4,0],[1440,4,2],[481,3,0]]);
+    console.log('[HARK PAPER BREAKPOINT PASS]',JSON.stringify({engine,steps}));
+  }finally{await ctx.close();}
+}
+
 async function holidayPointerMatrix(br,base,engine){
   const pointsFor=(root)=>{
     const rect=k=>root.querySelector('.winter-scene-'+k)?.getBoundingClientRect();
@@ -748,6 +771,7 @@ async function verifyLongPopup(br,base,engine){
      }finally{await ctx.close();}
     }
    }
+   await verifyPaperBreakpoints(br,site.base,engine);
    await holidayPointerMatrix(br,site.base,engine);
    await verifyWideNoticeHover(br,site.base,engine);
    await verifyPopupScope(br,site.base,engine);

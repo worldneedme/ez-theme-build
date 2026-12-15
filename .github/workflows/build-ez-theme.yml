@@ -32,8 +32,8 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-airy-star-20261215" ]]
           [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          test "$(cat ez-theme-build/ci/hark-airy-star.request)" = 'cb935d8c5825f20ebaf5864674f2f0f58a1df3db'
-          printf '%s\n' 'source_ref=cb935d8c5825f20ebaf5864674f2f0f58a1df3db' 'dist_branch=ez1122-dist-hark-airy-star-20261215' >> "$GITHUB_OUTPUT"
+          test "$(cat ez-theme-build/ci/hark-airy-star.request)" = 'c7de09132c188e068e9158c7ab6083a2d68595d7'
+          printf '%s\n' 'source_ref=c7de09132c188e068e9158c7ab6083a2d68595d7' 'dist_branch=ez1122-dist-hark-airy-star-20261215' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
@@ -66,7 +66,7 @@ jobs:
 
       - name: Verify touch watchdog state machine against delayed frame fixture
         run: |
-          test "$(git rev-parse HEAD)" = 'cb935d8c5825f20ebaf5864674f2f0f58a1df3db'
+          test "$(git rev-parse HEAD)" = 'c7de09132c188e068e9158c7ab6083a2d68595d7'
           node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
 
       - name: Install dependencies cleanly
@@ -385,7 +385,7 @@ jobs:
       expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
       blocked_prior_release_key: '1e4074de2303b0b29b4e8527dc4d326d9c1cdff1cf65a4abd697cadc25ace024'
       reconcile_since_ms: 1797341880000
-      expected_source_commit: 'cb935d8c5825f20ebaf5864674f2f0f58a1df3db'
+      expected_source_commit: 'c7de09132c188e068e9158c7ab6083a2d68595d7'
       expected_previous_deploy_id: 'dpl_6CCgTfTUoYTA6JTuYyEv18vSxUki'
       expected_previous_index_sha: '04277358f28a21d29983690d82efc5dcce64fc43ff57e332066c9fba42563e91'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
