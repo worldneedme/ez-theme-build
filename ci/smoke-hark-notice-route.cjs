@@ -57,7 +57,7 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureVoucherCredits=0, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   let servedNotices = 0;
   const errors = [];
@@ -84,18 +84,22 @@ async function open(browser, base, opts, imports = false) {
       'content-type':'application/json' };
     if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
     let data = [];
+    if (endpoint === '/user/traffic-reset/use') { errors.push('fixture may not consume reset credits'); return route.abort(); }
     if (endpoint === '/passport/auth/login') data = { auth_data:'Bearer notice-fixture-not-a-real-secret', token:'notice-fixture', is_admin:0 };
     if (endpoint === '/user/getSubscribe') data = imports ?
-      {plan_id:7, plan:{id:7,name:'Fixture Test Plan'}, u:0,d:0,transfer_enable:1073741824000,expired_at:0,subscribe_url:SUB,allow_new_period:0} :
+      {plan_id:7, plan:{id:7,name:'Fixture Test Plan'}, u:fixtureVoucherCredits?1073741824:0,d:0,transfer_enable:1073741824000,expired_at:0,subscribe_url:SUB,allow_new_period:0} :
       {plan_id:null, u:0, d:0, transfer_enable:0, expired_at:0};
-    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:imports?7:null, balance:0, commission_balance:0, is_admin:0 };
+    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:imports?7:null, balance:0, commission_balance:0, is_admin:0, traffic_reset:{available_credits:fixtureVoucherCredits} };
     if (endpoint === '/user/getStat') data = [0,0,0];
     if (endpoint === '/user/checkLogin') data = { is_login:true,is_admin:false };
     if (endpoint === '/guest/comm/config' || endpoint === '/user/comm/config') data = {
       currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
       email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
     };
-    if (endpoint === '/user/notice/fetch') { data = imports ? [] : [A,B]; servedNotices++; }
+    if (endpoint === '/user/notice/fetch') {
+      data = imports ? [] : [A,B].map(n => fixtureDetailsArticle ? { ...n, content: fixtureDetailsArticle } : n);
+      servedNotices++;
+    }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -117,6 +121,25 @@ async function open(browser, base, opts, imports = false) {
     assert.deepEqual(errors,[]);
     return [ctx,page];
   } catch (e) { await ctx.close(); throw e; }
+}
+
+async function verifyTrafficVoucherLabel(browser,base,engine){
+  for(const [credits,width] of [[0,390],[2,1440]]){
+    const [ctx,page]=await open(browser,base,{fixtureEntrySearch:'christmas=0',fixtureVoucherCredits:credits,viewport:{width,height:900}},true);
+    try {
+      const button=page.getByRole('button',{name:new RegExp('^流量重置券\\s*[（(]'+credits+'[）)]$')});
+      await button.waitFor({state:'visible'});
+      assert.equal(await button.isDisabled(),credits===0);
+      if(credits){
+        await button.click();
+        const title=page.getByRole('heading',{name:'使用流量重置券',exact:true});
+        await title.waitFor();
+        await page.keyboard.press('Escape');
+        await title.waitFor({state:'hidden'});
+      }
+      console.log('[HARK VOUCHER LABEL PASS]',JSON.stringify({engine,width,credits,couponNotConsumed:true,label:(await button.innerText()).trim()}));
+    } finally { await ctx.close(); }
+  }
 }
 const q = i => STACK+' .notice-stack-card-'+i;
 async function center(page,s) {
@@ -754,10 +777,11 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     'encoded box scaled to approved painted sleigh width: '+JSON.stringify({actual:r?.width,targetWidth,mobile}));
   const x=r.x+r.width*.52,y=r.y+r.height*.48;
   const clickIt=async (px=x,py=y)=> mobile ? p.touchscreen.tap(px,py) : p.mouse.click(px,py);
-  const burst=enabled.locator('.winter-holiday-burst');
+  const burst=p.locator('body > .winter-holiday-burst');
+  // Previous login/nav inputs are allowed to animate; drain that batch first.
+  await burst.waitFor({state:'detached',timeout:2200});
   // The actual site is running, but the API and underlay probes are isolated.
   await p.evaluate(({x,y})=>{
-    const root=document.querySelector('.winter-snow-origin.is-christmas');
     window.__hxEffect={count:0,at:0,protectedClicks:0,latest:[]};
     window.__hxObserver=new MutationObserver(records=>{
       for(const record of records) for(const node of record.addedNodes)
@@ -769,7 +793,7 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
           }));
         }
     });
-    window.__hxObserver.observe(root,{childList:true,subtree:true});
+    window.__hxObserver.observe(document.body,{childList:true});
     const hit=document.createElement('button');
     hit.type='button';hit.id='ci-hx-hit';hit.textContent='Decoration overlap hit test';
     hit.style.cssText='position:fixed;z-index:9000;width:26px;height:22px;opacity:.06;left:'+(x-13)+'px;top:'+(y-11)+'px';
@@ -790,11 +814,16 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     }
     await clickIt();
     await p.waitForFunction(()=>window.__hxEffect.protectedClicks===1,undefined,{timeout:3000});
-    assert.equal(await burst.count(),0,'sleigh event must never react over a real interactive target');
+    await p.waitForFunction(()=>window.__hxEffect.count===1,undefined,{timeout:2200});
+    assert.equal(await burst.count(),1,'a real interactive click also emits one inert global effect');
+    assert.equal(await burst.evaluate(e=>e.classList.contains('is-global-festive')),true);
+    assert((await p.evaluate(()=>window.__hxEffect.latest)).some(i=>i.kind==='is-sock'));
+    await burst.waitFor({state:'detached',timeout:2200});
     const button=p.locator('#ci-hx-hit');
     await button.focus(); await p.keyboard.press('Enter');
     await p.waitForFunction(()=>window.__hxEffect.protectedClicks===2,undefined,{timeout:3000});
     assert.equal(await burst.count(),0,'keyboard activation should not animate decorative art');
+    assert.equal(await p.evaluate(()=>window.__hxEffect.count),1);
     await button.evaluate(b=>b.remove());
     if(!mobile) {
       await p.mouse.move(x,y); await p.mouse.down();
@@ -818,31 +847,32 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
         for(const [type,dx] of [['pointerdown',0],['pointermove',22],['pointermove',0],['pointerup',0]]) emit(type,x+dx);
       },{x,y});
     }
-    assert.equal(await p.evaluate(()=>window.__hxEffect.count),0,'drag before returning to the original pixel must not emit');
+    assert.equal(await p.evaluate(()=>window.__hxEffect.count),1,'drag before returning to the original pixel must not emit');
     if(reduce) {
       await clickIt();
-      await enabled.locator('.winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
+      await p.locator('body > .winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
       const still=await burst.evaluate(e=>({static:e.classList.contains('is-still'),items:[...e.querySelectorAll('svg,.winter-holiday-touch-mark')]
         .map(x=>[getComputedStyle(x).animationName,Number(getComputedStyle(x).opacity),getComputedStyle(x).pointerEvents])}));
       assert(still.static&&still.items.length===2&&still.items.every(i=>i[0]==='none'&&i[1]>=.9&&i[2]==='none'),
         'reduced-motion tap gives a single visibly static cue, never animated '+JSON.stringify(still));
-      assert.equal(await p.evaluate(()=>window.__hxEffect.count),1);
+      assert.equal(await p.evaluate(()=>window.__hxEffect.count),2);
       await burst.waitFor({state:'detached',timeout:1600});
       return {variant:'reindeer',particles:0,staticCue:true,reduce:true,controls:true,drag:mobile&&engine==='webkit'?'pointer-guard':'native'};
     }
     // Two immediate genuine releases => one batch, not a synthetic double trigger.
     if (mobile) { await clickIt(); await clickIt(); }
     else await p.mouse.dblclick(x,y);
-    await p.waitForFunction(()=>window.__hxEffect.count>=1,undefined,{timeout:3000});
-    assert.equal(await p.evaluate(()=>window.__hxEffect.count),1,'one burst per cooldown');
+    await p.waitForFunction(()=>window.__hxEffect.count>=2,undefined,{timeout:3000});
+    assert.equal(await p.evaluate(()=>window.__hxEffect.count),2,'one burst per cooldown');
     const icons=await p.evaluate(()=>window.__hxEffect.latest);
-    assert.equal(icons.length,mobile?4:5);
-    assert.deepEqual([...new Set(icons.map(i=>i.kind))].sort(),['is-cane','is-flake','is-sock']);
+    assert.equal(icons.length,mobile?6:8);
+    assert.equal(await burst.evaluate(e=>e.classList.contains('is-snowstrip')),true);
+    assert.deepEqual([...new Set(icons.map(i=>i.kind))],['is-flake']);
     assert(icons.every(i=>i.pointer==='none'&&i.aria==='true'));
     await burst.waitFor({state:'detached',timeout:2300});
     await p.waitForFunction(()=>performance.now()-window.__hxEffect.at>755,undefined,{timeout:2300});
     await clickIt(); 
-    await p.waitForFunction(()=>window.__hxEffect.count===2,undefined,{timeout:3000});
+    await p.waitForFunction(()=>window.__hxEffect.count===3,undefined,{timeout:3000});
     await p.emulateMedia({reducedMotion:'reduce'});
     await burst.waitFor({state:'detached',timeout:1200});
     await p.emulateMedia({reducedMotion:'no-preference'});
@@ -922,7 +952,7 @@ async function winterScene(browser,base,engine,round) {
         const b=document.querySelector('#ci-winter-underlay');
         const c=getComputedStyle(el), tree=getComputedStyle(el.querySelector('img.winter-scene-tree'));
         const starEl=el.querySelector('.winter-paper-star-light');
-        const star=getComputedStyle(starEl,'::after');
+        const star=getComputedStyle(starEl);
         const r=b.getBoundingClientRect();
         const point={x:r.left+r.width/2,y:r.top+2};
         const item=document.elementFromPoint(point.x,point.y)?.closest('button');
@@ -942,7 +972,7 @@ async function winterScene(browser,base,engine,round) {
       assert.equal(snapshot.starAnimation,reduce?'none':'wxPaperStarBreath');
       assert.equal(snapshot.starDisplay,reduce?'none':'block');
       assert.equal(snapshot.starPointer,'none');
-      assert(snapshot.flakes<= (mobile?3:5));
+      assert(snapshot.flakes>=(mobile?4:6)&&snapshot.flakes<=(mobile?6:12));
       if(reduce) assert.equal(snapshot.fallDisplays,'none');
       const photos=enabled.locator('.winter-paper-scene');
       const measured=await photos.evaluate(inspectPaperArt);
@@ -990,6 +1020,149 @@ async function winterScene(browser,base,engine,round) {
     } finally { await ctx.close(); }
   }
 }
+async function verifyGlobalHoliday(browser,base,engine) {
+  for(const touch of [false,true]){
+    const opts={viewport:touch?{width:390,height:844}:{width:1440,height:900},hasTouch:touch,isMobile:touch,reducedMotion:'no-preference'};
+    const [ctx,page]=await open(browser,base,{...opts,fixtureEntrySearch:'christmas=1'},true);
+    const fire=locator=>touch?locator.tap():locator.click();
+    const layer=page.locator('.winter-holiday-burst');
+    const sword=layer.locator('svg.is-sock').first();
+    try{
+      await layer.waitFor({state:'detached',timeout:2400});
+      const nav=page.locator('.static-layout a.nav-item[href="#/invite"]');
+      await fire(nav);
+      await page.waitForURL(/#\/invite(?:\?|$)/);
+      await sword.waitFor({state:'visible'});
+      assert.equal(await layer.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+      await layer.waitFor({state:'detached',timeout:2400});
+      const outside=await page.evaluate(()=>{
+        const target=[...document.querySelectorAll('.dashboard-container, .content-area, .main-board')].find(e=>{
+          const r=e.getBoundingClientRect(); return r.width>80&&r.height>100;
+        });
+        return Boolean(target);
+      });
+      assert(outside,'navigation must render site content');
+      // Use the actual return nav, then verify URL suppression on the Invite route.
+      const home=page.locator('.static-layout a.nav-item[href="#/dashboard"]');
+      await fire(home); await page.waitForURL(/#\/dashboard(?:\?|$)/); await sword.waitFor({state:'visible'});
+      await layer.waitFor({state:'detached',timeout:2400});
+      await page.evaluate(()=>{location.hash='#/invite?christmas=0';});
+      await page.waitForURL(/#\/invite\?christmas=0$/);
+      const homeOff=page.locator('.static-layout a.nav-item[href="#/dashboard"]');
+      // The disabled state is checked on a stationary control, not a navigation
+      // which could remove the explicit route override before pointer delivery.
+      await page.evaluate(()=>{
+        const b=document.createElement('button'); b.type='button'; b.id='ci-global-disabled';
+        b.textContent='Off sample'; b.style.cssText='position:fixed;left:30px;top:115px;z-index:9900';
+        b.onclick=()=>{window.__globalOff=(window.__globalOff||0)+1;};
+        document.body.append(b);
+      });
+      await fire(page.locator('#ci-global-disabled'));
+      assert.equal(await page.evaluate(()=>window.__globalOff),1);
+      assert.equal(await layer.count(),0);
+      assert.equal(await homeOff.count(),1);
+      console.log('[HARK GLOBAL HOLIDAY PASS]',JSON.stringify({engine,input:touch?'touch':'mouse',navigation:true,disabled:true}));
+    }finally{await ctx.close();}
+    const extra=await browser.newContext(opts);
+    try{
+      await extra.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+      const p=await extra.newPage();
+      await p.goto(base+'/?christmas=1#/login',{waitUntil:'domcontentloaded'});
+      const field=p.locator('#email');
+      await fire(field);
+      await p.locator('.winter-holiday-burst svg.is-sock').first().waitFor({state:'visible'});
+      assert.equal(await field.evaluate(e=>e===document.activeElement),true,'login field still focused');
+      await p.goto(base+'/landing01.html?christmas=1',{waitUntil:'domcontentloaded'});
+      const scene=p.locator('.scenes [data-scene="work"]');
+      await fire(scene);
+      await p.locator('.winter-holiday-burst svg.is-sock').first().waitFor({state:'visible'});
+      assert.equal(await scene.getAttribute('aria-selected'),'true');
+      console.log('[HARK GLOBAL ENTRY POINTS PASS]',JSON.stringify({engine,input:touch?'touch':'mouse',login:true,standaloneLanding:true}));
+    }finally{await extra.close();}
+  }
+}
+
+async function verifyResponsiveDetails(browser, base, engine) {
+  const article = '<p>' + '2026ChristmasNoticeUnbrokenToken'.repeat(14) + '</p>' +
+    '<p>Long announcement content: actual overflow should remain inside the reading body.</p>'.repeat(45);
+  const cases = [[320,540],[390,844],[640,700],[641,700],[768,768],[769,768],[820,1180],
+    [1023,700],[1024,700],[1440,900],[1920,1080]];
+  for (const [width,height] of cases) {
+    const touch=width<=640;
+    const [ctx,page]=await open(browser,base,{
+      fixtureDetailsArticle:article, viewport:{width,height}, hasTouch:touch, isMobile:touch,
+      colorScheme:width%2===0?'dark':'light',reducedMotion:'reduce'
+    });
+    const layer=page.locator('dialog[open].notice-modal-layer');
+    const panel=layer.locator('.notice-modal');
+    const cta=panel.locator('.popup-action-btn');
+    const close=panel.locator('.popup-close-btn');
+    const articlePane=panel.locator('.notice-modal-content');
+    async function measure(w,h,rotated=false) {
+      const wantedWidth=w<=640?w-28:w<=1023?Math.min(540,w*.86):Math.max(480,Math.min(600,w*.42));
+      const wantedHeight=h*(w<=768?.75:.8);
+      // Wait for the app to update its published height on resize, not for a good geometry assertion.
+      await panel.evaluate((el,wanted)=>new Promise((resolve,reject)=>{
+        const since=performance.now();
+        function sample() {
+          if (Math.abs(parseFloat(getComputedStyle(el).maxHeight)-wanted)<1) return resolve();
+          if (performance.now()-since>2500) return reject(Error('details max-height did not follow the live viewport'));
+          requestAnimationFrame(sample);
+        }
+        sample();
+      }),wantedHeight);
+      const x=await panel.evaluate(el=>{
+        const box=e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height,end:b.bottom,right:b.right}};
+        const c=el.querySelector('.notice-modal-content'), f=el.querySelector('.notice-modal-footer');
+        const b=el.querySelector('.popup-action-btn'), a=el.querySelector('.popup-close-btn');
+        return {panel:box(el),article:box(c),footer:box(f),button:box(b),close:box(a),
+          articleW:c.clientWidth,articleScrollW:c.scrollWidth,articleH:c.clientHeight,articleScrollH:c.scrollHeight,
+          overflow:getComputedStyle(c).overflowY,
+          footerPad:parseFloat(getComputedStyle(f).paddingLeft)+parseFloat(getComputedStyle(f).paddingRight),
+          viewport:[innerWidth,innerHeight],maxHeight:parseFloat(getComputedStyle(el).maxHeight)};
+      });
+      assert.deepEqual(x.viewport,[w,h]);
+      assert(Math.abs(x.panel.w-wantedWidth)<1.25&&Math.abs(x.panel.h-wantedHeight)<2,
+        'release viewport tiers not applied: '+JSON.stringify({engine,w,h,wantedWidth,wantedHeight,x}));
+      assert(x.panel.x>=13&&x.panel.right<=w-13&&x.panel.y>=12&&x.panel.end<=h-12,
+        'details panel must fit with viewport gutters: '+JSON.stringify({engine,w,h,x}));
+      assert(x.overflow==='auto'&&x.articleScrollH>x.articleH+300&&x.articleScrollW<=x.articleW+1&&x.articleH>=70,
+        'long and unbroken notice must wrap and scroll internally: '+JSON.stringify({engine,w,h,x}));
+      assert(x.close.h>=43&&x.close.y>=x.panel.y-1&&x.button.h>=43&&x.button.end<=x.panel.end+1);
+      if (w<=640) assert(Math.abs(x.button.w-(x.footer.w-x.footerPad))<1.25,'mobile Close spans the safe footer width');
+      // Same layout snapshot: during a live rotation, unrelated viewport recentering
+      // between remote browser calls must not be counted as the footer scrolling.
+      const bodyScroll=await panel.evaluate(el=>{
+        const body=el.querySelector('.notice-modal-content');
+        const button=el.querySelector('.popup-action-btn');
+        body.scrollTop=0;
+        const from=button.getBoundingClientRect().y;
+        body.scrollTop=400;
+        return {from,to:button.getBoundingClientRect().y,top:body.scrollTop};
+      });
+      assert(bodyScroll.top>100&&Math.abs(bodyScroll.to-bodyScroll.from)<.7,
+        'footer moves with body scroll: '+JSON.stringify({engine,w,h,bodyScroll}));
+      console.log('[HARK RESPONSIVE DETAILS PASS]',JSON.stringify({engine,w,h,rotated,
+        panel:[x.panel.w,x.panel.h],gutter:x.panel.x,body:[x.articleH,x.articleScrollH],
+        bodyWidths:[x.articleW,x.articleScrollW],footerButton:[x.button.w,x.button.h]}));
+    }
+    try {
+      if(touch) await page.locator(q(0)+' .notice-stack-read').tap();
+      else await page.locator(q(0)+' .notice-stack-read').click();
+      await panel.waitFor({state:'visible'});
+      assert.equal(await page.locator(STACK).count(),0);
+      await measure(width,height);
+      if(width===390){
+        await page.setViewportSize({width:844,height:390});
+        await measure(844,390,true);
+      }
+      if(touch) await close.tap();
+      else { await cta.focus(); await page.keyboard.press('Escape'); }
+      await layer.waitFor({state:'hidden'});
+    } finally {await ctx.close();}
+  }
+}
+
 (async()=>{
   const {base,close}=await serve();
   try {
@@ -998,6 +1171,9 @@ async function winterScene(browser,base,engine,round) {
       const b=await engine.launch({headless:true});
       try {
         if (baseline) { await imports(b,base); continue; }
+        await verifyTrafficVoucherLabel(b,base,name);
+        await verifyResponsiveDetails(b,base,name);
+        await verifyGlobalHoliday(b,base,name);
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);
           await touch(b,base,name,round%2);

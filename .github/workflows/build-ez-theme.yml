@@ -1,12 +1,12 @@
-name: Hark one-time DEMO release for independent star and snow
+name: Hark global festive DEMO one-shot
 on:
   push:
-    branches: [ci/ez1122-hark-star-snow-independent-20261215]
+    branches: [ci/hark-global-festive-20261216]
     paths:
-      - 'ci/hark-star-snow-independent.request'
+      - 'ci/hark-global-festive.request'
 
 concurrency:
-  group: ez-hark-only-airy-star-20261215
+  group: ez-hark-global-festive-20261216
   cancel-in-progress: false
 
 permissions:
@@ -30,10 +30,10 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/ci/ez1122-hark-star-snow-independent-20261215" ]]
+          [[ "$GITHUB_REF" == "refs/heads/ci/hark-global-festive-20261216" ]]
           [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          test "$(cat ez-theme-build/ci/hark-star-snow-independent.request)" = 'ccccf3efa8d670922771279ceb3e7ad97e1444f0'
-          printf '%s\n' 'source_ref=ccccf3efa8d670922771279ceb3e7ad97e1444f0' 'dist_branch=ez1122-dist-hark-star-snow-independent-20261215' >> "$GITHUB_OUTPUT"
+          test "$(cat ez-theme-build/ci/hark-global-festive.request)" = '29caca00a33a6a14f92d824cb37c640d22c10e95'
+          printf '%s\n' 'source_ref=29caca00a33a6a14f92d824cb37c640d22c10e95' 'dist_branch=ez1122-dist-hark-global-festive-20261216' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
@@ -44,7 +44,7 @@ jobs:
           install -m 0644 ez-theme-build/ci/smoke-hark-chatwoot.cjs "$RUNNER_TEMP/smoke-hark-chatwoot.cjs"
           install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/ez1122-hark-star-snow-independent-20261215 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/hark-global-festive-20261216 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
@@ -66,7 +66,7 @@ jobs:
 
       - name: Verify touch watchdog state machine against delayed frame fixture
         run: |
-          test "$(git rev-parse HEAD)" = 'ccccf3efa8d670922771279ceb3e7ad97e1444f0'
+          test "$(git rev-parse HEAD)" = '29caca00a33a6a14f92d824cb37c640d22c10e95'
           node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
 
       - name: Install dependencies cleanly
@@ -307,11 +307,11 @@ jobs:
         run: node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-star-snow-independent-20261215' }}
+        if: ${{ github.ref == 'refs/heads/ci/hark-global-festive-20261216' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
       - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
-        if: ${{ github.ref == 'refs/heads/ci/ez1122-hark-star-snow-independent-20261215' }}
+        if: ${{ github.ref == 'refs/heads/ci/hark-global-festive-20261216' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
@@ -368,7 +368,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          [[ "$DIST_BRANCH" == "ez1122-dist-hark-star-snow-independent-20261215" ]]
+          [[ "$DIST_BRANCH" == "ez1122-dist-hark-global-festive-20261216" ]]
           if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
             echo "Isolated dist already exists; refusing overwrite"; exit 1
           else
@@ -380,7 +380,7 @@ jobs:
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
   deploy-hark-christmas:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/ez1122-hark-star-snow-independent-20261215' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/hark-global-festive-20261216' }}
     needs: build-and-smoke
     permissions:
       contents: read
@@ -392,7 +392,7 @@ jobs:
       expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
       blocked_prior_release_key: '0803fc1129784e40a57acf41b22d79275ce9c99a7c8cf0354e7fc45b6608d9cf'
       reconcile_since_ms: 1797345840000
-      expected_source_commit: 'ccccf3efa8d670922771279ceb3e7ad97e1444f0'
+      expected_source_commit: '29caca00a33a6a14f92d824cb37c640d22c10e95'
       expected_previous_deploy_id: 'dpl_3jhprFtKswZEhQKV5iSUw3SbqPn6'
       expected_previous_index_sha: '5c6ef879e7f3ad44259ba83cfb5936238b69595559cf9ce50a7192a90847d1b2'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'

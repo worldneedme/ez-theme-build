@@ -177,7 +177,8 @@ async function holidayPointerMatrix(br,base,engine){
   const pointsFor=(root)=>{
     const rect=k=>root.querySelector('.winter-scene-'+k)?.getBoundingClientRect();
     const c=rect('cabin'),s=rect('sleigh'),m=rect('snowman'),t=rect('tree');
-    const card=document.querySelector('.dashboard-container .welcome-card').getBoundingClientRect();
+    const cardEl=document.querySelector('.dashboard-container .welcome-card');
+    const card=cardEl.getBoundingClientRect();
     const strip=root.querySelector('.winter-snow-scenery').getBoundingClientRect();
     const top=Math.max(0,card.top-42,Math.min(...[c,t,s,m].filter(Boolean).map(b=>b.top))-4);
     const bottom=Math.min(card.top+3,strip.top+6,innerHeight);
@@ -194,9 +195,16 @@ async function holidayPointerMatrix(br,base,engine){
     const gapX=(t.right+s.left)*.5;
     const gapBox={left:gapX-8,top,width:16,height:bottom-top};
     const ridge=[gapX,bottom-1];
+    let content=null;
+    for(const oy of [32,45,20,55,12]) for(const ox of [.55,.35,.25,.65,.45,.75]){
+      const point=[card.left+card.width*ox,card.top+oy];
+      const el=document.elementFromPoint(...point);
+      if(!content && cardEl.contains(el) && !el.closest(excluded)) content=point;
+    }
+    if(!content) throw Error('no safe noninteractive content point inside the welcome card');
     return {tree:within(t,'tree'),cabin:within(c,'cabin'),sleigh:within(s,'sleigh'),snowman:within(m,'snowman'),
       gap:within(gapBox,'gap'),ridge:ok(ridge)?ridge:within(gapBox,'ridge-adjacent'),
-      outside:[card.left+card.width*.55,card.top+32],
+      content,
     };
   };
   for(const [name,width,height,mobile] of sizes) for(const theme of ['light','dark']){
@@ -210,8 +218,9 @@ async function holidayPointerMatrix(br,base,engine){
       await page.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),undefined,{timeout:10000});
       const points=await active.evaluate(pointsFor);
       const click=([x,y])=>mobile?page.touchscreen.tap(x,y):page.mouse.click(x,y);
-      const burst=active.locator('.winter-holiday-burst');
-      await active.evaluate(root=>{
+      const burst=page.locator('.winter-holiday-burst');
+      await burst.waitFor({state:'detached',timeout:2200});
+      await page.evaluate(()=>{
         window.__winterPointerProof={total:0,protect:0,stamp:0,items:[],contacts:[]};
         for(const type of ['pointerdown','pointerup','pointercancel','contextmenu','scroll']){
           document.addEventListener(type,e=>{
@@ -228,7 +237,7 @@ async function holidayPointerMatrix(br,base,engine){
             }));
           }
         });
-        window.__winterPointerTapEvents.observe(root,{childList:true,subtree:true});
+        window.__winterPointerTapEvents.observe(document.body,{childList:true,subtree:true});
       });
       const scope=await active.evaluate(e=>{
         const art=e.querySelector('.winter-snow-scenery');
@@ -240,10 +249,12 @@ async function holidayPointerMatrix(br,base,engine){
       assert(scope.pick.length===(mobile?3:4)&&scope.pick.every(([kind,a,tag])=>tag==='IMG'&&
         (kind.includes('winter-scene-cabin') ? Math.abs(a-(theme==='dark'?.91:.87))<.001 : a===1)),
         'only approved paper silhouettes paint, with lightly softened cabin: '+JSON.stringify(scope.pick));
-      // Real fixed underlying button clipped to the selected gap + a neighboring
-      // non-button banner fixture; both must receive trusted clicks without art.
+      // The global layer must appear without altering either target's trusted click.
       for(const protectedKind of ['button','banner']){
-        const [x,y]=points.gap;
+        await burst.waitFor({state:'detached',timeout:2200});
+        const before=await page.evaluate(()=>window.__winterPointerProof.total);
+        const probePoint=protectedKind==='button'?points.gap:points.content;
+        const [x,y]=probePoint;
         await page.evaluate(({x,y,protectedKind})=>{
           const el=document.createElement(protectedKind==='button'?'button':'aside');
           el.id='winter-pointer-protected-probe';
@@ -260,7 +271,7 @@ async function holidayPointerMatrix(br,base,engine){
           return probe&&document.elementFromPoint(x,y)?.closest('#winter-pointer-protected-probe')===probe;
         },{x,y},{timeout:4500});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-        await click(points.gap);
+        await click(probePoint);
         try{
           await page.waitForFunction(n=>window.__winterPointerProof.protect===n,protectedKind==='button'?1:2,{timeout:3800});
         }catch(error){
@@ -272,28 +283,39 @@ async function holidayPointerMatrix(br,base,engine){
           }),{x,y});
           throw new Error('trusted protected control missed: '+JSON.stringify({engine,name,theme,protectedKind,state}),{cause:error});
         }
-        assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0);
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,before+1,{timeout:2200});
+        assert.equal(await burst.evaluate(e=>e.classList.contains('is-global-festive')),true);
+        assert((await page.evaluate(()=>window.__winterPointerProof.items)).some(i=>i.kind==='is-sock'));
         await page.locator('#winter-pointer-protected-probe').evaluate(e=>e.remove());
       }
       const originalCheckIn=page.locator('.dashboard-container .welcome-card .checkin-btn');
       if(await originalCheckIn.count()){
+        await burst.waitFor({state:'detached',timeout:2200});
+        const before=await page.evaluate(()=>window.__winterPointerProof.total);
         await originalCheckIn.evaluate(e=>e.addEventListener('click',v=>{if(v.isTrusted)window.__winterPointerProof.checkIn=(window.__winterPointerProof.checkIn??0)+1;}));
         if(mobile) await originalCheckIn.tap();else await originalCheckIn.click();
         await page.waitForFunction(()=>window.__winterPointerProof.checkIn===1);
-        assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0);
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,before+1,{timeout:2200});
         const after=page.locator('.toast.toast-show .toast-close button').first();
         if(await after.isVisible()) await after.click();
       }
       if(width===320||width===1280){
+        await burst.waitFor({state:'detached',timeout:2200});
+        const before=await page.evaluate(()=>window.__winterPointerProof.total);
         await page.evaluate(()=>{
           const d=document.createElement('dialog');
           d.id='winter-open-dialog-probe';
-          document.body.append(d);d.showModal();
+          const b=document.createElement('button'); b.type='button'; b.textContent='Dialog control';
+          b.addEventListener('click',e=>{if(e.isTrusted) window.__winterPointerProof.dialog=1;});
+          d.append(b); document.body.append(d); d.showModal();
         });
-        await click(points.gap);
-        assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0);
+        const dialogButton=page.locator('#winter-open-dialog-probe button');
+        if(mobile) await dialogButton.tap(); else await dialogButton.click();
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n&&window.__winterPointerProof.dialog===1,before+1,{timeout:2200});
         await page.locator('#winter-open-dialog-probe').evaluate(d=>{d.close();d.remove();});
       }
+      await burst.waitFor({state:'detached',timeout:2200});
+      const beforeGestures=await page.evaluate(()=>window.__winterPointerProof.total);
       if(!mobile){
         const [x,y]=points.gap;
         await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+20,y,{steps:3});
@@ -307,9 +329,7 @@ async function holidayPointerMatrix(br,base,engine){
           await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
         }finally{await cdp.detach();}
       }
-      assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0,'drag protection');
-      await click(points.outside);
-      assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0,'ordinary card body triggered the decoration');
+      assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),beforeGestures,'drag protection');
       if((engine==='chromium'&&width===320&&theme==='light')||(width===1440&&theme==='light')){
         const spacer=await page.evaluateHandle(()=>{
           const e=document.createElement('div');e.style.cssText='height:1000px;pointer-events:none';
@@ -340,13 +360,13 @@ async function holidayPointerMatrix(br,base,engine){
           });
           if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});else await page.mouse.up();
           assert(result.trusted&&result.after>=result.before+24,JSON.stringify({engine,width,scroll:result}));
-          assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),0,'scrolling during a press must cancel even after the page returns to the same pixel');
+          assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),beforeGestures,'scrolling during a press must cancel even after the page returns to the same pixel');
           console.log('[HARK WINTER REAL SCROLL PASS]',JSON.stringify({engine,width,theme,...result}));
         }finally{if(cdp)await cdp.detach();await spacer.evaluate(n=>n.remove());}
       }
       // Each view gets a real peripheral tap. At narrow/desktop extremes
       // cover every figure and the open snow between them in both themes.
-      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'].filter(id=>points[id]) : [theme==='light'?(mobile?'tree':'cabin'):'gap'];
+      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge','content'].filter(id=>points[id]) : [theme==='light'?(mobile?'tree':'cabin'):'gap','content'];
       const tested=[];
       for(const id of names){
         const stamp=await page.evaluate(()=>window.__winterPointerProof.stamp);
@@ -369,19 +389,27 @@ async function holidayPointerMatrix(br,base,engine){
           }));
           throw new Error('trusted snow tap did not yield one batch: '+JSON.stringify({engine,width,theme,id,x,y,expected:count+1,state}),{cause:error});
         }
-        const painted=await page.waitForFunction(()=>{
+        const painted=await page.waitForFunction(([x,y])=>{
           const lb=document.querySelector('.winter-holiday-burst');
           if(!lb)return false;
           const clip=lb.getBoundingClientRect();
+          const mark=lb.querySelector('.winter-holiday-touch-mark');
+          if(lb.parentElement!==document.body||getComputedStyle(lb).pointerEvents!=='none'||!mark) return false;
+          const markStyle=mark.style;
+          const mx=parseFloat(markStyle.getPropertyValue('--ws-h-x')),my=parseFloat(markStyle.getPropertyValue('--ws-h-y'));
+          if(Math.abs(mx-x)>18||Math.abs(my-y)>19) return false;
           const icons=[...lb.querySelectorAll('svg')];
           const visible=icons.filter(x=>{const r=x.getBoundingClientRect();
-            return Number(getComputedStyle(x).opacity)>.4&&Math.min(r.bottom,clip.bottom)-Math.max(r.top,clip.top)>3&&
-              Math.min(r.right,clip.right)-Math.max(r.left,clip.left)>3;});
-          return visible.length>=2 ? visible.length : false;
-        },undefined,{timeout:2000});
+            return Number(getComputedStyle(x).opacity)>.52&&Math.min(r.bottom,clip.bottom)-Math.max(r.top,clip.top)>=12&&
+              Math.min(r.right,clip.right)-Math.max(r.left,clip.left)>=12;});
+          return visible.length>=3 ? visible.length : false;
+        },[x,y],{timeout:2000});
         const icons=await page.evaluate(()=>window.__winterPointerProof.items);
-        assert.equal(icons.length,mobile?4:5);
-        assert.deepEqual([...new Set(icons.map(x=>x.kind))].sort(),['is-cane','is-flake','is-sock']);
+        assert.equal(icons.length,mobile?6:8);
+        const kind=id==='content'?'is-global-festive':'is-snowstrip';
+        assert.equal(await burst.evaluate((e,k)=>e.classList.contains(k),kind),true,
+          'wrong effect variant '+JSON.stringify({engine,width,theme,id,kind}));
+        assert.deepEqual([...new Set(icons.map(x=>x.kind))].sort(),id==='content'?['is-cane','is-flake','is-sock']:['is-flake']);
         assert(icons.every(x=>x.pointer==='none'&&x.aria==='true'));
         tested.push([id,await painted.jsonValue()]);
         if(!online && process.env.WINTER_TAP_CAPTURE && id==='gap' && (width===320||width===1440)){
@@ -466,7 +494,7 @@ async function holidayPointerMatrix(br,base,engine){
       await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>350);
       const count=await page.evaluate(()=>window.__winterPointerProof.total);
       await click(points.gap);
-      await active.locator('.winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
+      await page.locator('body > .winter-holiday-burst.is-still .winter-holiday-touch-mark').waitFor({state:'visible'});
       assert.equal(await page.evaluate(()=>window.__winterPointerProof.total),count+1,'reduced-motion tap must give a stationary visual cue');
       const still=await burst.evaluate(e=>[...e.querySelectorAll('svg,.winter-holiday-touch-mark')].map(x=>
         [getComputedStyle(x).animationName,Number(getComputedStyle(x).opacity),getComputedStyle(x).pointerEvents]));
@@ -706,9 +734,12 @@ async function verifyStarSnowContinuous(br,base,engine){
       const down=Math.max(...again.map((x,i)=>x.y-y0[i]));
       const held=Math.abs(sa.currentTime-starTime)<1;
       sa.play();
-      return {bright,flakes:live.length,minAdvance,down,starPausedIndependently:held};
+      const props=[...el.querySelectorAll('.winter-fall-flake')].map(n=>parseFloat(getComputedStyle(n).width));
+      const fallZone=el.querySelector('.winter-snow-fall-zone');
+      return {bright,flakes:live.length,minAdvance,down,starPausedIndependently:held,
+        largest:Math.max(...props),band:fallZone.getBoundingClientRect().height};
     });
-    assert(proof.bright>.75&&proof.flakes===(touch?3:5)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
+    assert(proof.bright>.75&&proof.flakes===(touch?6:12)&&proof.largest>=(touch?7.5:9)&&proof.band>=(touch?48:69)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
       'star/snow independence failed '+JSON.stringify({engine,width,theme,...proof}));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>[...document.querySelectorAll('.winter-paper-star-light,.winter-fall-flake')].every(e=>e.getAnimations().length===0));
