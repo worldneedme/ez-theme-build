@@ -57,10 +57,11 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureVoucherCredits=0, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', ...browserOptions });
   let servedNotices = 0;
   const errors = [];
+  if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   await ctx.addInitScript(() => {
     window.__noticeWrites = [];
     const orig = Storage.prototype.setItem;
@@ -788,6 +789,12 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
         if(node instanceof Element && node.matches('.winter-holiday-burst')) {
           window.__hxEffect.count++;
           window.__hxEffect.at=performance.now();
+          const rect=node.getBoundingClientRect();
+          window.__hxEffect.protectedMount={
+            global:node.classList.contains('is-global-festive'),
+            inert:getComputedStyle(node).pointerEvents==='none',
+            visible:rect.width>0&&rect.height>0,
+          };
           window.__hxEffect.latest=[...node.querySelectorAll('svg')].map(n=>({
             kind:n.getAttribute('class'), pointer:getComputedStyle(n).pointerEvents, aria:n.getAttribute('aria-hidden')
           }));
@@ -815,9 +822,12 @@ async function verifyHolidayPointer(ctx,p,enabled,{mobile,reduce,engine}) {
     await clickIt();
     await p.waitForFunction(()=>window.__hxEffect.protectedClicks===1,undefined,{timeout:3000});
     await p.waitForFunction(()=>window.__hxEffect.count===1,undefined,{timeout:2200});
-    assert.equal(await burst.count(),1,'a real interactive click also emits one inert global effect');
-    assert.equal(await burst.evaluate(e=>e.classList.contains('is-global-festive')),true);
-    assert((await p.evaluate(()=>window.__hxEffect.latest)).some(i=>i.kind==='is-sock'));
+    // Snapshot in the browser as the layer mounts. A slow CI protocol
+    // roundtrip may arrive after the finite cue legitimately expires.
+    const protectedEvent=await p.evaluate(()=>({mount:window.__hxEffect.protectedMount,icons:window.__hxEffect.latest}));
+    assert.deepEqual(protectedEvent.mount,{global:true,inert:true,visible:true},
+      'a real interactive click also emits one visible inert global effect');
+    assert(protectedEvent.icons.some(i=>i.kind==='is-sock'));
     await burst.waitFor({state:'detached',timeout:2200});
     const button=p.locator('#ci-hx-hit');
     await button.focus(); await p.keyboard.press('Enter');
@@ -1077,8 +1087,82 @@ async function verifyGlobalHoliday(browser,base,engine) {
       await fire(scene);
       await p.locator('.winter-holiday-burst svg.is-sock').first().waitFor({state:'visible'});
       assert.equal(await scene.getAttribute('aria-selected'),'true');
-      console.log('[HARK GLOBAL ENTRY POINTS PASS]',JSON.stringify({engine,input:touch?'touch':'mouse',login:true,standaloneLanding:true}));
+      if (online && new URL(base).hostname==='ez1105-hark-demo.vercel.app') {
+        await p.goto(base+'/#/login',{waitUntil:'domcontentloaded'});
+        await fire(p.locator('#email'));
+        await p.locator('.winter-holiday-burst svg.is-sock').first().waitFor({state:'visible',timeout:3500});
+        await p.goto(base+'/landing01.html?christmas=0',{waitUntil:'domcontentloaded'});
+        const work=p.locator('.scenes [data-scene="work"]');
+        await fire(work);
+        assert.equal(await work.getAttribute('aria-selected'),'true','opt-out leaves the normal control intact');
+        assert.equal(await p.locator('.winter-holiday-burst').count(),0,'explicit opt-out must override exact DEMO-host default');
+      }
+      console.log('[HARK GLOBAL ENTRY POINTS PASS]',JSON.stringify({engine,input:touch?'touch':'mouse',login:true,standaloneLanding:true,
+        fixedDemoDefault:online,explicitOptOut:online}));
     }finally{await extra.close();}
+  }
+}
+
+async function verifyThemedNoticeClose(browser, base, engine) {
+  const short = '<p>站点营业时间已更新，您可以通过个人面板查看最新服务安排。</p>';
+  const paragraph = '请在使用服务前核对版本与操作说明，保留配置备份。若升级后遇到异常，可从个人面板查看修复进度，或参考帮助中心的常见问题。';
+  const long = '<div style="width: 925px; max-width: 500px"><h3>公告说明与操作指南</h3><p>' + paragraph + '</p><ol>' +
+    ('<li><strong>使用说明：</strong>' + paragraph + paragraph + '</li>').repeat(10) +
+    '</ol><div style="background: #eef4fa;padding: 18px"><p>' + paragraph + '</p></div></div>';
+  // A 1152 CSS-px viewport also represents a 1440-pixel screen at 125% scaling.
+  for (const [width,height,dpr] of [[390,844,3],[1152,720,1.25],[1440,900,1],[1536,864,1.25],[1920,1080,1]]) {
+    const touch=width<=640;
+    const expectedWidth=touch?width-28:Math.max(540,Math.min(800,width*.525));
+    for (const theme of ['light','dark']) for (const [length,article] of [['short',short],['long',long]]) {
+      const [ctx,page]=await open(browser,base,{
+        fixtureDetailsArticle:article,fixtureInitialTheme:theme,viewport:{width,height},
+        hasTouch:touch,isMobile:touch,colorScheme:theme,deviceScaleFactor:dpr,reducedMotion:touch?'reduce':'no-preference'
+      });
+      const panel=page.locator('dialog[open].notice-modal-layer .notice-modal');
+      const cta=panel.locator('.popup-action-btn');
+      const submit=target=>touch?target.tap():target.click();
+      async function inspect(entry) {
+        await panel.waitFor({state:'visible'});
+        await page.waitForFunction(theme=>document.documentElement.classList.contains('dark-theme')===(theme==='dark'),theme);
+        await panel.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
+        const x=await panel.evaluate(el=>{
+          const b=el.querySelector('.popup-action-btn'), c=el.querySelector('.notice-modal-content');
+          const p=c.querySelector('.notice-content'), a=p.firstElementChild, r=el.getBoundingClientRect();
+          const token=document.createElement('span');
+          token.style.cssText='position:absolute;visibility:hidden;background-color:var(--theme-color);color:var(--btn-text-color,#fff)';
+          b.parentElement.append(token);
+          const expected=[getComputedStyle(token).backgroundColor,getComputedStyle(token).color];
+          token.remove();
+          const actual=[getComputedStyle(b).backgroundColor,getComputedStyle(b).color];
+          return {w:r.width,h:r.height,left:r.left,dpr:devicePixelRatio,layoutW:innerWidth,close:[b.offsetWidth,b.offsetHeight],
+            body:[c.clientWidth,c.scrollWidth,c.clientHeight,c.scrollHeight],inner:p.offsetWidth,article:a.getBoundingClientRect().width,actual,expected};
+        });
+        assert.deepEqual(x.actual,x.expected,'Close must use the global theme in '+theme+' via '+entry);
+        assert(Math.abs(x.w-expectedWidth)<1.25&&x.inner>=expectedWidth-42&&x.article>=x.inner-1&&x.body[1]<=x.body[0]+1,
+          'reading column cannot keep a second fixed width: '+JSON.stringify({width,entry,x}));
+        assert(x.close[1]>=43);
+        assert(length==='long'?x.body[3]>=x.body[2]+300:x.h<height*.4,
+          'long articles scroll internally and short articles stay content-sized: '+JSON.stringify({entry,width,length,x}));
+        if(!touch){
+          await cta.hover();
+          assert.equal(await cta.evaluate(b=>getComputedStyle(b).backgroundColor),x.expected[0]);
+          const tilt=await panel.evaluate(el=>{const m=new DOMMatrixReadOnly(getComputedStyle(el).transform);return [m.m13,m.m23];});
+          assert.deepEqual(tilt,[0,0],'detail dialog must not inherit pointer Tilt');
+        }
+        console.log('[HARK NOTICE THEMED CLOSE PASS]',JSON.stringify({engine,width,height,theme,length,entry,...x}));
+      }
+      try {
+        await submit(page.locator(q(0)+' .notice-stack-read'));
+        await inspect('opening-popup');
+        await submit(cta);
+        await panel.waitFor({state:'hidden'});
+        await submit(page.locator('.notice-card').getByRole('button',{name:/查看详情|View Details/i}));
+        await inspect('permanent-card');
+        if(touch) await submit(cta); else await page.keyboard.press('Escape');
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await page.locator(STACK).count(),0);
+      } finally { await ctx.close(); }
+    }
   }
 }
 
@@ -1099,7 +1183,7 @@ async function verifyResponsiveDetails(browser, base, engine) {
     const close=panel.locator('.popup-close-btn');
     const articlePane=panel.locator('.notice-modal-content');
     async function measure(w,h,rotated=false) {
-      const wantedWidth=w<=640?w-28:w<=1023?Math.min(540,w*.86):Math.max(480,Math.min(600,w*.42));
+      const wantedWidth=w<=640?w-28:w<=1023?Math.min(540,w*.86):Math.max(540,Math.min(800,w*.525));
       const wantedHeight=h*(w<=768?.75:.8);
       // Wait for the app to update its published height on resize, not for a good geometry assertion.
       await panel.evaluate((el,wanted)=>new Promise((resolve,reject)=>{
@@ -1173,6 +1257,7 @@ async function verifyResponsiveDetails(browser, base, engine) {
         if (baseline) { await imports(b,base); continue; }
         await verifyTrafficVoucherLabel(b,base,name);
         await verifyResponsiveDetails(b,base,name);
+        await verifyThemedNoticeClose(b,base,name);
         await verifyGlobalHoliday(b,base,name);
         for(let round=1;round<=3;round++){
           await desktop(b,base,0); await desktop(b,base,1);

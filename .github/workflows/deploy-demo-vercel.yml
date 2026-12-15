@@ -73,7 +73,7 @@ jobs:
   deploy-demo:
     name: Deploy Dist & 3-Round Live HTTPS Smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 29
+    timeout-minutes: 78
     steps:
       - name: Checkout private dist branch
         if: ${{ inputs.artifact_run_id == '' }}
@@ -1491,6 +1491,7 @@ jobs:
           node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
 
       - name: Verify holiday, keyboard, iOS and notice on the live Hark DEMO (3 rounds per browser)
+        timeout-minutes: 19
         if: ${{ inputs.verify_notice_rebound }}
         env:
           WINTER_ONLINE: ${{ inputs.verify_winter }}
@@ -1501,6 +1502,7 @@ jobs:
         run: node notice-ci/ci/smoke-hark-notice-route.cjs
 
       - name: Repeat native live WebKit QR keyboard open, Escape and return with both motion modes
+        timeout-minutes: 8
         if: ${{ inputs.verify_winter }}
         env:
           NOTICE_ONLINE: '1'
@@ -1513,6 +1515,7 @@ jobs:
           QR_LOCAL_CASE=mixed QR_LOCAL_ROUNDS=6 QR_LOCAL_EXPECT_PATCH=1 node notice-ci/ci/smoke-hark-qr-focus-pressure.cjs
 
       - name: Verify live dashboard composition in both themes at six widths (Chromium and WebKit)
+        timeout-minutes: 22
         if: ${{ inputs.verify_winter }}
         env:
           NOTICE_ONLINE: '1'

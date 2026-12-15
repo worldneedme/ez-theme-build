@@ -150,6 +150,30 @@ const sizes=[
 const version=process.env.WINTER_MATRIX_VERSION || 'candidate';
 const captures=process.env.WINTER_MATRIX_CAPTURES;
 
+function paperGeometrySettled() {
+  const area=document.querySelector('.winter-snow-origin.is-active .winter-snow-scenery');
+  const anchor=area?.closest('.winter-snow-anchor');
+  const board=area?.closest('.main-board');
+  const card=[...document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')]
+    .sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top)[0];
+  const reset=()=>{window.__paperPose=null;return false;};
+  if(!anchor || !card || area.getBoundingClientRect().width<=220 ||
+     board?.classList.contains('page-transition-enter-active') ||
+     document.body.classList.contains('theme-switching')) return reset();
+  const cardBox=card.getBoundingClientRect(), anchorBox=anchor.getBoundingClientRect();
+  // Desktop is rendered in a separate portal. A route-enter transform can
+  // finish one frame before the existing anchor rescan catches up. Wait for
+  // that handoff, not for any of the artwork checks below to start passing.
+  if(innerWidth>768 && (Math.abs(cardBox.top-anchorBox.top)>.25 ||
+     Math.abs(cardBox.left-anchorBox.left)>.25)) return reset();
+  const coords=[cardBox.left,cardBox.top,anchorBox.left,anchorBox.top,anchorBox.width];
+  const old=window.__paperPose;
+  const same=old?.area===area && old.card===card && old.coords.every((n,i)=>Math.abs(n-coords[i])<.05);
+  const pose={area,card,coords,frames:same?old.frames+1:1,start:same?old.start:performance.now()};
+  window.__paperPose=pose;
+  return pose.frames>=3 && performance.now()-pose.start>=32;
+}
+
 async function verifyPaperBreakpoints(br,base,engine){
   const [ctx,page]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:'light',viewport:{width:480,height:900},reducedMotion:'reduce'},true);
   try {
@@ -195,6 +219,21 @@ async function holidayPointerMatrix(br,base,engine){
     const gapX=(t.right+s.left)*.5;
     const gapBox={left:gapX-8,top,width:16,height:bottom-top};
     const ridge=[gapX,bottom-1];
+    const ridgeBox=root.querySelector('.winter-snow-ridge').getBoundingClientRect();
+    const front=root.querySelector('.winter-paper-front');
+    let edge=null;
+    // Choose the lower physically filled SVG pixels, independent of the
+    // application's old card/scene-derived cutoff. No coordinates are faked.
+    for(const pos of [.89,.97,.72,.48,.27,.12,.03]){
+      for(let y=Math.ceil(ridgeBox.bottom)-1;y>ridgeBox.top;y--){
+        const x=ridgeBox.left+ridgeBox.width*pos,hit=document.elementFromPoint(x,y);
+        if(!hit || hit.closest(excluded)) continue;
+        if(front.isPointInFill(new DOMPoint(x,y).matrixTransform(front.getScreenCTM().inverse()))){
+          if(!edge)edge=[x,y];
+          break;
+        }
+      }
+    }
     let content=null;
     for(const oy of [32,45,20,55,12]) for(const ox of [.55,.35,.25,.65,.45,.75]){
       const point=[card.left+card.width*ox,card.top+oy];
@@ -204,7 +243,7 @@ async function holidayPointerMatrix(br,base,engine){
     if(!content) throw Error('no safe noninteractive content point inside the welcome card');
     return {tree:within(t,'tree'),cabin:within(c,'cabin'),sleigh:within(s,'sleigh'),snowman:within(m,'snowman'),
       gap:within(gapBox,'gap'),ridge:ok(ridge)?ridge:within(gapBox,'ridge-adjacent'),
-      content,
+      edge,content,
     };
   };
   for(const [name,width,height,mobile] of sizes) for(const theme of ['light','dark']){
@@ -232,6 +271,7 @@ async function holidayPointerMatrix(br,base,engine){
         window.__winterPointerTapEvents=new MutationObserver(records=>{
           for(const rec of records) for(const n of rec.addedNodes) if(n.nodeType===1&&n.matches('.winter-holiday-burst')){
             state.total++;state.stamp=performance.now();
+            (state.variants ||= []).push(n.classList.contains('is-snowstrip')?'strip':'global');
             state.items=[...n.querySelectorAll('svg')].map(svg=>({
               kind:svg.getAttribute('class'),pointer:getComputedStyle(svg).pointerEvents,aria:svg.getAttribute('aria-hidden')
             }));
@@ -366,7 +406,20 @@ async function holidayPointerMatrix(br,base,engine){
       }
       // Each view gets a real peripheral tap. At narrow/desktop extremes
       // cover every figure and the open snow between them in both themes.
-      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge','content'].filter(id=>points[id]) : [theme==='light'?(mobile?'tree':'cabin'):'gap','content'];
+      if(width===390||width===1440) {
+        assert(points.edge,'actual painted bank edge point required');
+        await burst.waitFor({state:'detached',timeout:2200});
+        const start=await page.evaluate(()=>window.__winterPointerProof.total);
+        await click(points.edge);
+        await page.waitForTimeout(75);
+        await click(points.content);
+        await page.waitForFunction(n=>window.__winterPointerProof.total===n,start+2,{timeout:2200});
+        const variants=await page.evaluate(n=>window.__winterPointerProof.variants.slice(n),start);
+        assert.deepEqual(variants,['strip','global'],JSON.stringify({engine,width,theme,variants}));
+        console.log('[HARK WINTER RAPID DISTINCT PASS]',JSON.stringify({engine,width,theme,variants,edge:points.edge,content:points.content}));
+        await burst.waitFor({state:'detached',timeout:2200});
+      }
+      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge','edge','content'].filter(id=>points[id]) : [theme==='light'?(mobile?'tree':'cabin'):'gap','content'];
       const tested=[];
       for(const id of names){
         const stamp=await page.evaluate(()=>window.__winterPointerProof.stamp);
@@ -644,16 +697,22 @@ async function verifyPopupScope(br,base,engine){
      const b=m.getBoundingClientRect(), head=m.querySelector('.popup-title'), date=m.querySelector('.notice-modal-date');
      const x=m.querySelector('.popup-close-btn'),cta=m.querySelector('.popup-action-btn');
      const rc=cta.getBoundingClientRect(),rx=x.getBoundingClientRect(),body=m.querySelector('.notice-modal-content');
+     const token=document.createElement('span');
+     token.style.cssText='position:absolute;visibility:hidden;background-color:var(--theme-color);color:var(--btn-text-color,#fff)';
+     cta.parentElement.append(token);
+     const expectedColors=[getComputedStyle(token).backgroundColor,getComputedStyle(token).color];
+     token.remove();
      return {x:b.x,y:b.y,w:b.width,h:b.height,title:head.textContent.trim(),label:m.parentElement.getAttribute('aria-labelledby'),
        titleId:head.id,date:date?.textContent.trim()??null,close:[rx.width,rx.height],cta:[rc.width,rc.height,cta.type],
-       bodyOverflow:getComputedStyle(body).overflowY,headingPx:parseFloat(getComputedStyle(head).fontSize),ctaBG:getComputedStyle(cta).backgroundColor};
+       bodyOverflow:getComputedStyle(body).overflowY,headingPx:parseFloat(getComputedStyle(head).fontSize),
+       ctaBG:getComputedStyle(cta).backgroundColor,ctaFG:getComputedStyle(cta).color,expectedColors};
    });
    if(!baseline){
     assert(dialog.label&&dialog.label===dialog.titleId&&dialog.date&&dialog.headingPx>=17&&dialog.title&&dialog.bodyOverflow==='auto',
      'label/date/scroll of the opened announcement details: '+JSON.stringify({engine,name,theme,dialog}));
     assert(dialog.close.every(n=>n>=44)&&dialog.cta[0]>=44&&dialog.cta[1]>=44&&dialog.cta[2]==='button','open and close targets remain 44px');
-    assert(dialog.ctaBG===(theme==='dark'?'rgb(185, 214, 237)':'rgb(40, 76, 104)'),
-     'primary action follows the explicit day/night palette: '+JSON.stringify({engine,name,theme,dialog}));
+    assert.deepEqual([dialog.ctaBG,dialog.ctaFG],dialog.expectedColors,
+     'primary action follows the current theme: '+JSON.stringify({engine,name,theme,dialog}));
     assert(dialog.x>=12&&dialog.x+dialog.w<=width-12&&dialog.y>=12&&dialog.y+dialog.h<=height-12,'popup stays in the safe viewport');
    }
    await picture(p,modal,'popup-detail',theme,width,height);
@@ -713,19 +772,29 @@ async function verifyStarSnowContinuous(br,base,engine){
     const root=page.locator('.winter-snow-origin.is-active.is-paper-holiday');
     await root.locator('img.winter-scene-tree').waitFor({state:'visible'});
     await page.waitForFunction(()=>document.querySelector('.winter-snow-origin.is-active.is-paper-holiday .winter-paper-star-light')?.getAnimations().some(a=>a.animationName==='wxPaperStarBreath'));
-    await root.evaluate(el=>{el.querySelector('.winter-paper-star-light').getAnimations().find(a=>a.animationName==='wxPaperStarBreath').currentTime=0;});
-    await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.winter-snow-origin.is-active.is-paper-holiday .winter-paper-star-light')).opacity)>.78);
     const proof=await root.evaluate(async el=>{
       const read=()=>[...el.querySelectorAll('.winter-fall-flake')].map(f=>({
         anim:f.getAnimations().find(a=>a.animationName==='wxPaperSnowDrift'),
         y:f.getBoundingClientRect().y
       }));
       const star=el.querySelector('.winter-paper-star-light');
-      const live=read();
+      const sa=star?.getAnimations().find(a=>a.animationName==='wxPaperStarBreath');
+      if(!sa || sa.playState!=='running') throw Error('star is not running in visible dashboard');
+      // Observe an actual natural bright interval. Pause the same animation
+      // before returning control to the automation protocol, which can resume
+      // later than the bright pulse on a busy WebKit worker.
+      const cycle=Number(sa.effect.getTiming().duration);
+      const until=performance.now()+Math.max(8000,cycle*2+1000);
+      let bright=0;
+      do {
+        bright=+getComputedStyle(star).opacity;
+        if(bright>.80) {sa.pause();break;}
+        await new Promise(r=>setTimeout(r,16));
+      }while(performance.now()<until);
+      if(bright<=.80) throw Error('natural star cycle never reached visible peak: '+JSON.stringify({bright,cycle}));
+      await sa.ready;
+      const heldBright=+getComputedStyle(star).opacity, live=read();
       if(!live.length || live.some(x=>!x.anim || x.anim.playState!=='running')) throw Error('snow is not running at bright star');
-      const bright=+getComputedStyle(star).opacity;
-      const sa=star.getAnimations().find(a=>a.animationName==='wxPaperStarBreath');
-      sa.pause(); await sa.ready;
       const starTime=sa.currentTime, snowTime=live.map(x=>x.anim.currentTime);
       const y0=read().map(x=>x.y);
       await new Promise(r=>setTimeout(r,260));
@@ -734,12 +803,20 @@ async function verifyStarSnowContinuous(br,base,engine){
       const down=Math.max(...again.map((x,i)=>x.y-y0[i]));
       const held=Math.abs(sa.currentTime-starTime)<1;
       sa.play();
-      const props=[...el.querySelectorAll('.winter-fall-flake')].map(n=>parseFloat(getComputedStyle(n).width));
+      const nodes=[...el.querySelectorAll('.winter-fall-flake')];
+      const props=nodes.map(n=>parseFloat(getComputedStyle(n).width));
+      const crystals=nodes.filter(n=>{
+        const svg=n.querySelector('svg.winter-fall-crystal'), core=svg?.querySelector('.winter-fall-crystal-core'),halo=svg?.querySelector('.winter-fall-crystal-halo');
+        const d=core?.getAttribute('d')||'';
+        return d.startsWith('M12 2.4v19.2 M3.7 7.2l16.6 9.6 M3.7 16.8l16.6-9.6') && (d.match(/M/g)||[]).length>=9 &&
+          svg.getAttribute('aria-hidden')==='true' && !!halo && getComputedStyle(core).stroke!==getComputedStyle(halo).stroke &&
+          getComputedStyle(n).backgroundImage==='none' && getComputedStyle(n).clipPath==='none';
+      }).length;
       const fallZone=el.querySelector('.winter-snow-fall-zone');
-      return {bright,flakes:live.length,minAdvance,down,starPausedIndependently:held,
+      return {bright,heldBright,flakes:live.length,minAdvance,down,starPausedIndependently:held,crystals,
         largest:Math.max(...props),band:fallZone.getBoundingClientRect().height};
     });
-    assert(proof.bright>.75&&proof.flakes===(touch?6:12)&&proof.largest>=(touch?7.5:9)&&proof.band>=(touch?48:69)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
+    assert(proof.bright>.75&&proof.heldBright>.75&&proof.flakes===(touch?6:12)&&proof.crystals===proof.flakes&&proof.largest>=(touch?14.5:17.5)&&proof.band>=(touch?48:69)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
       'star/snow independence failed '+JSON.stringify({engine,width,theme,...proof}));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>[...document.querySelectorAll('.winter-paper-star-light,.winter-fall-flake')].every(e=>e.getAnimations().length===0));
@@ -762,13 +839,7 @@ async function verifyStarSnowContinuous(br,base,engine){
       await page.waitForFunction((dark)=>document.documentElement.classList.contains('dark-theme')===dark,theme==='dark');
       const scenery=page.locator('.winter-snow-origin.is-christmas .winter-snow-scenery');
       await scenery.locator('.winter-scene-sleigh').waitFor({state:'visible'});
-      await page.waitForFunction(()=>{
-        const area=document.querySelector('.winter-snow-origin.is-active .winter-snow-scenery');
-        if(!area || area.getBoundingClientRect().width<=220) {window.__winterStableFrames=0;return false;}
-        window.__winterStableFrames=window.__winterLastElement===area? (window.__winterStableFrames||0)+1:0;
-        window.__winterLastElement=area;
-        return window.__winterStableFrames>=3;
-      });
+      await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});
       const x=await scenery.evaluate(inspectPaperArt);
       const [t,s,m]=x.points.slice(-3), c=x.points[0];
       if(fixtureLeadCard) assert(x.closestHeader?.className.split(' ').includes(fixtureLeadCard),JSON.stringify(x.closestHeader));
