@@ -913,21 +913,24 @@ async function winterScene(browser,base,engine,round) {
       assert.equal(await enabled.getAttribute('aria-hidden'),'true');
       assert.equal(await enabled.locator('img.winter-scene-snowman').count(),1);
       assert.equal(await enabled.locator('img.winter-scene-tree').count(),1);
-      assert.equal(await enabled.locator('img.winter-paper-art').count(),4);
+      assert.equal(await enabled.locator('img.winter-paper-art').count(),mobile?3:4);
       assert.equal(await enabled.locator('.winter-scene-sleigh').count(),1);
       assert.equal(await enabled.locator('.winter-scene-lantern').count(),0);
       assert.equal(await enabled.locator('.winter-scene-sleigh').evaluate(e=>getComputedStyle(e).animationName),'none');
       const snapshot=await enabled.evaluate((el,reduce)=>{
         const cap=el.querySelector('.winter-snow-cap-wrap');
         const b=document.querySelector('#ci-winter-underlay');
-        const c=getComputedStyle(el), star=getComputedStyle(el.querySelector('img.winter-scene-tree'));
+        const c=getComputedStyle(el), tree=getComputedStyle(el.querySelector('img.winter-scene-tree'));
+        const starEl=el.querySelector('.winter-paper-star-light');
+        const star=getComputedStyle(starEl,'::after');
         const r=b.getBoundingClientRect();
         const point={x:r.left+r.width/2,y:r.top+2};
         const item=document.elementFromPoint(point.x,point.y)?.closest('button');
         
         return {point, target:item?.id, pointer:getComputedStyle(cap).pointerEvents,
           palette:c.getPropertyValue('--ws-xmas-red').trim(),
-          starAnimation:star.animationName,
+          treeAnimation:tree.animationName, starAnimation:star.animationName,
+          starDisplay:getComputedStyle(starEl).display,starPointer:getComputedStyle(starEl).pointerEvents,
           flakes:el.querySelectorAll('.winter-fall-flake').length,
           fallDisplays:getComputedStyle(el.querySelector('.winter-snow-fall-zone')).display,
           anchorY:r.top,
@@ -935,7 +938,10 @@ async function winterScene(browser,base,engine,round) {
       },reduce);
       assert.equal(snapshot.target,'ci-winter-underlay');
       assert.equal(snapshot.pointer,'none');
-      assert.equal(snapshot.starAnimation,'none');
+      assert.equal(snapshot.treeAnimation,'none');
+      assert.equal(snapshot.starAnimation,reduce?'none':'wxPaperStarBreath');
+      assert.equal(snapshot.starDisplay,reduce?'none':'block');
+      assert.equal(snapshot.starPointer,'none');
       assert(snapshot.flakes<= (mobile?3:5));
       if(reduce) assert.equal(snapshot.fallDisplays,'none');
       const photos=enabled.locator('.winter-paper-scene');
@@ -948,7 +954,7 @@ async function winterScene(browser,base,engine,round) {
         await p.waitForFunction(()=>{
           const paper=document.querySelector('.winter-paper-scene');
           const active=paper?.closest('.winter-snow-origin');
-          return paper?.querySelectorAll('img').length===4&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
+          return paper?.querySelectorAll('img').length===(innerWidth<=768?3:4)&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
             !document.body.classList.contains('theme-switching');
         },undefined,{timeout:7000});
       const after=await photos.evaluate(inspectPaperArt);
@@ -979,7 +985,7 @@ async function winterScene(browser,base,engine,round) {
         await pickRoute('docs','?christmas=1');
         await enabled.waitFor({state:'hidden'});
       }
-      console.log('[HARK CHRISTMAS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,mobile,reduce,star:'static',
+      console.log('[HARK CHRISTMAS PASS]',JSON.stringify({mode:online?'online':'compiled',engine,round,mobile,reduce,star:reduce?'reduced-off':'breath',
         palettes: {light:palettes.light.contact,dark:palettes.dark.contact},grounding:grounding.distances,flakes:snapshot.flakes,festiveTap,sourceRoute:mobile?'dashboard':'dashboard→shop→docs',offPersists:false,searchRetainedAcrossLogin:true,clickThrough:true}));
     } finally { await ctx.close(); }
   }

@@ -152,15 +152,27 @@ const captures=process.env.WINTER_MATRIX_CAPTURES;
 
 async function holidayPointerMatrix(br,base,engine){
   const pointsFor=(root)=>{
-    const r=k=>root.querySelector('.winter-scene-'+k).getBoundingClientRect();
-    const center=b=>[b.left+b.width*.5,b.top+b.height*.48];
-    const c=r('cabin'),s=r('sleigh'),m=r('snowman'),t=r('tree');
+    const rect=k=>root.querySelector('.winter-scene-'+k)?.getBoundingClientRect();
+    const c=rect('cabin'),s=rect('sleigh'),m=rect('snowman'),t=rect('tree');
     const card=document.querySelector('.dashboard-container .welcome-card').getBoundingClientRect();
     const strip=root.querySelector('.winter-snow-scenery').getBoundingClientRect();
-    return {
-      tree:center(t), cabin:center(c), sleigh:center(s), snowman:center(m),
-      gap:[(c.right+s.left)*.5,s.top+s.height*.49],
-      ridge:[(c.right+s.left)*.5,Math.min(card.top+2,strip.top+5)],
+    const top=Math.max(0,card.top-42,Math.min(...[c,t,s,m].filter(Boolean).map(b=>b.top))-4);
+    const bottom=Math.min(card.top+3,strip.top+6,innerHeight);
+    const excluded='a,button,input,select,textarea,header,nav,dialog,.toast,[role="banner"],[role="alert"],[role="button"],[data-winter-ignore]';
+    const ok=([x,y])=>y>=top&&y<=bottom&&document.elementFromPoint(x,y)&&!document.elementFromPoint(x,y).closest(excluded);
+    const within=(b,id)=>{
+      if(!b)return null;
+      for(const y of [.48,.66,.82,.32])for(const x of [.5,.63,.37]){
+        const p=[b.left+b.width*x,b.top+b.height*y];
+        if(ok(p))return p;
+      }
+      throw new Error('no safe real hit inside '+id);
+    };
+    const gapX=(t.right+s.left)*.5;
+    const gapBox={left:gapX-8,top,width:16,height:bottom-top};
+    const ridge=[gapX,bottom-1];
+    return {tree:within(t,'tree'),cabin:within(c,'cabin'),sleigh:within(s,'sleigh'),snowman:within(m,'snowman'),
+      gap:within(gapBox,'gap'),ridge:ok(ridge)?ridge:within(gapBox,'ridge-adjacent'),
       outside:[card.left+card.width*.55,card.top+32],
     };
   };
@@ -202,7 +214,7 @@ async function holidayPointerMatrix(br,base,engine){
           aria:e.getAttribute('aria-hidden')};
       });
       assert.equal(scope.pointer,'none');assert.equal(scope.aria,'true');
-      assert(scope.pick.length===4&&scope.pick.every(([kind,a,tag])=>tag==='IMG'&&
+      assert(scope.pick.length===(mobile?3:4)&&scope.pick.every(([kind,a,tag])=>tag==='IMG'&&
         (kind.includes('winter-scene-cabin') ? Math.abs(a-(theme==='dark'?.91:.87))<.001 : a===1)),
         'only approved paper silhouettes paint, with lightly softened cabin: '+JSON.stringify(scope.pick));
       // Real fixed underlying button clipped to the selected gap + a neighboring
@@ -311,7 +323,7 @@ async function holidayPointerMatrix(br,base,engine){
       }
       // Each view gets a real peripheral tap. At narrow/desktop extremes
       // cover every figure and the open snow between them in both themes.
-      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'] : [theme==='light'?'cabin':'gap'];
+      const names=width===320||width>=1440 ? ['tree','cabin','gap','snowman','sleigh','ridge'].filter(id=>points[id]) : [theme==='light'?(mobile?'tree':'cabin'):'gap'];
       const tested=[];
       for(const id of names){
         const stamp=await page.evaluate(()=>window.__winterPointerProof.stamp);
@@ -664,9 +676,9 @@ async function verifyLongPopup(br,base,engine){
         return window.__winterStableFrames>=3;
       });
       const x=await scenery.evaluate(inspectPaperArt);
-      const [c,t,s,m]=x.points;
+      const [t,s,m]=x.points.slice(-3), c=x.points[0];
       if(fixtureLeadCard) assert(x.closestHeader?.className.split(' ').includes(fixtureLeadCard),JSON.stringify(x.closestHeader));
-      const gap=[+(s.paintLeft-c.paintRight).toFixed(2),+(m.paintLeft-s.paintRight).toFixed(2)];
+      const gap=[+(s.paintLeft-t.paintRight).toFixed(2),+(m.paintLeft-s.paintRight).toFixed(2)];
       const checks=version==='baseline'?false:true;
       const composition=assertPaperMetrics(x,theme,width);
       assert.equal(x.osDark,theme!=='dark','explicit site mode must override opposite OS appearance');
@@ -678,7 +690,7 @@ async function verifyLongPopup(br,base,engine){
         await page.waitForFunction(()=>{
           const paper=document.querySelector('.winter-paper-scene');
           const active=paper?.closest('.winter-snow-origin');
-          return paper?.querySelectorAll('img').length===4&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
+          return paper?.querySelectorAll('img').length===(innerWidth<=768?3:4)&&active.classList.contains('is-dark')===document.documentElement.classList.contains('dark-theme')&&
             !document.body.classList.contains('theme-switching');
         },undefined,{timeout:7000});
         assertPaperMetrics(await scenery.evaluate(inspectPaperArt),theme==='dark'?'light':'dark',width);

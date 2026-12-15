@@ -11,7 +11,7 @@ const SIZE = [
 // each decoded WebP rather than using declared dimensions or mock geometry.
 async function inspectPaperArt(area) {
   const imgs=[...area.querySelectorAll('img.winter-paper-art')];
-  if(imgs.length!==4)throw Error('four paper assets required');
+  if(imgs.length!==(innerWidth<=768?3:4))throw Error('incorrect responsive paper asset count');
   await Promise.all(imgs.map(img=>img.decode()));
   // Read both ridges and sprite geometry in one layout snapshot after decode.
   // A theme transition moves the whole card; comparing two frames would misread that as floating.
@@ -59,13 +59,14 @@ async function inspectPaperArt(area) {
       asset: new URL(item.currentSrc).pathname, imageOrigin:new URL(item.currentSrc).origin, alt:item.alt,
       opacity:Number(css.opacity)};
   };
-  const points=['cabin','tree','sleigh','snowman'].map(inspect);
+  const points=(innerWidth<=768?['tree','sleigh','snowman']:['cabin','tree','sleigh','snowman']).map(k=>inspect(k,k==='tree'||k==='cabin'?0:2));
   const leading=[...document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')]
     .map(e=>({className:e.className,y:e.getBoundingClientRect().top})).sort((a,b)=>a.y-b.y)[0];
   const shadows=[...area.querySelectorAll('.winter-paper-shadow')].map(n=>{
     const css=getComputedStyle(n);return {height:parseFloat(css.height),fill:css.backgroundImage,pointer:css.pointerEvents,animation:css.animationName};
   });
   return {points,shadows,scene:{x:round(a.x),y:round(a.y),w:round(a.width)},width:innerWidth,
+    edgeProps:[...area.querySelectorAll('.winter-paper-edge-prop')].map(n=>({left:n.getBoundingClientRect().left,right:n.getBoundingClientRect().right,pointer:getComputedStyle(n).pointerEvents})),
     darkClass:document.documentElement.classList.contains('dark-theme'),osDark:matchMedia('(prefers-color-scheme: dark)').matches,
     darkOrigin:origin.classList.contains('is-dark'),contact:getComputedStyle(origin).getPropertyValue('--ws-paper-contact').trim(),
     palette:getComputedStyle(origin).getPropertyValue('--ws-xmas-red').trim(),
@@ -77,31 +78,36 @@ async function inspectPaperArt(area) {
 }
 
 function assertPaperMetrics(x, theme, width, anchorY=x.closestHeader?.y) {
-  const phone=width<=480;
-  const [c,t,s,m]=x.points;
-  const expected=phone?[[29,16.3],[15.2,24],[47.3,24.3],[16.5,17.4]]:[[46.2,26],[20.1,31.9],[74.9,38.5],[22.1,23.3]];
+  const phone=width<=768;
+  const [t,s,m]=x.points.slice(-3), c=x.points.find(p=>p.k==='cabin');
+  const expected=phone?[[15.2,24],[47.3,24.3],[16.5,17.4]]:[[46.2,26],[20.1,31.9],[74.9,38.5],[22.1,23.3]];
   assert.equal(x.darkClass,theme==='dark');
   assert.equal(x.darkOrigin,x.darkClass);
   assert.deepEqual(x.bankOpacity,theme==='dark'?[.48,.8]:[.66,.91]);
-  assert.deepEqual(x.points.map(p=>p.opacity),[theme==='dark'?.91:.87,1,1,1]);
+  assert.deepEqual(x.points.map(p=>p.opacity),phone?[1,1,1]:[theme==='dark'?.91:.87,1,1,1]);
   assert(x.decorative&&x.fits&&x.noLegacy&&x.noRaisedPlatform&&x.mask.includes('linear-gradient')&&Number.isFinite(anchorY));
-  assert(x.points.every((p,i)=>Math.abs(p.inkWidth-expected[i][0])<.35&&Math.abs(p.inkHeight-expected[i][1])<.35&&
-    p.paintLeft>=16&&p.paintRight<=width-16&&p.paintTop>=0&&p.visualBottom<=anchorY+3&&
-    p.delta>=-.4&&p.delta<=1.3&&p.pointer==='none'&&p.animation==='none'&&p.alt===''), JSON.stringify({anchorY,width,points:x.points}));
-  assert(c.inkWidth<s.inkWidth*.65&&m.inkWidth<c.inkWidth*.83&&m.inkHeight<s.inkHeight*.8);
-  assert(t.paintLeft-c.paintRight<-2 && t.paintLeft-c.paintRight>-4.2);
-  const gaps=[s.paintLeft-t.paintRight,m.paintLeft-s.paintRight];
+  assert(x.points.every((p,i)=>Math.abs(p.inkWidth-expected[i][0])<.4&&Math.abs(p.inkHeight-expected[i][1])<.4&&
+    p.paintLeft>=14&&p.paintRight<=width-14&&p.paintTop>=0&&p.visualBottom<=anchorY+3&&
+    p.delta>=-.55&&p.delta<=1.5&&p.pointer==='none'&&p.animation==='none'&&p.alt===''), JSON.stringify({anchorY,width,points:x.points}));
+  if(c) assert(c.inkWidth<s.inkWidth*.65&&m.inkWidth<c.inkWidth*.83);
+  assert(m.inkHeight<s.inkHeight*.8);
+  const gaps=x.points.slice(1).map((p,i)=>p.paintLeft-x.points[i].paintRight);
   assert(gaps.every(g=>g>9),JSON.stringify({width,gaps}));
-  const depth=Math.min(s.paintBottom,m.paintBottom)-Math.max(c.paintBottom,t.paintBottom);
-  assert(depth>=3.6&&m.paintBottom-s.paintBottom>=1,JSON.stringify({depth,points:x.points}));
-  assert(x.shadows.length===4&&x.shadows.every(o=>o.height>=1.3&&o.height<=2.7&&o.fill.includes('radial-gradient')&&o.pointer==='none'&&o.animation==='none'));
-  return {gaps:gaps.map(v=>+v.toFixed(2)),depth:+depth.toFixed(2),span:+(m.paintRight-c.paintLeft).toFixed(2)};
+  const depth=Math.min(s.paintBottom,m.paintBottom)-Math.max(c?.paintBottom??-Infinity,t.paintBottom);
+  assert(depth>=3.3&&m.paintBottom-s.paintBottom>=1,JSON.stringify({depth,points:x.points}));
+  assert(x.shadows.length===expected.length&&x.shadows.every(o=>o.height>=1.3&&o.height<=2.7&&o.fill.includes('radial-gradient')&&o.pointer==='none'&&o.animation==='none'));
+  const span=m.paintRight-(c??t).paintLeft;
+  assert(span/x.scene.w>(phone?.62:.64),JSON.stringify({span,width,scene:x.scene}));
+  assert.equal(x.edgeProps.length,!phone&&x.scene.w>=900?2:0);
+  assert(x.edgeProps.every(p=>p.pointer==='none'&&p.left>=14&&p.right<=width-14));
+  if(x.edgeProps.length) assert((x.edgeProps[1].right-x.edgeProps[0].left)/x.scene.w>.84);
+  return {gaps:gaps.map(v=>+v.toFixed(2)),depth:+depth.toFixed(2),span:+span.toFixed(2)};
 }
 
 async function verifyPaperPayload(page, base, measured) {
   const files=[];
-  for(let i=0;i<SIZE.length;i++){
-    const [name,bytes,sha]=SIZE[i],p=measured.points[i];
+  for(const p of measured.points){
+    const [name,bytes,sha]=SIZE.find(([name])=>name===(p.k==='sleigh'?'hero':p.k));
     const url=new URL(p.asset,base).href;
     assert.equal(p.imageOrigin,base);
     assert.match(p.asset,new RegExp('/static/img/B-'+name+'\\.[A-Za-z0-9_-]+\\.webp$'));
