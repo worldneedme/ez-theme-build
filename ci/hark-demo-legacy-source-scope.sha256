@@ -2,6 +2,6 @@
 a587a10553174b48131385dea5bb8aeb7c7a85935292491697f41132cae17420  public/landing01.html
 873ff30b3184765456e12ba009658ff4e618c4a4da1014558f014ed648a6cadc  public/seasonal-pointer-20261210-demo-overlap.js
 64bae4f0e1e635dabe0729ca2ae6367a9592e9d26ff57df3ae3aedeee42000d2  src/components/common/WinterCardSnow.vue
-55e1e71d7845663d80906907a9254569bc332fed196c08ceb7ec39c4113e3048  src/views/dashboard/Dashboard.vue
+ece8dd46d0cd19ca31adec38a317cadd8adb1495f33ebfba70e410a5aa0eb820  src/views/dashboard/Dashboard.vue
 ea1ef71345dd9c1261c58a9b60c4a522e91fafa3f13d20f9d960f5fcfb8eb080  src/views/dashboard/noticeTactileRelease.js
 scope: six intended legacy popup, calendar and retained tactile-release protection paths from the exact working Hark DEMO; all other source unchanged

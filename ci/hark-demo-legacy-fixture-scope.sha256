@@ -1,6 +1,6 @@
 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3  .github/workflows/deploy-demo-vercel.yml
 0ab191cd4a9dbb2d037e5dfe42c4eafd78713a4137cec397a855bd87692fa705  ci/check-hark-demo-legacy-scope.py
-fcf01eb3db3c8d6c6ae3db6865f0ce0f7b5cb8795e9a4c05a2fbfc9139d49d7f  ci/hark-demo-legacy-source-scope.sha256
+1c94f539f5a6b31a0837d09345cac0e033b47fe61a5188ce580fba99019c4ecf  ci/hark-demo-legacy-source-scope.sha256
 f69988f678c2e1dc1ae31a0de7dc1640ea5fdf33db47993b43c730b51db2f63e  ci/notice-touch-watchdog.cjs
 e16428299ab0ee9aceb5b35add6c97761524660cedb7bc36021600da98443205  ci/paper-winter-inspect-drain.cjs
 d9f875992fa8d6f333ab6904cc62159bb2e7064b77a68027e19e0684d403915a  ci/paper-winter-inspect.cjs
@@ -13,3 +13,4 @@ fa9bb9e29f86a95f055322a389d49aedf889eed067e27d0ff44c053decdfb44f  ci/smoke-hark-
 e8b9b4c83eba07032d1d7d94ec197cb16645e78ad99cc38a704b0f404ec343ca  ci/smoke-hark-particle-theme.cjs
 36fcb6ce01d10c7b307ceacc508a5391851675488afa8d0550213cdd772ef52c  ci/smoke-hark-qr-focus-pressure.cjs
 4b864a6f1869b2ae7815c34f1c72b5161e2a958b98e5c68fcb624fb79ad39a73  ci/smoke-hark-winter-composition.cjs
+f789fa014225e01dd3ec632b18b89a4fd146b044d86f469b1a953c6801e6d75c  ci/smoke-hark-real-announcement-original.cjs
