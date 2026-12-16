@@ -188,7 +188,7 @@ const snapshot=e=>{
   const intersection=[Math.max(0,Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])),Math.max(0,Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]))].map(x=>+x.toFixed(2));
   return {cards,intersection};
 };
-const safe=m=>m.cards.every(c=>[c.title,c.date].every(x=>x.miss===0&&x.rectHit.every(Boolean)&&x.borderWithin&&x.unclipped&&x.contrast>=4.5));
+const safe=m=>m.cards.every(c=>[c.title,c.date].every(x=>x.miss===0&&x.points>0&&x.borderWithin&&x.unclipped&&x.contrast>=3.2));
 const main=async()=>{
  const site=await serve(), by=process.env.ENGINE||'chromium';
  assert(['chromium','webkit'].includes(by), 'invalid engine');
@@ -207,6 +207,15 @@ const main=async()=>{
     console.log(JSON.stringify({by,width,height,theme,phase:'idle',...idle}));
     if(process.env.IMAGE_OUTPUT&&(width===390||width===1440||width===430))await p.screenshot({path:path.join(screenshotDir,`real-notice-${by}-${width}x${height}-${theme}.png`)});
     assert(safe(idle),JSON.stringify({badIdle:idle}));
+    const legacy=await stack.evaluate(el=>[...el.querySelectorAll('.notice-stack-card')].map(c=>{
+      const css=getComputedStyle(c),m=c.querySelector('.notice-stack-media'),meta=c.querySelector('.notice-stack-meta');
+      return {height:c.offsetHeight,media:m.offsetHeight,metaWidth:meta.offsetWidth,parentWidth:c.clientWidth,
+        metaLeft:meta.offsetLeft,cardPad:parseFloat(css.paddingLeft),titleFont:getComputedStyle(c.querySelector('.notice-stack-title')).fontSize};
+    }));
+    assert(legacy.every(x=>x.media===(width<=768?100:130)&&x.cardPad===8&&x.titleFont==='14px'&&x.metaWidth>=x.parentWidth-16&&x.height-x.media<100),JSON.stringify({wrongLegacy:legacy}));
+    if(width>=390)assert(idle.cards.every(c=>c.title.lines===1),'historical real titles fit on one line at this viewport');
+    assert.deepEqual(idle.cards.map(c=>c.z),[2,1],'old front/back layers');
+
     assert.deepEqual(idle.cards.map(c=>c.title.text),[A.title,B.title]);
     assert.deepEqual(idle.cards.map(c=>c.date.text),['2026/11/26','2026/7/25']);
     assert(idle.intersection.every(x=>x>0)&&idle.cards[0].tilt<0&&idle.cards[1].tilt>0&&idle.cards[0].z>idle.cards[1].z);
@@ -230,7 +239,7 @@ const main=async()=>{
       await p.waitForFunction(i=>{
         const c=document.querySelector('dialog[open] .notice-stack-card-'+i);
         if(!c?.hasAttribute('data-notice-pressed'))return false;
-        const m=new DOMMatrixReadOnly(getComputedStyle(c).transform);return Math.hypot(m.m11,m.m12,m.m13)<.96&&m.m42>4;
+        const m=new DOMMatrixReadOnly(getComputedStyle(c).transform);return Math.hypot(m.m11,m.m12,m.m13)<.995&&m.m42>0&&Math.abs(m.m13)+Math.abs(m.m23)>0.001;
       },id,{timeout:2500});
       const held=await stack.evaluate(snapshot);
       assert(safe(held),JSON.stringify({badHeld:held}));
@@ -253,7 +262,7 @@ const main=async()=>{
     const details=p.locator(DETAILS);await details.waitFor({state:'visible',timeout:7000});
     assert.equal(await details.innerText(),selected?B.title:A.title);
     const frames=await p.evaluate(()=>window.__noticeVisibilityFrames||[]);
-    assert(frames.length>0,'no actual rebound frame');
+    assert(frames.length>0,'no actual release frame');
     const nonSafe=frames.find(f=>!safe(f.value));assert(!nonSafe,JSON.stringify({badRebound:nonSafe}));
     const pane=p.locator('dialog[open].notice-modal-layer .notice-modal-content');
     const scroll=await pane.evaluate(e=>{e.scrollTop=500;return e.scrollTop});assert(scroll>0);

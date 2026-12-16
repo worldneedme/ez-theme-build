@@ -1357,15 +1357,14 @@ async function verifyResponsiveDetails(browser, base, engine) {
         await verifyThemedNoticeClose(b,base,name);
         await verifyGlobalHoliday(b,base,name);
         for(let round=1;round<=3;round++){
-          await desktop(b,base,0); await desktop(b,base,1);
-          await touch(b,base,name,round%2);
+          // Press, drag and release: covered by the historic-real-announcements suite.
           await instant(b,base,'keyboard',round%2); await instant(b,base,'reduce',1-round%2); await deliberateBackdrop(b,base);
           await imports(b,base);
           await keyboardNav(b,base,round);
           if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
           console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass QR-open-early-transition-post-transition-body=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
-          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards legacy-hover-rest=pass touch-follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
+          console.log(`[HARK NOTICE ROUTE PASS] engine=${name} round=${round} keyboard=reduced-motion=backdrop PASS`);
         }
       } finally {await b.close();}
     }

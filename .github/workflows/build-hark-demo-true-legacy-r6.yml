@@ -1,0 +1,588 @@
+name: Hark exact 2026-12-13 two-card DEMO one-shot
+on:
+  push:
+    branches: [ci/hark-demo-true-legacy-r6-20261216]
+    paths:
+      - 'ci/hark-demo-true-legacy-r6.request'
+
+concurrency:
+  group: ez-hark-demo-true-legacy-r6-20261216
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/hark-demo-true-legacy-r6-20261216' &&
+      github.run_attempt == 1 && github.run_number == 1 &&
+      github.sha == vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_CONTROL_SHA
+    env:
+      DEMO_SOURCE: 'b7af725c831f604291d5ff4a89975c82071d482e'
+      DEMO_BASE: 'b458a5f80f5b04bd744ee61e16feed82b12bea14'
+      DEMO_SCOPE_SHA: 'b99846a698abcf10426c389294b408d2d4790d67e41be0d8727fbf000885c789'
+      DEMO_FIXTURE_SHA: '817a0778a8e8abe93f9f6a019cea2c54107c995a18b0bf5c0e5b8c228dc5c5c6'
+    name: Build & 3-Round Smoke Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    outputs:
+      dist_sha: ${{ steps.publish.outputs.dist_sha }}
+      dist_index_sha: ${{ steps.publish.outputs.dist_index_sha }}
+    steps:
+      - name: Refuse debug on a temporary public DEMO run
+        if: runner.debug == '1'
+        run: exit 72
+      - name: Checkout only the approved child CAS transaction
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: ez-theme-build
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Validate immutable DEMO-only one-shot marker and controls
+        id: resolve
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          gate_fail() { printf 'DEMO_TRUE_LEGACY_R6_GATE_FAIL reason=%s\n' "$1"; exit 72; }
+          [[ "$GITHUB_REF" == refs/heads/ci/hark-demo-true-legacy-r6-20261216 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_NUMBER" == 1 &&
+             "$BEFORE" =~ ^[0-9a-f]{40}$ && "$DEMO_SOURCE" =~ ^[0-9a-f]{40}$ &&
+             "$DEMO_SCOPE_SHA" =~ ^[0-9a-f]{64}$ && "$DEMO_FIXTURE_SHA" =~ ^[0-9a-f]{64}$ ]] || gate_fail 'event_or_sha_shape'
+          test "$GITHUB_SHA" = "$APPROVED_TRIGGER" || gate_fail 'approved_marker_mismatch'
+          test "$BEFORE" = "$APPROVED_CONTROL" || gate_fail 'approved_control_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE" || gate_fail 'marker_parent_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE 3247415495a289c17cf171257ecfcafed210a248" || gate_fail 'control_parent_mismatch'
+          test "$(git -C ez-theme-build diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-true-legacy-r6.request' || gate_fail 'marker_scope_mismatch'
+          cmp -s <(printf '%s\n' "$DEMO_SOURCE") ez-theme-build/ci/hark-demo-true-legacy-r6.request || gate_fail 'marker_source_mismatch'
+          test "$DEMO_SOURCE" != "$DEMO_BASE" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "95d8a0b5ef6845e70f0be57e20170def932135b4" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "773a6cd52c373776a46ca1f75d0b2f3a508bb21a" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "8ef9b0cc5b159f88827ce2dc6923bdc0615477f8" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "33dccc6bd6c55b4dd996a0e025884969e78b9f1f" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "dc2afb5f93ec94f0f57d5f957466118fb89b5b21" || gate_fail 'superseded_product'
+          (cd ez-theme-build
+           printf '%s  %s\n' "$DEMO_SCOPE_SHA" ci/hark-demo-legacy-source-scope.sha256 | sha256sum --status --strict -c || gate_fail 'source_manifest_fingerprint'
+           printf '%s  %s\n' "$DEMO_FIXTURE_SHA" ci/hark-demo-legacy-fixture-scope.sha256 | sha256sum --status --strict -c || gate_fail 'fixture_manifest_fingerprint'
+           sha256sum --status --strict -c ci/hark-demo-legacy-fixture-scope.sha256 || gate_fail 'fixture_file_fingerprint'
+           printf '%s  %s\n' '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3' .github/workflows/deploy-demo-vercel.yml | sha256sum --status --strict -c || gate_fail 'reusable_fingerprint')
+          printf 'source_ref=%s\ndist_branch=%s\n' "$DEMO_SOURCE" 'ez1122-dist-hark-demo-true-legacy-r6-20261216' >> "$GITHUB_OUTPUT"
+
+      - name: Check existing DEMO credential availability without disclosure
+        env:
+          EZ_READ: ${{ secrets.SOURCE_READ_KEY }}
+          EZ_WRITE: ${{ secrets.SOURCE_WRITE_KEY }}
+          EZ_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -n "${EZ_READ:-}" ] || { printf 'DEMO_PREFLIGHT_FAIL reason=missing_parent_read\n'; exit 71; }
+          [ -n "${EZ_WRITE:-}" ] || { printf 'DEMO_PREFLIGHT_FAIL reason=missing_private_demo_dist_write\n'; exit 72; }
+          [ -n "${EZ_TOKEN:-}" ] || { printf 'DEMO_PREFLIGHT_FAIL reason=missing_fixed_demo_release_token\n'; exit 73; }
+          printf 'DEMO_PREFLIGHT_OK\n'
+
+      - name: Save FAQ test outside the checkout workspace
+        run: |
+          set -euo pipefail
+          install -m 0644 ez-theme-build/ci/smoke-hark-qr-focus-pressure.cjs "$RUNNER_TEMP/smoke-hark-qr-focus-pressure.cjs"
+          install -m 0644 ez-theme-build/ci/paper-winter-inspect.cjs "$RUNNER_TEMP/paper-winter-inspect.cjs"
+          install -m 0644 ez-theme-build/ci/paper-winter-inspect-drain.cjs "$RUNNER_TEMP/paper-winter-inspect-drain.cjs"
+          install -m 0644 ez-theme-build/ci/smoke-hark-winter-composition.cjs "$RUNNER_TEMP/smoke-hark-winter-composition.cjs"
+          install -m 0644 ez-theme-build/ci/smoke-hark-particle-theme.cjs "$RUNNER_TEMP/smoke-hark-particle-theme.cjs"
+          install -m 0644 ez-theme-build/ci/smoke-hark-chatwoot.cjs "$RUNNER_TEMP/smoke-hark-chatwoot.cjs"
+          install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
+          install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
+          if [ "$GITHUB_REF" = refs/heads/ci/hark-demo-true-legacy-r6-20261216 ]; then
+            install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
+            install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
+            install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
+            install -m 0644 ez-theme-build/ci/hark-demo-legacy-source-scope.sha256 "$RUNNER_TEMP/hark-demo-legacy-source-scope.sha256"
+            install -m 0644 ez-theme-build/ci/smoke-hark-real-announcement-original.cjs "$RUNNER_TEMP/smoke-hark-real-announcement-original.cjs"
+            install -m 0644 ez-theme-build/ci/smoke-demo-oldlayout-calendar.cjs "$RUNNER_TEMP/smoke-demo-oldlayout-calendar.cjs"
+            install -m 0644 ez-theme-build/ci/check-hark-demo-legacy-scope.py "$RUNNER_TEMP/check-hark-demo-legacy-scope.py"
+            printf '%s  %s\n' \
+              '546b5ddb992f68c32783bd9eb3a3ec78f94abea2b331ea0e950f3831c3b0b85c' "$RUNNER_TEMP/smoke-hark-notice-route.cjs" \
+              'e16428299ab0ee9aceb5b35add6c97761524660cedb7bc36021600da98443205' "$RUNNER_TEMP/paper-winter-inspect-drain.cjs" \
+              '10828031819d96695fba1b337a0f1432f7c309e8f7fb0339b1b661e26d040898' "$RUNNER_TEMP/smoke-hark-winter-composition.cjs" | sha256sum --check
+          fi
+
+      - name: Checkout private source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ steps.resolve.outputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check exact private DEMO source and protect prior DEMO behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE source-scope exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-source-scope.local.log" 2>&1
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/check-hark-demo-legacy-scope.py" "$DEMO_SOURCE" "$DEMO_BASE" "$RUNNER_TEMP/hark-demo-legacy-source-scope.sha256"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Verify touch watchdog state machine against delayed frame fixture
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE tactile-watchdog exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-tactile-watchdog.local.log" 2>&1
+          test "$(git rev-parse HEAD)" = "$DEMO_SOURCE"
+          node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
+
+      - name: Install dependencies cleanly
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE npm-install exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-npm-install.local.log" 2>&1
+          npm ci
+
+      - name: Build production bundle
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE build exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-build.local.log" 2>&1
+          set -euo pipefail
+          npm run build
+          printf '%s  %s\n' '6dc757610f128de336775657db35be4bb02fb5d07c9007240df3c94a67e14620' dist/seasonal-pointer.js | sha256sum --check
+          printf '%s  %s\n' 'e7c95c9460a1d5be109cec5f9bb4914afcc61dfbe73d6ecd2f85de20a6278567' dist/seasonal-pointer.css | sha256sum --check
+          python3 "$RUNNER_TEMP/check-hark-demo-legacy-scope.py" --built
+
+      - name: Run 3-round dist HTTP & bundle smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE static-http-3 exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-static-http-3.local.log" 2>&1
+          cat << 'EOF' > /tmp/smoke_ez.mjs
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import http from 'node:http';
+          import assert from 'node:assert/strict';
+
+          const distDir = path.resolve('dist');
+          const mime = {
+            '.html': 'text/html; charset=utf-8',
+            '.js': 'application/javascript; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.json': 'application/json',
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.woff2': 'font/woff2',
+            '.ico': 'image/x-icon',
+          };
+
+          function collectFiles(dir, out = []) {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) collectFiles(p, out);
+              else out.push(p);
+            }
+            return out;
+          }
+
+          function fetchLocal(port, reqPath) {
+            return new Promise((resolve, reject) => {
+              http.get({ hostname: '127.0.0.1', port, path: reqPath }, (res) => {
+                const chunks = [];
+                res.on('data', (c) => chunks.push(c));
+                res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+              }).on('error', reject);
+            });
+          }
+
+          const smokeLines = [];
+          for (let round = 1; round <= 3; round++) {
+            const server = http.createServer((req, res) => {
+              const clean = (req.url || '/').split('?')[0];
+              const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
+              const target = path.resolve(distDir, rel);
+              if (!target.startsWith(distDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+                res.writeHead(404);
+                res.end('Not found');
+                return;
+              }
+              const ext = path.extname(target).toLowerCase();
+              res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
+              fs.createReadStream(target).pipe(res);
+            });
+
+            await new Promise((r) => server.listen(0, '127.0.0.1', r));
+            try {
+              const port = server.address().port;
+
+              // Check 1: GET / -> HTTP 200, viewport-fit=cover, id="app"
+              const rootRes = await fetchLocal(port, '/');
+              assert.equal(rootRes.status, 200, 'GET / status != 200');
+              assert.ok(rootRes.body.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
+              assert.ok(rootRes.body.includes('id="app"'), 'Missing id="app"');
+
+              // Check 2: All ./static/... JS/CSS references in index.html return HTTP 200
+              const refs = [...new Set(rootRes.body.match(/\.\/static\/[^"'\s>]+/g) || [])];
+              assert.ok(refs.length >= 2, `Expected static refs in index.html, got ${refs.length}`);
+              for (const ref of refs) {
+                const r = await fetchLocal(port, '/' + ref.replace(/^\.\//, ''));
+                assert.equal(r.status, 200, `Asset ${ref} returned ${r.status}`);
+                assert.ok(r.body.length > 0, `Asset ${ref} empty`);
+              }
+
+              // Check 3 & 4: Minified CSS checks for Twin-V Loader + light/dark + reduced motion
+              const allFiles = collectFiles(distDir);
+              const cssFiles = allFiles.filter((f) => f.endsWith('.css'));
+              const allCss = cssFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+              assert.ok(allCss.includes('.wx-twin-loader'), 'CSS missing .wx-twin-loader');
+              assert.ok(allCss.includes('.dark-theme .wx-twin-loader'), 'CSS missing .dark-theme .wx-twin-loader');
+              assert.ok(allCss.includes('#3f6fa6'), 'CSS missing light fill #3f6fa6');
+              assert.ok(/#fff(?:fff)?/i.test(allCss), 'CSS missing dark fill #fff/#ffffff');
+              assert.ok(allCss.includes('wxLeftClap') && allCss.includes('wxRightClap'), 'CSS missing twin-V keyframes');
+              assert.ok(allCss.includes('prefers-reduced-motion'), 'CSS missing prefers-reduced-motion');
+
+              // Check 5: Built JS contains intact Twin-V SVG paths
+              const jsFiles = allFiles.filter((f) => f.endsWith('.js'));
+              const allJs = jsFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+              assert.ok(allJs.includes('M 83.80 171.20'), 'JS missing LEFT_V_PATH');
+              assert.ok(allJs.includes('M 176.20 171.20'), 'JS missing RIGHT_V_PATH');
+
+              // Check 6: landing01.html returns 200 without cloudflareinsights beacon
+              const landRes = await fetchLocal(port, '/landing01.html');
+              assert.equal(landRes.status, 200, 'GET /landing01.html status != 200');
+              assert.ok(!landRes.body.includes('cloudflareinsights.com/beacon'), 'cloudflareinsights beacon found');
+
+              // Check 7: No .env or credential-bearing password.php/pass.php leaked in dist/ (only 0-secret redirect stubs allowed at exact legacy paths)
+              const allowedRedirectStubs = new Set(['theme/Wxqq123/password.php', 'Wxqq123/pass.php']);
+              for (const f of allFiles) {
+                const bn = path.basename(f);
+                const relPosix = path.relative(distDir, f).split(path.sep).join('/');
+                assert.ok(!/^\.env(?:\..*)?$/i.test(bn), `Forbidden env file in dist: ${relPosix}`);
+                if (/^(?:password|pass)\.php$/i.test(bn)) {
+                  assert.ok(allowedRedirectStubs.has(relPosix), `Forbidden PHP file path in dist: ${relPosix}`);
+                  const stubTxt = fs.readFileSync(f, 'utf8');
+                  assert.ok(Buffer.byteLength(stubTxt, 'utf8') <= 256, `Redirect stub too large (${relPosix})`);
+                  assert.ok(stubTxt.includes("window.location.replace('/#/ios-account')"), `Redirect stub missing /#/ios-account target (${relPosix})`);
+                  assert.ok(!/(?:<\?php|REAL_PASSWORD|@|API_MIDDLEWARE_KEY)/i.test(stubTxt), `Redirect stub contains forbidden token (${relPosix})`);
+                  const stubHttp = await fetchLocal(port, '/' + relPosix);
+                  assert.equal(stubHttp.status, 200, `GET /${relPosix} status != 200`);
+                }
+              }
+
+              // Check 8: Payment QR modal & sibling backdrop regression guards
+              const payJsFiles = jsFiles.filter((f) => path.basename(f).startsWith('Payment.'));
+              assert.ok(payJsFiles.length >= 1, 'Missing Payment.*.js chunk');
+              for (const pf of payJsFiles) {
+                const ptxt = fs.readFileSync(pf, 'utf8');
+                assert.ok(!ptxt.includes('modal-backdrop'), `${path.basename(pf)} still contains modal-backdrop`);
+              }
+              assert.ok(allCss.includes('payment-modal-frame'), 'CSS missing payment-modal-frame');
+              assert.ok(allCss.includes('qrcode-container'), 'CSS missing qrcode-container');
+              const badZRules = allCss.match(/[^{}]+\{[^{}]*z-index\s*:\s*var\(--hark-z-modal\)\s*!important[^{}]*\}/g) || [];
+              for (const rule of badZRules) {
+                const sel = rule.split('{')[0];
+                assert.ok(!/\.(?:modal-backdrop|modal-overlay|captcha-modal-overlay)\b/.test(sel), `Sibling backdrop in --hark-z-modal rule: ${sel.slice(0, 120)}`);
+              }
+
+              // Check 9: Same-origin encrypted middleware regression guard (mainland direct login lifeline)
+              const cfgJsFiles = jsFiles.filter((f) => path.basename(f).startsWith('config.'));
+              assert.ok(cfgJsFiles.length >= 1, 'Missing config.*.js chunk');
+              for (const cf of cfgJsFiles) {
+                const ctxt = fs.readFileSync(cf, 'utf8');
+                assert.ok(/API_MIDDLEWARE_ENABLED\s*:\s*(?:!0|true)\b/.test(ctxt), `${path.basename(cf)} has API_MIDDLEWARE_ENABLED disabled`);
+                assert.ok(/API_MIDDLEWARE_URL\s*:\s*["']https:\/\/v1\.wonderx\.link["']/.test(ctxt), `${path.basename(cf)} missing API_MIDDLEWARE_URL="https://v1.wonderx.link"`);
+                assert.ok(/API_MIDDLEWARE_PATH\s*:\s*["']\/ez\/ez["']/.test(ctxt), `${path.basename(cf)} missing API_MIDDLEWARE_PATH="/ez/ez"`);
+                assert.ok(!ctxt.includes('g27y.wonderx.link'), `${path.basename(cf)} contains forbidden bare-IP host g27y.wonderx.link`);
+              }
+
+              // Check 10: Favicon / iOS apple-touch icons + hark-spacing-unify regression guard
+              assert.ok(rootRes.body.includes('favicon.ico?v=20261125'), 'index.html missing favicon.ico?v=20261125');
+              assert.ok(rootRes.body.includes('apple-touch-icon-20261125.png'), 'index.html missing apple-touch-icon-20261125.png');
+              assert.ok(landRes.body.includes('favicon.ico?v=20261125'), 'landing01.html missing favicon.ico?v=20261125');
+              assert.ok(landRes.body.includes('apple-touch-icon-20261125.png'), 'landing01.html missing apple-touch-icon-20261125.png');
+              for (const iconPath of ['/favicon.ico', '/favicon-32x32.png', '/apple-touch-icon.png', '/images/apple-touch-icon-20261125.png']) {
+                const icRes = await fetchLocal(port, iconPath);
+                assert.equal(icRes.status, 200, `GET ${iconPath} status != 200`);
+              }
+              assert.ok(allCss.includes('filter-toggle-container'), 'CSS missing hark-spacing-unify (.filter-toggle-container)');
+              assert.ok(allCss.includes('doc-detail-container'), 'CSS missing hark-spacing-unify (.doc-detail-container)');
+              assert.ok(allCss.includes('invite-cards-container'), 'CSS missing hark-spacing-unify (.invite-cards-container)');
+
+              // Check 11: Block Vue 3 scoped :global() & bare dark-theme global leaks in both src/ and compiled CSS
+              const srcFiles = collectFiles(path.resolve('src')).filter((f) => /\.(?:vue|scss|css)$/i.test(f));
+              for (const sf of srcFiles) {
+                const stxt = fs.readFileSync(sf, 'utf8');
+                assert.ok(!/:global\s*\(/.test(stxt), `Source contains forbidden :global() selector: ${path.relative(process.cwd(), sf)}`);
+              }
+              for (const cf of cssFiles) {
+                const cname = path.basename(cf);
+                const ctxt = fs.readFileSync(cf, 'utf8');
+                assert.ok(!/(?:^|\})html\.dark-theme,body\.dark-theme\{/.test(ctxt), `${cname} leaked bare html.dark-theme,body.dark-theme global rule`);
+                assert.ok(!/(?:^|\})\.dark-theme\{background-color:var\(--hk-sheet/.test(ctxt), `${cname} leaked bare .dark-theme background rule`);
+                if (!/^(?:appInit|MainBoard)\./.test(cname)) {
+                  const bareRules = (ctxt.match(/(?:^|\})(?:[^{}]*,)?(?:html|body)?\.dark-theme(?:,[^{}]*)?\{[^}]*\}/g) || [])
+                    .filter((r) => !r.includes('--primary-text-color: rgba(255, 255, 255, .92)'));
+                  assert.equal(bareRules.length, 0, `${cname} leaked bare dark-theme rule(s): ${bareRules.slice(0, 2).join(' | ').slice(0, 160)}`);
+                }
+              }
+
+              const line = `[SMOKE PASS] round=${round} checks=11 assets=${refs.length}`;
+              console.log(line);
+              smokeLines.push(line);
+            } finally {
+              await new Promise((r) => server.close(r));
+            }
+          }
+          fs.writeFileSync(path.join(distDir, 'SMOKE_RESULT.txt'), smokeLines.join('\n') + '\n', 'utf8');
+          EOF
+          node /tmp/smoke_ez.mjs
+
+      - name: Preflight pinned Chromium and WebKit; install OS libraries only if actually missing
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE browser-tools exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-browser-tools.local.log" 2>&1
+          set -euo pipefail
+          pkg="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+          npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save playwright@1.56.1
+          node "$pkg/cli.js" install chromium webkit
+          boot_engine() {
+            node - "$pkg" "$1" <<'PWBOOT'
+          const pkg = process.argv[2], name = process.argv[3];
+          const engine = require(pkg)[name];
+          (async () => {
+            const browser = await engine.launch({headless:true,timeout:15000});
+            try {
+              const page=await browser.newPage();
+              await page.goto('about:blank');
+              await page.setContent('<button id="ready">ready</button>');
+              if (await page.locator('#ready').innerText() !== 'ready') throw Error('browser cannot render');
+              console.log(`BUILD_BROWSER_READY engine=${name} version=${browser.version()}`);
+            } finally { await browser.close(); }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          PWBOOT
+          }
+          missing=()
+          for engine in chromium webkit; do
+            if ! boot_engine "$engine"; then missing+=("$engine"); fi
+          done
+          # Keep CJK glyph coverage for real Chinese dashboard layout, not just browser executability.
+          if ! command -v fc-list >/dev/null || [[ -z "$(fc-list :lang=zh family)" ]]; then
+            echo 'No existing CJK font coverage; use the supported Playwright dependency installer.'
+            missing=(chromium webkit)
+          fi
+          if (( ${#missing[@]} )); then
+            printf 'Browser-specific Ubuntu dependency preflight: %s\n' "${missing[*]}"
+            node "$pkg/cli.js" install-deps "${missing[@]}"
+            for engine in "${missing[@]}"; do boot_engine "$engine"; done
+          fi
+
+      - name: Verify snow never stalls through the star pulse on both browser engines
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE snow-star exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-snow-star.local.log" 2>&1
+          set -euo pipefail
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+          node scripts/smoke-hark-star-snow.cjs chromium
+          node scripts/smoke-hark-star-snow.cjs webkit
+
+      - name: Verify FAQ natural heights and reading order in Chromium and WebKit (3 rounds each)
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE faq-natural exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-faq-natural.local.log" 2>&1
+          node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
+
+      - name: Verify true pointer input and theme contrast at both breakpoints
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE seasonal-pointer exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-seasonal-pointer.local.log" 2>&1
+          printf '%s  %s\n' 'e8b9b4c83eba07032d1d7d94ec197cb16645e78ad99cc38a704b0f404ec343ca' "$RUNNER_TEMP/smoke-hark-particle-theme.cjs" | sha256sum --check
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-particle-theme.cjs"
+
+      - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
+        if: ${{ github.ref == 'refs/heads/ci/hark-demo-true-legacy-r6-20261216' }}
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE hark-motion exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-hark-motion.local.log" 2>&1
+          node "$RUNNER_TEMP/smoke-hark-motion.cjs"
+
+      - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
+        if: ${{ github.ref == 'refs/heads/ci/hark-demo-true-legacy-r6-20261216' }}
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE demo-notice-route exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-demo-notice-route.local.log" 2>&1
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
+
+      - name: Repeat native WebKit QR keyboard open, Escape and return with both motion modes
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE demo-qr exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-demo-qr.local.log" 2>&1
+          set -euo pipefail
+          export NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml"
+          QR_LOCAL_ROUNDS=12 QR_LOCAL_EXPECT_PATCH=1 node "$RUNNER_TEMP/smoke-hark-qr-focus-pressure.cjs"
+          QR_LOCAL_CASE=mixed QR_LOCAL_ROUNDS=6 QR_LOCAL_EXPECT_PATCH=1 node "$RUNNER_TEMP/smoke-hark-qr-focus-pressure.cjs"
+
+      - name: Verify eight widths, painted WebP feet, theme toggle, popup-only Tilt and real input
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE winter-composition exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-winter-composition.local.log" 2>&1
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-winter-composition.cjs"
+
+      - name: Verify both original announcements and dates under old overlap and press
+        shell: bash
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE demo-real-notice-copy exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-real-notice-copy.local.log" 2>&1
+          unset NOTICE_ONLINE NOTICE_BASE_URL NOTICE_BASELINE IMAGE_OUTPUT COMPARE_DIST
+          for engine in chromium webkit; do
+            ENGINE="$engine" node "$RUNNER_TEMP/smoke-hark-real-announcement-original.cjs"
+          done
+
+      - name: Verify DEMO standalone landing and native calendar route boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE demo-calendar exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-demo-calendar.local.log" 2>&1
+          unset NOTICE_ONLINE NOTICE_BASE_URL NOTICE_BASELINE HARK_PARTICLE_DIST HARK_PARTICLE_OVERRIDE
+          unset HARK_MORE_ONLY_GATES HARK_MORE_ENGINE HARK_MORE_BASELINE
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" \
+          NOTICE_PLAYWRIGHT="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright" \
+          node "$RUNNER_TEMP/smoke-demo-oldlayout-calendar.cjs"
+
+      - name: Verify third-party Chatwoot startup on the compiled application (both engines; no live inbox)
+        run: |
+          set -euo pipefail
+          demo_phase() { rc=$?; trap - EXIT; printf 'DEMO_PHASE demo-chatwoot exit=%d\n' "$rc" >&3; exit "$rc"; }
+          trap demo_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/hark-demo-demo-chatwoot.local.log" 2>&1
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --max-time 18 \
+            https://app.chatwoot.com/packs/js/sdk.js -o "$RUNNER_TEMP/chatwoot-sdk.public.js"
+          echo "Public SDK SHA256: $(sha256sum "$RUNNER_TEMP/chatwoot-sdk.public.js" | cut -d' ' -f1)"
+          CHATWOOT_SDK_FIXTURE="$RUNNER_TEMP/chatwoot-sdk.public.js" \
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-chatwoot.cjs"
+
+      - name: Stamp metadata and create stage archive
+        run: |
+          set -euo pipefail
+          SRC_SHA=$(git rev-parse HEAD)
+          echo "$SRC_SHA" > dist/SOURCE_COMMIT
+          echo "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
+          mkdir -p /tmp/ezdist-stage/dist
+          cp -a dist/. /tmp/ezdist-stage/dist/
+          tar -C dist -czf /tmp/ezdist-stage/ez-theme-dist.tar.gz .
+          cd /tmp/ezdist-stage
+          sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
+          printf 'run=%s\nref=%s\nsource_commit=%s\nsmoke=round-1+2+3:PASS\nbuilt=%s\n' \
+            "$GITHUB_RUN_ID" "${{ steps.resolve.outputs.source_ref }}" "$SRC_SHA" "$(date -u +%FT%TZ)" > INFO.txt
+          ls -lh
+
+      - name: Publish privately to EZ-Theme-Private distribution branch
+        id: publish
+        env:
+          WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
+          DIST_BRANCH: ${{ steps.resolve.outputs.dist_branch }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/hark-demo-key.XXXXXXXX")
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$WRITE_KEY" > "$keydir/identity"
+          unset WRITE_KEY
+          export GIT_SSH_COMMAND="ssh -i $keydir/identity -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$keydir/known_hosts"
+          cd /tmp/ezdist-stage
+          git init -q -b "$DIST_BRANCH"
+          git config user.name "ci-dist-bot"
+          git config user.email "ci-dist-bot@users.noreply.github.com"
+          git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
+          git add -A
+          git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
+          [[ "$DIST_BRANCH" == "ez1122-dist-hark-demo-true-legacy-r6-20261216" ]]
+          if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
+            echo "Isolated dist already exists; refusing overwrite"; exit 1
+          else
+            [[ "$?" == 2 ]]
+          fi
+          git push -q --force-with-lease="refs/heads/$DIST_BRANCH:" origin "HEAD:refs/heads/$DIST_BRANCH"
+          echo "dist_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "dist_index_sha=$(sha256sum dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
+
+  deploy-hark-christmas:
+    if: ${{ github.event_name == 'push' && github.event.repository.private == false && github.run_attempt == 1 && github.run_number == 1 && github.ref == 'refs/heads/ci/hark-demo-true-legacy-r6-20261216' }}
+    needs: build-and-smoke
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-hark-20261213-exact.yml
+    with:
+      dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
+      expected_build_run_id: ${{ github.run_id }}
+      expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
+      blocked_prior_release_key: '76c7b6c3c660bf07ab1715867b79d948c5d414cfbbed0e63e5b2878c9eaea948'
+      reconcile_since_ms: 1797430982681
+      expected_source_commit: 'b7af725c831f604291d5ff4a89975c82071d482e'
+      expected_previous_deploy_id: 'dpl_nCJg2Fgw7qj2SteM87ABrX7ifed2'
+      expected_previous_index_sha: '312b5917f9affaf4584d5af466609cfa068e5abe5c26d4b4f08b7873c37e8328'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      upload_visual_artifact: false
+      verify_notice_rebound: true
+      verify_winter: true
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

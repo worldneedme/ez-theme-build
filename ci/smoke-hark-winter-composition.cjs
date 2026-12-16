@@ -581,7 +581,7 @@ async function verifyWideNoticeHover(br,base,engine){
         const pressAt={x:titleBounds.x+titleBounds.width*.55,y:titleBounds.y+titleBounds.height*.55};
         await p.mouse.move(pressAt.x,pressAt.y);
         const initial=await target.evaluate(el=>({w:el.offsetWidth,h:el.offsetHeight,
-          opacity:Number(getComputedStyle(el,'::before').opacity)}));
+          opacity:getComputedStyle(el,'::before').content==='none'?0:Number(getComputedStyle(el,'::before').opacity)}));
         assert(initial.opacity<.05,'legacy card has no permanent hover gloss');
         let pressed;
         await p.mouse.down();
@@ -591,8 +591,8 @@ async function verifyWideNoticeHover(br,base,engine){
             if(!el?.hasAttribute('data-notice-pressed'))return false;
             const c=getComputedStyle(el), m=new DOMMatrixReadOnly(c.transform), scale=Math.hypot(m.m11,m.m12,m.m13);
             const light=getComputedStyle(el,'::before');
-            return !m.is2D&&Math.max(Math.abs(m.m13),Math.abs(m.m23))>.002&&m.m42>=6&&scale<=.955
-              &&Number(light.opacity)>=.45&&light.pointerEvents==='none'&&
+            return !m.is2D&&Math.max(Math.abs(m.m13),Math.abs(m.m23))>.002&&m.m42>0&&m.m42<4&&scale>.96&&scale<.995
+              &&(light.content==='none'||Number(light.opacity)<.05)&&
               {w:el.offsetWidth,h:el.offsetHeight,m13:m.m13,m23:m.m23,gloss:Number(light.opacity)};
           },null,{timeout:5000});
           pressed=await proof.jsonValue();
@@ -605,10 +605,10 @@ async function verifyWideNoticeHover(br,base,engine){
         await p.waitForFunction(inline=>{
           const e=document.querySelector(inline?'.notice-card':'dialog[open] .notice-stack-card-0');
           const mark=e?.querySelector('.hark-inline-notice-gloss');
-          const c=e&&getComputedStyle(e), o=inline?getComputedStyle(mark).opacity:getComputedStyle(e,'::before').opacity;
+          const c=e&&getComputedStyle(e), o=inline?getComputedStyle(mark).opacity:(getComputedStyle(e,'::before').content==='none'?0:getComputedStyle(e,'::before').opacity);
           if(!e||Number(o)>.02)return false;
           return inline ? new DOMMatrixReadOnly(c.transform==='none'?undefined:c.transform).is2D
-            : (parseFloat(c.getPropertyValue('--notice-rx'))===0&&parseFloat(c.getPropertyValue('--notice-ry'))===0);
+            : new DOMMatrixReadOnly(c.transform==='none'?undefined:c.transform).is2D;
         },inline);
         if(inline){
           await target.locator('.btn-notice').nth(1).click();

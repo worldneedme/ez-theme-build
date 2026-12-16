@@ -2,18 +2,11 @@
 import hashlib, pathlib, re, subprocess, sys
 from html.parser import HTMLParser
 P=pathlib.Path
-DEMO_BASE='9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e'
+DEMO_BASE='b458a5f80f5b04bd744ee61e16feed82b12bea14'
 POINTER='seasonal-pointer-20261210-demo-overlap.js'
 POINTER_SHA='873ff30b3184765456e12ba009658ff4e618c4a4da1014558f014ed648a6cadc'
-PATHS={
-    'index.html':'M',
-    'public/landing01.html':'M',
-    'public/'+POINTER:'A',
-    'src/components/common/WinterCardSnow.vue':'M',
-    'src/views/dashboard/Dashboard.vue':'M',
-    'src/views/dashboard/noticeTactileRelease.js':'M',
-}
-FOOTER='scope: six intended legacy popup, calendar and retained tactile-release protection paths from the exact working Hark DEMO; all other source unchanged'
+PATHS={'src/views/dashboard/Dashboard.vue':'M', 'src/views/layout/MainBoard.vue':'M'}
+FOOTER="scope: exactly two files; 2c9eb09 opening deck plus isolated 3D press release; no production changes"
 def need(x):
     if not x: raise ValueError('DEMO exact scoped source rejected')
 def git(*a): return subprocess.check_output(['git',*a])
