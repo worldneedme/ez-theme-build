@@ -1,6 +1,6 @@
 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3  .github/workflows/deploy-demo-vercel.yml
 0ab191cd4a9dbb2d037e5dfe42c4eafd78713a4137cec397a855bd87692fa705  ci/check-hark-demo-legacy-scope.py
-c7ecd7f18f54754db2645d363dca1e5bbd7ecce8c815895f22d70574bed35193  ci/hark-demo-legacy-source-scope.sha256
+fcf01eb3db3c8d6c6ae3db6865f0ce0f7b5cb8795e9a4c05a2fbfc9139d49d7f  ci/hark-demo-legacy-source-scope.sha256
 f69988f678c2e1dc1ae31a0de7dc1640ea5fdf33db47993b43c730b51db2f63e  ci/notice-touch-watchdog.cjs
 e16428299ab0ee9aceb5b35add6c97761524660cedb7bc36021600da98443205  ci/paper-winter-inspect-drain.cjs
 d9f875992fa8d6f333ab6904cc62159bb2e7064b77a68027e19e0684d403915a  ci/paper-winter-inspect.cjs
