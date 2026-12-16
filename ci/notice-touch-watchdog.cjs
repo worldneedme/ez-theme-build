@@ -37,7 +37,9 @@ function runNoticeWatchdog(source, expectFixed) {
   if(!expectFixed)return ['reproduced prior failure'];
   const passed=['late-touch-peak-preserves-two-frames-and-settle'];
   s=make();s.tap();s.anim('peak',90);s.frame(105);eq(s.attr(),'peak','peak retained for a paint');s.frame(120);eq(s.attr(),'settle','settle starts on second frame');s.anim('settle',240);eq(s.getOpen(),240,'normal touch unchanged');passed.push('normal-touch');
-  s=make('mouse');s.tap();s.anim('peak',779);s.frame(789);s.frame(816);s.advance(1150);eq(s.getOpen(),1150,'mouse fallback unchanged');passed.push('mouse-unchanged');
+  s=make('mouse');s.tap();s.anim('peak',689);s.frame(847);s.frame(1035);s.advance(1150);s.click();eq(s.getOpen(),null,'real mouse rebound must finish despite delayed frames');s.anim('settle',1206);eq(s.getOpen(),1206,'late mouse settle receipt');eq(s.count(),1,'single open after duplicate mouse');passed.push('mouse-rebound-late-frame');
+  s=make('mouse');s.tap();s.advance(1150);eq(s.getOpen(),1150,'mouse without actual CSS progress retains original fallback');passed.push('mouse-no-progress-fallback');
+  s=make('mouse');s.tap();s.anim('peak',1149);s.frame(1190);s.frame(1210);s.advance(2299);eq(s.getOpen(),null,'late mouse not before bounded deadline');s.advance(2300);eq(s.getOpen(),2300,'mouse absolute bounded fallback');s.anim('settle',2410);eq(s.count(),1,'late mouse callback cannot reopen');passed.push('mouse-bounded-no-settle');
   s=make();s.tap();s.advance(1150);eq(s.getOpen(),1150,'no CSS progress does not extend');passed.push('no-progress-fallback');
   s=make();s.tap();s.anim('peak',1149);s.frame(1190);s.frame(1210);s.advance(2299);eq(s.getOpen(),null,'not before bounded deadline');s.advance(2300);eq(s.getOpen(),2300,'absolute bounded fallback');s.anim('settle',2410);eq(s.count(),1,'late callback must not reopen');passed.push('bounded-no-settle');
   s=make();s.tap();s.advance(70);s.click();eq(s.count(),0,'duplicate touch must not skip motion');s.anim('peak',90);s.frame(105);s.frame(120);s.anim('settle',240);eq(s.count(),1,'single open');passed.push('duplicate-touch');

@@ -133,7 +133,10 @@ async function open(browser, base, opts, imports = false) {
     await page.locator('#email').fill('notice-fixture@example.test');
     await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
     await page.locator('button[type=submit]').click();
-    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000});
+    // SPA routing may finish while optional resources hold the page load event.
+    // The normal synthetic login, exact route and mounted app are still required.
+    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000,waitUntil:'domcontentloaded'});
+    await page.locator('.dashboard-container').waitFor({state:'visible',timeout:12000});
     if (fixtureEntrySearch) assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
     if (!imports) {
       await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
@@ -572,24 +575,30 @@ async function verifyWideNoticeHover(br,base,engine){
         const box=await target.boundingBox();
         assert(box && box.height>75 && box.width>110);
         const left=[box.x+box.width*.29,box.y+box.height*.26],right=[box.x+box.width*.73,box.y+box.height*.35];
-        const marker=inline?'data-inline-tilt':'data-notice-hover';
-        const look=(side)=>p.waitForFunction(({marker,inline,side})=>{
-          const el=document.querySelector(inline?'.dashboard-container .notice-card':'dialog[open] .notice-stack-card-0');
-          if(!el?.hasAttribute(marker)) return false;
-          const css=getComputedStyle(el), l=el.querySelector('.hark-inline-notice-gloss');
-          const g=parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-gloss-x':'--notice-gloss-x'));
-          const a=Math.abs(parseFloat(css.getPropertyValue(inline?'--hark-inline-notice-ry':'--notice-ry')));
-          const matrix=new DOMMatrixReadOnly(css.transform==='none'?undefined:css.transform);
-          if(matrix.is2D || matrix.m13*side > -.025) return false;
-          const opacity=Number(l?getComputedStyle(l).opacity:getComputedStyle(el,'::before').opacity);
-          if((g-50)*side<8 || a<2.6 || opacity<.50) return false;
-          return {angle:a,gloss:g,opacity,r:css.rotate,transform:css.transform,w:el.offsetWidth,h:el.offsetHeight};
-        },{marker,inline,side},{timeout:3800}).then(x=>x.jsonValue());
-        await p.mouse.move(...left,{steps:10});
-        const first=await look(-1);
-        await p.mouse.move(...right,{steps:12});
-        const second=await look(1);
-        assert.deepEqual([first.w,first.h],[second.w,second.h],'tilt may not affect layout size');
+        const safe = target.locator('.notice-stack-title');
+        const titleBounds=await safe.boundingBox();
+        assert(titleBounds);
+        const pressAt={x:titleBounds.x+titleBounds.width*.55,y:titleBounds.y+titleBounds.height*.55};
+        await p.mouse.move(pressAt.x,pressAt.y);
+        const initial=await target.evaluate(el=>({w:el.offsetWidth,h:el.offsetHeight,
+          opacity:Number(getComputedStyle(el,'::before').opacity)}));
+        assert(initial.opacity<.05,'legacy card has no permanent hover gloss');
+        let pressed;
+        await p.mouse.down();
+        try {
+          const proof=await p.waitForFunction(()=>{
+            const el=document.querySelector('dialog[open] .notice-stack-card-0');
+            if(!el?.hasAttribute('data-notice-pressed'))return false;
+            const c=getComputedStyle(el), m=new DOMMatrixReadOnly(c.transform), scale=Math.hypot(m.m11,m.m12,m.m13);
+            const light=getComputedStyle(el,'::before');
+            return !m.is2D&&Math.max(Math.abs(m.m13),Math.abs(m.m23))>.002&&m.m42>=6&&scale<=.955
+              &&Number(light.opacity)>=.45&&light.pointerEvents==='none'&&
+              {w:el.offsetWidth,h:el.offsetHeight,m13:m.m13,m23:m.m23,gloss:Number(light.opacity)};
+          },null,{timeout:5000});
+          pressed=await proof.jsonValue();
+          await p.mouse.move(pressAt.x-28,pressAt.y-18,{steps:6});
+        } finally {await p.mouse.up();}
+        assert.deepEqual([initial.w,initial.h],[pressed.w,pressed.h],'tilt may not affect layout size');
         assert.equal(await p.locator('dialog[open].notice-modal-layer').count(),0,'pointer sweep must not open details');
         await p.emulateMedia({reducedMotion:'reduce'});
         await p.mouse.move(...left,{steps:6});
@@ -605,7 +614,7 @@ async function verifyWideNoticeHover(br,base,engine){
           await target.locator('.btn-notice').nth(1).click();
           await p.locator('dialog[open].notice-modal-layer').waitFor({state:'visible'});
         }
-        console.log('[HARK 1920 NOTICE HOVER PASS]',JSON.stringify({engine,theme,surface:inline?'dashboard-inline':'popup-stack',first,second,reduced:true,details:inline?'opened-by-actual-button':'no-accidental-open'}));
+        console.log('[HARK 1920 LEGACY NOTICE PHYSICAL PRESS PASS]',JSON.stringify({engine,theme,surface:inline?'dashboard-inline':'popup-stack',initial,pressed,reduced:true,details:inline?'opened-by-actual-button':'no-accidental-open'}));
       }finally{await ctx.close();}
     }
   }
@@ -685,11 +694,17 @@ async function verifyPopupScope(br,base,engine){
     return {rect:[r.x,r.y,r.width,r.height],faceHeight:n.offsetHeight,heroHeight:a.offsetHeight,ctatext:n.querySelector('.notice-stack-read')?.textContent.trim(),
       surface:getComputedStyle(a).backgroundColor,focusable:n.tabIndex===0,native:n.tagName==='BUTTON',titlePx:parseFloat(getComputedStyle(title).fontSize)};
    }));
-   if(!baseline)assert(deckShape.every(o=>o.native&&o.focusable&&o.ctatext&&o.heroHeight<=36&&o.titlePx>=14&&o.faceHeight>=132&&o.faceHeight<=174&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4),
-    'compact popup stack has legible native cards and safe viewport: '+JSON.stringify({engine,name,theme,deckShape}));
+   if(!baseline){
+    const [l,r]=deckShape.map(o=>o.rect);
+    const overlap=Math.min(l[0]+l[2],r[0]+r[2])-Math.max(l[0],r[0]);
+    assert(deckShape.every(o=>o.native&&o.focusable&&!o.ctatext&&
+      o.heroHeight===(width<=768?100:130)&&o.titlePx>=14&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4)&&
+      overlap>=12&&l[0]<r[0]&&l[1]<r[1],
+      'legacy popup stack keeps old overlapping native cards and safe viewport: '+JSON.stringify({engine,name,theme,deckShape}));
+   }
    await picture(p,stack,'popup-stack',theme,width,height);
    const first=cards.first();
-   if(mobile)await first.tap();else{await first.focus();await p.keyboard.press('Enter');}
+   if(mobile)await first.locator('.notice-stack-title').tap();else{await first.focus();await p.keyboard.press('Enter');}
    const modal=p.locator('dialog[open].notice-modal-layer .notice-modal');
    await modal.waitFor({state:'visible'});
    await modal.evaluate(el=>Promise.allSettled([...el.getAnimations(),...el.parentElement.getAnimations()].map(a=>a.finished)));

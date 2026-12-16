@@ -113,7 +113,10 @@ async function open(browser, base, opts, imports = false) {
     await page.locator('#email').fill('notice-fixture@example.test');
     await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
     await page.locator('button[type=submit]').click();
-    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000});
+    // SPA routing may finish while optional resources hold the page load event.
+    // The normal synthetic login, exact route and mounted app are still required.
+    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000,waitUntil:'domcontentloaded'});
+    await page.locator('.dashboard-container').waitFor({state:'visible',timeout:12000});
     if (fixtureEntrySearch) assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
     if (!imports) {
       await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
@@ -143,8 +146,12 @@ async function verifyTrafficVoucherLabel(browser,base,engine){
   }
 }
 const q = i => STACK+' .notice-stack-card-'+i;
+const oldTitleTarget = i => q(i)+' .notice-stack-title'; // approved two-card legacy layout only
 async function center(page,s) {
-  const bb=await page.locator(s).boundingBox();
+  const target=page.locator(s);
+  const title=target.locator('.notice-stack-title');
+  const tt=await title.count()===1 ? await title.boundingBox() : null;
+  const bb=tt || await target.boundingBox();
   assert(bb);
   const point={x:bb.x+bb.width/2,y:bb.y+bb.height/2};
   assert(await page.evaluate(({point,s})=>Boolean(document.elementFromPoint(point.x,point.y)?.closest(s)),{point,s}), 'target should be topmost at physical pointer');
@@ -338,15 +345,14 @@ async function desktop(b,base,i) {
   try {
     const s=q(i), hoverPoint=await center(p,s);
     const before=await p.locator(s).evaluate(el=>[el.offsetWidth,el.offsetHeight,el.offsetTop]);
+    // Legacy visual intentionally does not move or gloss on hover-only.
+    // Keep active press, follow, drag, release timing and detail witnesses.
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
-    await probe(p,s,'hover'); await probe(p,q(1-i),'peer');
-    await p.mouse.move(hoverPoint.x+42,hoverPoint.y-16);
-    await probe(p,s,'follow');
-    const right=await verifyNoticeTilt(p,s,'mouse',1,-1);
-    await p.mouse.move(hoverPoint.x-42,hoverPoint.y+16);
-    const left=await verifyNoticeTilt(p,s,'mouse',-1,1);
-    console.log('[HARK NOTICE 3D TILT PASS]',JSON.stringify({mode:online?'online':'compiled',
-      engine:p.context().browser().browserType().name(),input:'native-mouse-both-axes',card:i,right,left}));
+    await probe(p,s,'rest'); await probe(p,q(1-i),'rest');
+    const hoverCalm=await p.locator(s).evaluate(el=>({hover:el.hasAttribute('data-notice-hover'),
+      gloss:Number(getComputedStyle(el,'::before').opacity)}));
+    assert(hoverCalm.hover&&hoverCalm.gloss<.05,'legacy resting hover must stay optically calm');
+    assert.equal(await p.locator(DETAILS).count(),0);
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
     await p.mouse.down();
     await probe(p,s,'press');
@@ -1226,7 +1232,7 @@ async function verifyThemedNoticeClose(browser, base, engine) {
         console.log('[HARK NOTICE THEMED CLOSE PASS]',JSON.stringify({engine,width,height,theme,length,entry,...x}));
       }
       try {
-        await submit(page.locator(q(0)+' .notice-stack-read'));
+        await submit(page.locator(oldTitleTarget(0)));
         await inspect('opening-popup');
         await submit(cta);
         await panel.waitFor({state:'hidden'});
@@ -1305,8 +1311,8 @@ async function verifyResponsiveDetails(browser, base, engine) {
         bodyWidths:[x.articleW,x.articleScrollW],footerButton:[x.button.w,x.button.h]}));
     }
     try {
-      if(touch) await page.locator(q(0)+' .notice-stack-read').tap();
-      else await page.locator(q(0)+' .notice-stack-read').click();
+      if(touch) await page.locator(oldTitleTarget(0)).tap();
+      else await page.locator(oldTitleTarget(0)).click();
       await panel.waitFor({state:'visible'});
       assert.equal(await page.locator(STACK).count(),0);
       await measure(width,height);
@@ -1342,7 +1348,7 @@ async function verifyResponsiveDetails(browser, base, engine) {
           if(!online || process.env.WINTER_ONLINE==='true') await winterScene(b,base,name,round);
           console.log(`[HARK KEYBOARD PASS] engine=${name} round=${round} copy=pass QR-Escape-return=pass QR-native-BODY-fallback=pass QR-no-focus-steal=pass QR-rapid-reopen=pass QR-open-early-transition-post-transition-body=pass native-Shadowrocket-trusted-click-no-launch=pass import-return=pass nav-hide-tab-reveal=pass`);
           console.log(`[HARK IMPORT ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} ios-default=Shadowrocket ios-more=Singbox,Loon disabled-ios-entries=absent keyboard-aria=pass captured-schemes=2 Android=pass reset=pass copy-QR=present`);
-          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
+          console.log(`[HARK NOTICE ROUTE PASS] mode=${online?'online':'compiled'} engine=${name} round=${round} both-cards legacy-hover-rest=pass touch-follow=pass hold=pass rebound=sampled drag-no-open=pass slow-backdrop-drag=pass deliberate-backdrop-click=pass touch-tap=pass physical-touch-swipe=${name==='chromium'?'pass':'not-exposed'} keyboard=pass reduce=pass selected-and-seen-once=pass api=isolated-fixture`);
         }
       } finally {await b.close();}
     }
