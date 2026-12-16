@@ -1,0 +1,103 @@
+name: Hark R5 authorize verified immutable DEMO recovery
+on:
+  push:
+    branches: [ci/hark-demo-legacy-notice-r5-20261216]
+    paths:
+      - 'ci/hark-demo-legacy-notice-r5.request'
+
+concurrency:
+  group: ez-hark-demo-legacy-notice-r5-20261216
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/hark-demo-legacy-notice-r5-20261216' &&
+      github.run_attempt == 1 && github.run_number == 1 &&
+      github.sha == vars.HARK_DEMO_LEGACY_R5_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_LEGACY_R5_APPROVED_CONTROL_SHA
+    env:
+      DEMO_SOURCE: 'b458a5f80f5b04bd744ee61e16feed82b12bea14'
+      DEMO_BASE: '9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e'
+      DEMO_SCOPE_SHA: '1c94f539f5a6b31a0837d09345cac0e033b47fe61a5188ce580fba99019c4ecf'
+      DEMO_FIXTURE_SHA: 'f82127fe607092b1c45fe7429144fa8da8fc46bd1895f04b5f0a0edd8c57e20b'
+    name: Verify one-shot R5 recovery and exact R4 receipts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Refuse debug on a temporary public DEMO run
+        if: runner.debug == '1'
+        run: exit 72
+      - name: Checkout only the approved child CAS transaction
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: ez-theme-build
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Validate immutable DEMO-only one-shot marker and controls
+        id: resolve
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_LEGACY_R5_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_LEGACY_R5_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          gate_fail() { printf 'DEMO_R5_GATE_FAIL reason=%s\n' "$1"; exit 72; }
+          [[ "$GITHUB_REF" == refs/heads/ci/hark-demo-legacy-notice-r5-20261216 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_NUMBER" == 1 &&
+             "$BEFORE" =~ ^[0-9a-f]{40}$ && "$DEMO_SOURCE" =~ ^[0-9a-f]{40}$ &&
+             "$DEMO_SCOPE_SHA" =~ ^[0-9a-f]{64}$ && "$DEMO_FIXTURE_SHA" =~ ^[0-9a-f]{64}$ ]] || gate_fail 'event_or_sha_shape'
+          test "$GITHUB_SHA" = "$APPROVED_TRIGGER" || gate_fail 'approved_marker_mismatch'
+          test "$BEFORE" = "$APPROVED_CONTROL" || gate_fail 'approved_control_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE" || gate_fail 'marker_parent_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE 3247415495a289c17cf171257ecfcafed210a248" || gate_fail 'control_parent_mismatch'
+          test "$(git -C ez-theme-build diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-legacy-notice-r5.request' || gate_fail 'marker_scope_mismatch'
+          cmp -s <(printf '%s\n' "$DEMO_SOURCE") ez-theme-build/ci/hark-demo-legacy-notice-r5.request || gate_fail 'marker_source_mismatch'
+          test "$DEMO_SOURCE" != "$DEMO_BASE" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "95d8a0b5ef6845e70f0be57e20170def932135b4" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "773a6cd52c373776a46ca1f75d0b2f3a508bb21a" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "8ef9b0cc5b159f88827ce2dc6923bdc0615477f8" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "33dccc6bd6c55b4dd996a0e025884969e78b9f1f" || gate_fail 'superseded_product'
+          test "$DEMO_SOURCE" != "dc2afb5f93ec94f0f57d5f957466118fb89b5b21" || gate_fail 'superseded_product'
+          (cd ez-theme-build
+           printf '%s  %s\n' "$DEMO_SCOPE_SHA" ci/hark-demo-legacy-source-scope.sha256 | sha256sum --status --strict -c || gate_fail 'source_manifest_fingerprint'
+           printf '%s  %s\n' "$DEMO_FIXTURE_SHA" ci/hark-demo-legacy-fixture-scope.sha256 | sha256sum --status --strict -c || gate_fail 'fixture_manifest_fingerprint'
+           sha256sum --status --strict -c ci/hark-demo-legacy-fixture-scope.sha256 || gate_fail 'fixture_file_fingerprint'
+           printf '%s  %s\n' '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3' .github/workflows/deploy-demo-vercel.yml | sha256sum --status --strict -c || gate_fail 'reusable_fingerprint')
+          (cd ez-theme-build
+           printf '%s  %s\n' '7bec19aaba447d56819fecfc423f18b1d85176d5f57d69f46d3fb164004612ae' '.github/workflows/deploy-hark-r5-recovery.yml' | sha256sum --status --strict -c || gate_fail 'recovery_workflow_fingerprint')
+          printf 'DEMO_R5_RECOVERY_ADMISSION_OK\n'
+
+
+  recover-hark-demo:
+    if: ${{ github.event_name == 'push' && github.event.repository.private == false && github.run_attempt == 1 && github.run_number == 1 && github.ref == 'refs/heads/ci/hark-demo-legacy-notice-r5-20261216' }}
+    needs: admission
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-hark-r5-recovery.yml
+    with:
+      dist_branch: '268523a6019a86995bb5ec13a92db957d2e0d0c2'
+      expected_build_run_id: '49789740945'
+      expected_dist_index_sha: '312b5917f9affaf4584d5af466609cfa068e5abe5c26d4b4f08b7873c37e8328'
+      blocked_prior_release_key: '1b5d4db7959e43823c9989d7c1c00c43a06b87b185f859fa0353195329b101bc'
+      reconcile_since_ms: 1797388472664
+      expected_source_commit: 'b458a5f80f5b04bd744ee61e16feed82b12bea14'
+      expected_previous_deploy_id: 'dpl_5DVc2RYaZ5uEBfuzPjY94aGNSkCv'
+      expected_previous_index_sha: '50001ed4a9dc41c01059fea7db039a82f964f23edc7a514e7921e7a9e6c0d9b8'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      upload_visual_artifact: false
+      verify_notice_rebound: true
+      verify_winter: true
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
