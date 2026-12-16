@@ -14,10 +14,10 @@ def git_tree(t):
             m,p=row.split(b'\t',1); items[p]=m
     return items
 R2='dc2afb5f93ec94f0f57d5f957466118fb89b5b21'
-POINTER='seasonal-pointer-20261216-r3.js'
+POINTER='seasonal-pointer-20261210-r4.js'
 OLD='seasonal-pointer.js'
-SCOPE={'index.html':'M','public/landing01.html':'M','public/'+POINTER:'A','src/components/common/WinterCardSnow.vue':'M'}
-FOOTER='scope: 4 intended files relative to accepted R2; protected paths unchanged'
+SCOPE={'index.html':'M','public/landing01.html':'M','public/'+POINTER:'A','src/components/common/WinterCardSnow.vue':'M','src/views/dashboard/Dashboard.vue':'M'}
+FOOTER='scope: 5 intended files relative to accepted R2; protected paths unchanged'
 ROOT={'index.html','landing01.html',OLD,POINTER,'seasonal-pointer.css','favicon.ico','favicon-32x32.png','apple-touch-icon.png'}
 class EntryScripts(HTMLParser):
     def __init__(self): super().__init__(convert_charrefs=True); self.sources=[]
@@ -36,7 +36,7 @@ def manifest_rows(sha,base):
     must(base==R2 and re.fullmatch(r'[0-9a-f]{40}',sha))
     must(git('rev-list','--parents','-n1',sha).decode().strip()==f'{sha} {base}')
     tokens=git('diff','--name-status','--no-renames','-z',base,sha).split(b'\0')
-    must(len(tokens)==9 and tokens[-1]==b'')
+    must(len(tokens)==2*len(SCOPE)+1 and tokens[-1]==b'')
     names={tokens[i+1].decode():tokens[i].decode() for i in range(0,len(tokens)-1,2)}
     must(names==SCOPE)
     paths={n.encode() for n in SCOPE};b,h=git_tree(base),git_tree(sha)
