@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const winterDiag=require('./hark-winter-diagnostics.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
@@ -125,6 +126,7 @@ async function open(browser, base, opts, imports = false) {
   });
   const page = await ctx.newPage();
   try {
+    winterDiag.substage('auth_initial');
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
     if (fixtureEntrySearch) {
       await page.waitForURL(/#\/login(?:\?|$)/);
@@ -132,17 +134,22 @@ async function open(browser, base, opts, imports = false) {
     }
     await page.locator('#email').fill('notice-fixture@example.test');
     await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
+    winterDiag.substage('auth_submit');
     await page.locator('button[type=submit]').click();
     // SPA routing may finish while optional resources hold the page load event.
     // The normal synthetic login, exact route and mounted app are still required.
+    winterDiag.substage('auth_dashboard_url',20000);
     await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:20000,waitUntil:'domcontentloaded'});
+    winterDiag.substage('auth_dashboard_dom',12000);
     await page.locator('.dashboard-container').waitFor({state:'visible',timeout:12000});
     if (fixtureEntrySearch) assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
     if (!imports) {
+      winterDiag.substage('auth_notice',30000);
       await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
       assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
     }
     assert.deepEqual(errors,[]);
+    winterDiag.restore();
     return [ctx,page];
   } catch (e) { await ctx.close(); throw e; }
 }
@@ -184,6 +191,7 @@ async function verifyPaperBreakpoints(br,base,engine){
     await area.locator('img.winter-scene-tree').waitFor({state:'visible'});
     const steps=[];
     for(const width of [480,481,768,769,1440,481]){
+      winterDiag.stage('breakpoints',{engine,width});
       await page.setViewportSize({width,height:900});
       await page.waitForFunction(({width,n,expectedEdge})=>{
         const el=document.querySelector('.winter-snow-origin.is-active .winter-paper-scene');
@@ -250,6 +258,7 @@ async function holidayPointerMatrix(br,base,engine){
     };
   };
   for(const [name,width,height,mobile] of sizes) for(const theme of ['light','dark']){
+    winterDiag.stage('real_input',{engine,width,theme});
     const [ctx,page]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,viewport:{width,height},
       hasTouch:mobile,isMobile:mobile,deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'},true);
     const active=page.locator('.winter-snow-origin.is-active.is-christmas');
@@ -485,6 +494,7 @@ async function holidayPointerMatrix(br,base,engine){
         for(const ms of [80,160,250,400]){
           let observed=null;
           for(let attempt=0;attempt<3&&!observed;attempt++){
+            winterDiag.frame(ms,attempt+1);
             const seq=await page.evaluate(()=>window.__winterPointerProof.total);
             await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>=480);
             await page.evaluate(({expected,ms})=>{
@@ -496,8 +506,12 @@ async function holidayPointerMatrix(br,base,engine){
                 const elapsed=performance.now()-state.stamp;
                 if(performance.now()-started>2500){state.capture.missed='frame deadline';return;}
                 if(state.total===expected){
-                  const el=document.querySelector('.winter-holiday-burst');
+                  // Off-window rAFs still advance/cross the same wall clock,
+                  // but their paints cannot win the existing nearest-frame
+                  // gate. Do not synchronously style/layout them.
                   let current=null;
+                  const el=Math.abs(elapsed-ms)<=limit
+                    ? document.querySelector('.winter-holiday-burst') : null;
                   if(el){
                     const clip=el.getBoundingClientRect();
                     const visible=[...el.querySelectorAll('svg,.winter-holiday-touch-mark')].map(n=>{
@@ -533,11 +547,13 @@ async function holidayPointerMatrix(br,base,engine){
               observed=capture.frame;
             }else{
               samplerMisses.push(capture.missed);
+              winterDiag.frame(ms,attempt+1,capture.missed);
               console.log('[HARK 1920 FRAME SAMPLER MISS]',JSON.stringify({engine,theme,ms,attempt:attempt+1,miss:capture.missed}));
             }
           }
           assert(observed,'browser did not sample a timed animation frame: '+JSON.stringify({engine,width,theme,ms,samplerMisses}));
           frames.push(observed);
+          winterDiag.restore();
         }
         const heldStart=await page.evaluate(()=>window.__winterPointerProof.total);
         await page.waitForFunction(()=>performance.now()-window.__winterPointerProof.stamp>760);
@@ -563,6 +579,7 @@ async function holidayPointerMatrix(br,base,engine){
 }
 async function verifyWideNoticeHover(br,base,engine){
   for(const theme of ['light','dark']){
+    winterDiag.stage('wide_press',{engine,width:1920,theme});
     for(const inline of [false]){
       const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureInline:inline,
         viewport:{width:1920,height:1080},deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'},inline);
@@ -634,6 +651,7 @@ async function verifyPopupScope(br,base,engine){
      clip:{x,y,width:Math.min(width-x,Math.ceil(r.width+2*pad)),height:Math.min(height-y,Math.ceil(r.height+2*pad))},animations:'allow'});
  });
  for(const [name,width,height,mobile] of inputs)for(const theme of ['light','dark']){
+    winterDiag.stage('popup_scope',{engine,width,theme});
   const opts={fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureEditorial:compareOnly,
     viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference'};
   const [plain,app]=await open(br,base,{...opts,fixtureInline:true},true);
@@ -744,6 +762,7 @@ async function verifyPopupScope(br,base,engine){
 
 async function verifyLongPopup(br,base,engine){
  for(const mobile of [true,false]){
+    winterDiag.stage('popup_scroll',{engine,width:320});
  const [ctx,p]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:'dark',fixtureArticleLong:true,
   viewport:{width:320,height:540},hasTouch:mobile,isMobile:mobile,deviceScaleFactor:1,colorScheme:'dark',reducedMotion:'reduce'},false);
  try{
@@ -781,6 +800,7 @@ async function verifyLongPopup(br,base,engine){
 }
 async function verifyStarSnowContinuous(br,base,engine){
  for(const [width,touch] of [[390,true],[1440,false]]) for(const theme of ['light','dark']){
+    winterDiag.stage('star_snow',{engine,width,theme});
   const [ctx,page]=await open(br,base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,
     viewport:{width,height:900},isMobile:touch,hasTouch:touch,reducedMotion:'no-preference'},true);
   try {
@@ -853,10 +873,12 @@ async function verifyStarSnowContinuous(br,base,engine){
  const site=await serve();
  try {
  for(const [engine,launch] of [['chromium',chromium],['webkit',webkit]]){
+  winterDiag.stage('browser_launch',{engine});
   const br=await launch.launch();
   try{
    for(const [name,width,height,mobile] of sizes){
     for(const [theme,fixtureLeadCard] of ['light','dark'].flatMap(theme=>(width===320?['','header-card','alert-card']:['']).map(lead=>[theme,lead]))){
+     winterDiag.stage('geometry',{engine,width,theme});
      const [ctx,page]=await open(br,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,fixtureLeadCard,viewport:{width,height},hasTouch:mobile,isMobile:mobile,colorScheme:theme==='dark'?'light':'dark',reducedMotion:'reduce'},true);
      try{
       await page.waitForURL(/#\/dashboard/);
@@ -873,6 +895,7 @@ async function verifyStarSnowContinuous(br,base,engine){
       });
       await page.waitForFunction(()=>location.hash.includes('_hark_pose_fixture=1'));
       await scenery.locator('.winter-scene-sleigh').waitFor({state:'visible'});
+      winterDiag.stage('geometry_rescan',{engine,width,theme,deadline_ms:7000});
       try {await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});}
       catch(error){
         const m=await page.evaluate(()=>{const a=document.querySelector('.winter-snow-origin.is-active .winter-snow-scenery'),b=a?.closest('.winter-snow-anchor'),c=document.querySelector('.dashboard-container .welcome-card');return {width:innerWidth,route:location.hash,classes:document.body.className,card:c?.getBoundingClientRect().toJSON(),anchor:b?.getBoundingClientRect().toJSON(),scene:a?.getBoundingClientRect().toJSON(),frames:window.__paperPose?.frames??0};});
@@ -963,14 +986,20 @@ async function verifyStarSnowContinuous(br,base,engine){
      }finally{await ctx.close();}
     }
    }
+   winterDiag.stage('star_snow',{engine});
    await verifyStarSnowContinuous(br,site.base,engine);
+   winterDiag.stage('breakpoints',{engine});
    await verifyPaperBreakpoints(br,site.base,engine);
+   winterDiag.stage('real_input',{engine});
    await holidayPointerMatrix(br,site.base,engine);
+   winterDiag.stage('wide_press',{engine});
    await verifyWideNoticeHover(br,site.base,engine);
+   winterDiag.stage('popup_scope',{engine});
    await verifyPopupScope(br,site.base,engine);
+   winterDiag.stage('popup_scroll',{engine});
    await verifyLongPopup(br,site.base,engine);
   }finally{await br.close();}
  }
  }finally{await site.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().catch(e=>{winterDiag.capture(e);console.error(e);process.exitCode=1;});
 
