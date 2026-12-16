@@ -367,7 +367,7 @@ async function desktop(b,base,i) {
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
     await probe(p,s,'rest'); await probe(p,q(1-i),'rest');
     const hoverCalm=await p.locator(s).evaluate(el=>({hover:el.hasAttribute('data-notice-hover'),
-      gloss:Number(getComputedStyle(el,'::before').opacity)}));
+      gloss:getComputedStyle(el,'::before').content==='none'?0:Number(getComputedStyle(el,'::before').opacity)}));
     assert(hoverCalm.hover&&hoverCalm.gloss<.05,'legacy resting hover must stay optically calm');
     assert.equal(await p.locator(DETAILS).count(),0);
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
@@ -430,7 +430,7 @@ async function instant(b,base,kind,i) {
       const calm=await p.locator(s).evaluate(el=>({
         hover:el.hasAttribute('data-notice-hover'),
         touch:el.hasAttribute('data-notice-touch-tilt'),
-        gloss:Number(getComputedStyle(el,'::before').opacity)
+        gloss:getComputedStyle(el,'::before').content==='none'?0:Number(getComputedStyle(el,'::before').opacity)
       }));
       assert.deepEqual(calm,{hover:false,touch:false,gloss:0});
       await p.mouse.move(point.x,point.y);

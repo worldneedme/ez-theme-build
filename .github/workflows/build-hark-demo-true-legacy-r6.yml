@@ -22,10 +22,10 @@ jobs:
       github.sha == vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_TRIGGER_SHA &&
       github.event.before == vars.HARK_DEMO_TRUE_LEGACY_R6_APPROVED_CONTROL_SHA
     env:
-      DEMO_SOURCE: 'b7af725c831f604291d5ff4a89975c82071d482e'
+      DEMO_SOURCE: '93def75bd4a683f86db29b0c2b0bb10f4db0d2c2'
       DEMO_BASE: 'b458a5f80f5b04bd744ee61e16feed82b12bea14'
-      DEMO_SCOPE_SHA: 'b99846a698abcf10426c389294b408d2d4790d67e41be0d8727fbf000885c789'
-      DEMO_FIXTURE_SHA: '817a0778a8e8abe93f9f6a019cea2c54107c995a18b0bf5c0e5b8c228dc5c5c6'
+      DEMO_SCOPE_SHA: 'd6f32762cb9b0968cd543febfda0121edb780e2c34865481a51e1695d88054c2'
+      DEMO_FIXTURE_SHA: 'bd6d0aa2bc7aed6cc1b24f74e9650b3bb32890a36382dc7b9717cd3807786119'
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -60,7 +60,7 @@ jobs:
           test "$GITHUB_SHA" = "$APPROVED_TRIGGER" || gate_fail 'approved_marker_mismatch'
           test "$BEFORE" = "$APPROVED_CONTROL" || gate_fail 'approved_control_mismatch'
           test "$(git -C ez-theme-build rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE" || gate_fail 'marker_parent_mismatch'
-          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE 3247415495a289c17cf171257ecfcafed210a248" || gate_fail 'control_parent_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE dcd1845d53caf2885832a4f03368d1c890a41979" || gate_fail 'control_parent_mismatch'
           test "$(git -C ez-theme-build diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-true-legacy-r6.request' || gate_fail 'marker_scope_mismatch'
           cmp -s <(printf '%s\n' "$DEMO_SOURCE") ez-theme-build/ci/hark-demo-true-legacy-r6.request || gate_fail 'marker_source_mismatch'
           test "$DEMO_SOURCE" != "$DEMO_BASE" || gate_fail 'superseded_product'
@@ -109,7 +109,7 @@ jobs:
             install -m 0644 ez-theme-build/ci/smoke-demo-oldlayout-calendar.cjs "$RUNNER_TEMP/smoke-demo-oldlayout-calendar.cjs"
             install -m 0644 ez-theme-build/ci/check-hark-demo-legacy-scope.py "$RUNNER_TEMP/check-hark-demo-legacy-scope.py"
             printf '%s  %s\n' \
-              '546b5ddb992f68c32783bd9eb3a3ec78f94abea2b331ea0e950f3831c3b0b85c' "$RUNNER_TEMP/smoke-hark-notice-route.cjs" \
+              '25f8c65ab5df6ed416afcc92335d1e82de7720c447a9246f8a9651cb5fae18de' "$RUNNER_TEMP/smoke-hark-notice-route.cjs" \
               'e16428299ab0ee9aceb5b35add6c97761524660cedb7bc36021600da98443205' "$RUNNER_TEMP/paper-winter-inspect-drain.cjs" \
               '10828031819d96695fba1b337a0f1432f7c309e8f7fb0339b1b661e26d040898' "$RUNNER_TEMP/smoke-hark-winter-composition.cjs" | sha256sum --check
           fi
@@ -573,8 +573,8 @@ jobs:
       expected_build_run_id: ${{ github.run_id }}
       expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
       blocked_prior_release_key: '76c7b6c3c660bf07ab1715867b79d948c5d414cfbbed0e63e5b2878c9eaea948'
-      reconcile_since_ms: 1797430982681
-      expected_source_commit: 'b7af725c831f604291d5ff4a89975c82071d482e'
+      reconcile_since_ms: 1797431311343
+      expected_source_commit: '93def75bd4a683f86db29b0c2b0bb10f4db0d2c2'
       expected_previous_deploy_id: 'dpl_nCJg2Fgw7qj2SteM87ABrX7ifed2'
       expected_previous_index_sha: '312b5917f9affaf4584d5af466609cfa068e5abe5c26d4b4f08b7873c37e8328'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
