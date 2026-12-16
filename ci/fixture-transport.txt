@@ -1,0 +1,1 @@
+const EZ_KEY = Buffer.from('c2161bb0cb286e39', 'utf8');
