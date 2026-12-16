@@ -1,0 +1,6 @@
+749fc87705d593a6aac1ba6aa805bda858ead89ca595e3908df0a6930cac3dd3 index.html
+801dff38c5de663b13dcd06601617d4445cf8cf6faae9349978c951713088f0f public/landing01.html
+873ff30b3184765456e12ba009658ff4e618c4a4da1014558f014ed648a6cadc public/seasonal-pointer-20261210-r4.js
+64bae4f0e1e635dabe0729ca2ae6367a9592e9d26ff57df3ae3aedeee42000d2 src/components/common/WinterCardSnow.vue
+8da99205dbe824217b843383889ef95008965f58a4e68d49773f888c07abb064 src/views/dashboard/Dashboard.vue
+scope: R5 overlap-only delta from R4; cumulative 5 intended theme files relative to R2; protected paths unchanged
