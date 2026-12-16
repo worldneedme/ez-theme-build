@@ -262,28 +262,45 @@ async function verifyNoticeTilt(page,s,mode,signX,signY) {
   return await data.jsonValue();
 }
 async function verifyTouchTilt(ctx,page,name,s) {
-  const point=await center(page,s);
+  // The old overlap places the rear title below the card midpoint. Title
+  // centers remain good tap targets, but are not an upper-right drag origin.
+  const path=await page.locator(s).evaluate(card=>{
+    const r=card.getBoundingClientRect();
+    const hit=({x,y})=>x>2&&x<innerWidth-2&&y>2&&y<innerHeight-2&&
+      document.elementFromPoint(x,y)?.closest('.notice-stack-card')===card;
+    for(const fy of [.50,.49,.48,.47,.46]){
+      for(const fx of [.50,.52,.54,.56,.48,.46,.44,.42]){
+        const start={x:r.left+r.width*fx,y:r.top+r.height*fy};
+        const move1={x:start.x+42,y:start.y-5}, move2={x:start.x+58,y:start.y-8};
+        const nx=(move2.x-r.left)/r.width*2-1,ny=(move2.y-r.top)/r.height*2-1;
+        if(nx>=.13&&ny<=-.08&&[start,move1,move2].every(hit))return {start,move1,move2,nx,ny};
+      }
+    }
+    return null;
+  });
+  assert(path,'actual card has no unobstructed upper-right trajectory at native drag distances');
+  const point=path.start;
   let proof;
   if(name==='chromium') {
     const cdp=await ctx.newCDPSession(page);
     const t=(type,coords)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:coords?[{...coords,id:1}]:[]});
     try {
       await t('touchStart',point);
-      await t('touchMove',{x:point.x+42,y:point.y-5});
-      await t('touchMove',{x:point.x+58,y:point.y-8});
+      await t('touchMove',path.move1);
+      await t('touchMove',path.move2);
       proof=await verifyNoticeTilt(page,s,'touch',1,-1);
       await t('touchCancel');
     } finally { await cdp.detach(); }
   } else {
     // Playwright WebKit exposes a genuine native tap, not a continuous touch.
     // Verify the app's real pointer handler and CSS with explicit simulated drag separate from that tap.
-    await page.locator(s).evaluate((card,{x,y})=>{
-      const emit=(type,dx,dy)=>card.dispatchEvent(new PointerEvent(type,{
+    await page.locator(s).evaluate((card,{start,move1,move2})=>{
+      const emit=(type,{x,y})=>card.dispatchEvent(new PointerEvent(type,{
         bubbles:true,cancelable:true,isPrimary:true,pointerType:'touch',pointerId:97,
-        button:type==='pointerdown'?0:-1,clientX:x+dx,clientY:y+dy
+        button:type==='pointerdown'?0:-1,clientX:x,clientY:y
       }));
-      emit('pointerdown',0,0); emit('pointermove',42,-5); emit('pointermove',58,-8);
-    },point);
+      emit('pointerdown',start); emit('pointermove',move1); emit('pointermove',move2);
+    },path);
     proof=await verifyNoticeTilt(page,s,'touch',1,-1);
     await page.locator(s).evaluate(card=>card.dispatchEvent(new PointerEvent('pointercancel',{
       bubbles:true,isPrimary:true,pointerType:'touch',pointerId:97
