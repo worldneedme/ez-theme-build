@@ -283,7 +283,7 @@ const probe=async (browser,base,engine,width,theme,day,options={})=>{
  colorScheme:theme==='dark'?'light':'dark',reducedMotion:options.reduce?'reduce':'no-preference'},true);
  try {
   assert.deepEqual([...new Set(page.__particleAssets)],[
-    process.env.HARK_MORE_BASELINE==='1'?'/seasonal-pointer.js':'/seasonal-pointer-20261210-demo-overlap.js'
+    process.env.HARK_MORE_BASELINE==='1'?'/seasonal-pointer.js':'/seasonal-pointer-20261210-demo-overlap-r7.js'
   ],'entry must fetch only the expected versioned script');
   for(const route of (options.routes||['more'])){
    const hash='#/'+route+(options.routeQuery||'');
@@ -381,7 +381,7 @@ async function checkLanding(b,base,engine){
     if(u.origin===base && /^\/seasonal-pointer(?:-[\w-]+)?\.js$/.test(u.pathname))requests.push(u.pathname);
   });
   await page.goto(base+'/landing01.html?christmas=1',{waitUntil:'domcontentloaded'});
-  assert.deepEqual([...new Set(requests)],['/seasonal-pointer-20261210-demo-overlap.js'],'standalone landing must not fetch the old immutable script');
+  assert.deepEqual([...new Set(requests)],['/seasonal-pointer-20261210-demo-overlap-r7.js'],'standalone landing must not fetch the old immutable script');
   await page.locator('#watch').tap();
   await page.locator('#film[open]').waitFor();
   const burst=page.locator('.winter-holiday-burst.is-global-festive');

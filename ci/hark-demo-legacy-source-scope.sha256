@@ -1,3 +1,4 @@
-57fccde656ba29de6c86fd197cf6e3dbc268a0758bdbcbd4d56e8afef97f1a01  src/views/dashboard/Dashboard.vue
-33a35fa9b03e88249bcf34ac19d20d7e932a356dd2005f30946c95b6eee7664e  src/views/layout/MainBoard.vue
-scope: exactly two files; 2c9eb09 opening deck plus isolated 3D press release; no production changes
+0dbf91d2896af3bfca813dcacc597ff124446f5e5bd9a3ab7f9db10f8eac4ff5  index.html
+c726b6f177b91357d1263b54abeb8048d500c71b16666ab91bff5071104d5b1e  public/landing01.html
+d0a4dc644a451cd16ea823f7781d57bacfe88042528c80c8b0be3dc97f5947f7  public/seasonal-pointer-20261210-demo-overlap-r7.js
+scope: two entrypoints and one new immutable particle asset; preserve exact restored opening notice and production hold

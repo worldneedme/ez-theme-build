@@ -2,11 +2,11 @@
 import hashlib, pathlib, re, subprocess, sys
 from html.parser import HTMLParser
 P=pathlib.Path
-DEMO_BASE='b458a5f80f5b04bd744ee61e16feed82b12bea14'
-POINTER='seasonal-pointer-20261210-demo-overlap.js'
-POINTER_SHA='873ff30b3184765456e12ba009658ff4e618c4a4da1014558f014ed648a6cadc'
-PATHS={'src/views/dashboard/Dashboard.vue':'M', 'src/views/layout/MainBoard.vue':'M'}
-FOOTER="scope: exactly two files; 2c9eb09 opening deck plus isolated 3D press release; no production changes"
+DEMO_BASE='93def75bd4a683f86db29b0c2b0bb10f4db0d2c2'
+POINTER='seasonal-pointer-20261210-demo-overlap-r7.js'
+POINTER_SHA='d0a4dc644a451cd16ea823f7781d57bacfe88042528c80c8b0be3dc97f5947f7'
+PATHS={'index.html':'M','public/landing01.html':'M','public/seasonal-pointer-20261210-demo-overlap-r7.js':'A'}
+FOOTER='scope: two entrypoints and one new immutable particle asset; preserve exact restored opening notice and production hold'
 def need(x):
     if not x: raise ValueError('DEMO exact scoped source rejected')
 def git(*a): return subprocess.check_output(['git',*a])
