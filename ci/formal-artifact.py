@@ -1,6 +1,7 @@
 from pathlib import Path,PurePosixPath
 from hashlib import sha256
 import subprocess,re,sys,shutil,os
+from html.parser import HTMLParser
 
 def digest(x): return sha256(Path(x).read_bytes()).hexdigest()
 def must(ok): 
@@ -12,29 +13,54 @@ def git_tree(t):
         if row:
             m,p=row.split(b'\t',1); items[p]=m
     return items
+R2='dc2afb5f93ec94f0f57d5f957466118fb89b5b21'
+POINTER='seasonal-pointer-20261216-r3.js'
+OLD='seasonal-pointer.js'
+SCOPE={'index.html':'M','public/landing01.html':'M','public/'+POINTER:'A','src/components/common/WinterCardSnow.vue':'M'}
+FOOTER='scope: 4 intended files relative to accepted R2; protected paths unchanged'
+ROOT={'index.html','landing01.html',OLD,POINTER,'seasonal-pointer.css','favicon.ico','favicon-32x32.png','apple-touch-icon.png'}
+class EntryScripts(HTMLParser):
+    def __init__(self): super().__init__(convert_charrefs=True); self.sources=[]
+    def handle_starttag(self,t,attrs):
+        if t=='script':
+            ss=[v for k,v in attrs if k=='src']
+            must(len(ss)<=1)
+            if ss:self.sources.append(ss[0])
+def html_guard(public, dist):
+    for f in (Path('index.html'),Path(public)/'landing01.html',Path(dist)/'index.html',Path(dist)/'landing01.html'):
+        must(f.is_file() and not f.is_symlink())
+        p=EntryScripts();p.feed(f.read_text(encoding='utf-8'));p.close()
+        found=[s for s in p.sources if s and 'seasonal-pointer' in s]
+        must(found==['./'+POINTER])
+def manifest_rows(sha,base):
+    must(base==R2 and re.fullmatch(r'[0-9a-f]{40}',sha))
+    must(git('rev-list','--parents','-n1',sha).decode().strip()==f'{sha} {base}')
+    tokens=git('diff','--name-status','--no-renames','-z',base,sha).split(b'\0')
+    must(len(tokens)==9 and tokens[-1]==b'')
+    names={tokens[i+1].decode():tokens[i].decode() for i in range(0,len(tokens)-1,2)}
+    must(names==SCOPE)
+    paths={n.encode() for n in SCOPE};b,h=git_tree(base),git_tree(sha)
+    must({k:v for k,v in b.items() if k not in paths}=={k:v for k,v in h.items() if k not in paths})
+    must(all(h.get(p,b'').startswith(b'100644 blob ') for p in paths))
+    must(b.get(('public/'+OLD).encode())==h.get(('public/'+OLD).encode()) and h.get(('public/'+OLD).encode()) is not None)
+    rows=[]
+    for n in sorted(SCOPE):
+        raw=git('show',f'{sha}:{n}')
+        rows.append(f'{sha256(raw).hexdigest()} {n}')
+    return ('\n'.join(rows+[FOOTER])+'\n').encode('ascii')
 def scope(sha,base,fp):
     m=Path(fp)
-    lines=m.read_text(encoding='ascii').splitlines()
-    must(len(lines)==21 and lines[-1]=='scope: 20 intended files; protected paths unchanged')
-    paths=set()
-    for line in lines[:20]:
-        found=re.fullmatch(r'([0-9a-f]{64}) ([A-Za-z0-9_./-]+)',line)
-        must(found is not None); h,n=found.groups(); p=Path(n)
-        must(not p.is_absolute() and '..' not in p.parts and p.is_file() and not p.is_symlink())
-        must(digest(p)==h and n not in paths);paths.add(n)
-    utf={n.encode() for n in paths}
-    must(set(git('diff','--name-only','--no-renames','-z',base,sha).split(b'\0'))-{b''}==utf)
-    b,h=git_tree(base),git_tree(sha)
-    must({k:v for k,v in b.items() if k not in utf}=={k:v for k,v in h.items() if k not in utf})
-    must(all(h.get(f,b'').startswith(b'100644 blob ') for f in utf))
-
+    must(m.is_file() and not m.is_symlink() and m.read_bytes()==manifest_rows(sha,base))
+    for line in m.read_text(encoding='ascii').splitlines()[:-1]:
+        h,n=line.split(' ',1);p=Path(n)
+        must(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(Path.cwd().resolve()) and digest(p)==h)
 def allowed(n):
     p=PurePosixPath(n)
     must(not p.is_absolute() and re.fullmatch(r'[A-Za-z0-9_./-]+',n) and not any(i.startswith('.') for i in p.parts))
     if p.parts[0] in ('theme','Wxqq123') or n=='SMOKE_RESULT.txt': return False
     must(p.name!='sup.json' and p.suffix.lower() not in ('.php','.phtml','.phar','.cgi','.sh','.pem','.key'))
     if len(p.parts)==1:
-        must(n in {'index.html','landing01.html','seasonal-pointer.js','seasonal-pointer.css','favicon.ico','favicon-32x32.png','apple-touch-icon.png'})
+        must(n in ROOT)
         return True
     if n=='public/sw.jpg': return True
     must(p.parts[0] in {'static','images','css','anniversary'} and p.suffix.lower() in {'.css','.js','.json','.mjs','.png','.jpg','.jpeg','.gif','.webp','.ico','.svg','.mp4','.webm','.avif','.woff','.woff2','.ttf','.otf'})
@@ -49,7 +75,10 @@ def package(dst,sha,base,manifest,scope_path):
             n=f.relative_to(root).as_posix()
             if allowed(n):
                 dest=staged/n;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(f,dest);picked.append(n)
-    must((staged/'index.html').is_file() and (staged/'seasonal-pointer.js').is_file())
+    must({'index.html','landing01.html',OLD,POINTER,'seasonal-pointer.css'}<=set(picked))
+    html_guard('public',staged)
+    for name in (OLD,POINTER,'seasonal-pointer.css'):
+        must(digest(staged/name)==digest(Path('public')/name))
     (out/'filelist.txt').write_text(''.join(n+'\n' for n in picked),encoding='ascii')
     (out/'FILE_SHA256SUMS').write_text(''.join(f'{digest(staged/n)}  {n}\n' for n in picked),encoding='ascii')
     shutil.copyfile(root/'SMOKE_RESULT.txt',out/'SMOKE_RESULT.txt')
@@ -57,6 +86,8 @@ def package(dst,sha,base,manifest,scope_path):
     (out/'INFO.txt').write_text(f'source_commit={sha}\nbase_commit={base}\nrun={os.environ["GITHUB_RUN_ID"]}\ncontrol={os.environ["GITHUB_SHA"]}\nmanifest_sha256={manifest}\nfiles={len(picked)}\n',encoding='ascii')
     print('STATIC_ALLOWLIST_OK',len(picked))
 
-if sys.argv[1]=='scope': scope(*sys.argv[2:])
-elif sys.argv[1]=='package': package(*sys.argv[2:])
-else: raise SystemExit(2)
+if __name__=='__main__':
+    if sys.argv[1]=='scope': scope(*sys.argv[2:])
+    elif sys.argv[1]=='package': package(*sys.argv[2:])
+    elif sys.argv[1]=='html': html_guard(*sys.argv[2:])
+    else: raise SystemExit(2)

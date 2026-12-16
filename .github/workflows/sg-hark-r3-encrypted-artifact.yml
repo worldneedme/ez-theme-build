@@ -1,0 +1,189 @@
+name: SG Hark R3 encrypted artifact only
+on:
+  push:
+    branches: [ci/ez-sg-hark-r3-encrypted-20261216]
+    paths: [ci/sg-hark-r3-encrypted.request]
+permissions:
+  contents: read
+concurrency:
+  group: ez1122-dist-sg-hark-r3-20261216
+  cancel-in-progress: false
+jobs:
+  artifact:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/ci/ez-sg-hark-r3-encrypted-20261216' &&
+      github.run_attempt == 1 && github.run_number == 1 &&
+      github.sha == vars.EZ_FORMAL_R3_APPROVED_TRIGGER_SHA
+    environment: ez-formal-r3-ciphertext
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      SOURCE_SHA: '44f5408bdbb3f71ee4d0a9566b67f58e7b5508d8'
+      BASE_SHA: 'dc2afb5f93ec94f0f57d5f957466118fb89b5b21'
+      MANIFEST_SHA: 'e0857d717ddd27726c832461c449100536e111487591e787087a6516bdac4a65'
+    steps:
+      - name: Refuse debug for the public window
+        if: runner.debug == '1'
+        run: exit 72
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: child
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the approved isolated marker
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED: ${{ vars.EZ_FORMAL_R3_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/ci/ez-sg-hark-r3-encrypted-20261216
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_RUN_NUMBER" = 1
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$BEFORE" =~ ^[a-f0-9]{40}$ &&
+             "$APPROVED" =~ ^[a-f0-9]{40}$ && "$MANIFEST_SHA" =~ ^[a-f0-9]{64}$ ]]
+          test "$GITHUB_SHA" = "$APPROVED"
+          test "$(git -C child rev-parse HEAD^)" = "$BEFORE"
+          test "$(git -C child rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C child diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/sg-hark-r3-encrypted.request'
+          cmp -s <(printf '%s\n' "$SOURCE_SHA") child/ci/sg-hark-r3-encrypted.request
+          printf '%s  %s\n' "$MANIFEST_SHA" child/ci/feature-scope.sha256 | sha256sum --strict -c
+      - name: Prove certificate and scoped credential are configured before source checkout
+        shell: bash
+        env:
+          EZ_CERT: ${{ vars.EZ_FORMAL_CMS_CERT_B64 }}
+          EZ_CERT_SHA: ${{ vars.EZ_FORMAL_CMS_CERT_SHA256 }}
+          EZ_READ: ${{ secrets.EZ_FORMAL_PARENT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$EZ_READ" =~ ^github_pat_[0-9A-Za-z_]{20,255}$ ]]
+          unset EZ_READ
+          umask 077
+          mkdir "$RUNNER_TEMP/ez-seal"
+          python3 - <<'PY_CERT'
+          import base64, os, pathlib, re
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"ez-seal"
+          raw=base64.b64decode(os.environ["EZ_CERT"],validate=True)
+          assert 64 <= len(raw) <= 8192
+          assert re.fullmatch(r"[0-9a-f]{64}",os.environ["EZ_CERT_SHA"])
+          if raw.startswith(b"-----"):
+              assert re.fullmatch(rb"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*",raw)
+          else:
+              assert raw[0] == 0x30
+          (p/"certificate.input").write_bytes(raw)
+          PY_CERT
+          cd "$RUNNER_TEMP/ez-seal"
+          openssl x509 -in certificate.input -outform DER -out recipient.der 2>/dev/null
+          openssl x509 -inform DER -in recipient.der -out recipient.pem 2>/dev/null
+          cmp -s <(printf '%s  recipient.der\n' "$EZ_CERT_SHA") <(sha256sum recipient.der)
+          rm certificate.input
+          printf 'non-sensitive preflight' | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out test.cms -recip recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null
+          test -s test.cms
+          rm test.cms
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ env.SOURCE_SHA }}
+          token: ${{ secrets.EZ_FORMAL_PARENT_READ_TOKEN }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: source
+      - name: Verify candidate and protected source scope
+        working-directory: source
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "source-scope exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/source-scope.local.log" 2>&1
+          test "$(git rev-list --parents -n1 HEAD)" = "$SOURCE_SHA $BASE_SHA"
+          (cd ../child && sha256sum --strict -c ci/fixture-scope.sha256)
+          python3 ../child/ci/formal-artifact.py scope "$SOURCE_SHA" "$BASE_SHA" "../child/ci/feature-scope.sha256"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Native build and exact static/HTTP smoke
+        working-directory: source
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "build-static exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/build-static.local.log" 2>&1
+          node ../child/ci/notice-touch-watchdog.cjs
+          npm ci
+          npm run build
+          cmp -s public/seasonal-pointer.js dist/seasonal-pointer.js
+          cmp -s public/seasonal-pointer-20261216-r3.js dist/seasonal-pointer-20261216-r3.js
+          cmp -s public/seasonal-pointer.css dist/seasonal-pointer.css
+          python3 ../child/ci/formal-artifact.py html public dist
+          node ../child/ci/smoke_ez.mjs
+          test -f dist/SMOKE_RESULT.txt
+          for r in 1 2 3; do grep -Eq "^\[SMOKE PASS\] round=$r checks=11 assets=[0-9]+$" dist/SMOKE_RESULT.txt; done
+      - name: Production-scoped browser regression using fixture data only
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "browser-regression exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/browser-regression.local.log" 2>&1
+          unset NOTICE_ONLINE NOTICE_BASE_URL NOTICE_BASELINE HARK_PARTICLE_OVERRIDE HARK_PARTICLE_DIST
+          unset HARK_MORE_BASELINE HARK_MORE_ONLY_GATES HARK_MORE_ENGINE
+          npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save --no-package-lock playwright@1.56.1
+          export NOTICE_PLAYWRIGHT="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+          export PLAYWRIGHT_MODULE="$NOTICE_PLAYWRIGHT"
+          export NOTICE_DEPLOY_WORKFLOW="$GITHUB_WORKSPACE/child/ci/fixture-transport.txt"
+          "$RUNNER_TEMP/ez-faq-playwright/node_modules/.bin/playwright" install --with-deps chromium webkit
+          node ../child/ci/sg-prod-notice-verified.cjs
+          node ../child/ci/smoke-faq-masonry.cjs
+          node ../child/ci/smoke-hark-particle-theme.cjs
+          node ../child/ci/smoke-hark-production-more-calendar-elapsed.cjs
+          node ../child/ci/smoke-hark-winter-composition-pose.cjs
+      - name: Assemble and verify allowlisted static artifact
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "package-verify exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/package-verify.local.log" 2>&1
+          STAGE="$RUNNER_TEMP/sg-hark-r3-artifact"
+          mkdir -m 0700 "$STAGE"
+          python3 ../child/ci/formal-artifact.py package "$STAGE" "$SOURCE_SHA" "$BASE_SHA" "$MANIFEST_SHA" "../child/ci/feature-scope.sha256"
+          cd "$STAGE"
+          tar --sort=name -C dist -czf ez-theme-dist.tar.gz .
+          sha256sum ez-theme-dist.tar.gz dist/index.html filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.sha256 INFO.txt SMOKE_RESULT.txt > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          (cd dist && sha256sum --strict -c ../FILE_SHA256SUMS)
+      - name: Seal the exact approved artifact without build logs or source
+        shell: bash
+        env:
+          EZ_CERT_SHA: ${{ vars.EZ_FORMAL_CMS_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          STAGE="$RUNNER_TEMP/sg-hark-r3-artifact"
+          SEAL="$RUNNER_TEMP/ez-seal"
+          cd "$SEAL"
+          printf '%s  recipient.der\n' "$EZ_CERT_SHA" | sha256sum --status --strict -c
+          (cd "$STAGE" && sha256sum --status --strict -c SHA256SUMS)
+          trap 'rm -f "$SEAL/private-transport.tar"' EXIT
+          tar --format=ustar -C "$STAGE" -cf private-transport.tar             ez-theme-dist.tar.gz filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.sha256 INFO.txt SMOKE_RESULT.txt SHA256SUMS
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in private-transport.tar -out ez-formal-r3.cms -recip recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null
+          openssl cms -cmsout -inform DER -in ez-formal-r3.cms -noout 2>/dev/null
+          test -s ez-formal-r3.cms
+          printf 'Exact allowlisted private payload sealed successfully\n'
+      - name: Upload ciphertext only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sg-hark-r3-encrypted
+          path: ${{ runner.temp }}/ez-seal/ez-formal-r3.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
