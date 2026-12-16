@@ -313,6 +313,14 @@ const probe=async (browser,base,engine,width,theme,day,options={})=>{
    const winter=page.locator('.winter-snow-origin.is-active');
    const art=winter.locator('.winter-snow-scenery');
    await art.waitFor({state:'attached',timeout:9000});
+   if(active){
+    // SPA routes reuse this zero-height scenery container during Teleport and ResizeObserver
+    // handoff. Wait for the actual painted child, not the stale mounted container.
+    const sleigh=art.locator('img.winter-scene-sleigh');
+    await sleigh.waitFor({state:'visible',timeout:9000});
+    await sleigh.evaluate(e=>e.decode());
+    await art.locator('.winter-paper-star-light').waitFor({state:'attached',timeout:9000});
+   }
    await page.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),undefined,{timeout:10000});
    await page.waitForFunction(t=>document.documentElement.dataset.theme===t&&!document.body.classList.contains('theme-switching'),theme);
    const state=await winter.evaluate(el=>({
