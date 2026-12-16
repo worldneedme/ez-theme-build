@@ -772,32 +772,33 @@ async function verifyStarSnowContinuous(br,base,engine){
     const root=page.locator('.winter-snow-origin.is-active.is-paper-holiday');
     await root.locator('img.winter-scene-tree').waitFor({state:'visible'});
     await page.waitForFunction(()=>document.querySelector('.winter-snow-origin.is-active.is-paper-holiday .winter-paper-star-light')?.getAnimations().some(a=>a.animationName==='wxPaperStarBreath'));
-    const proof=await root.evaluate(async el=>{
-      const read=()=>[...el.querySelectorAll('.winter-fall-flake')].map(f=>({
-        anim:f.getAnimations().find(a=>a.animationName==='wxPaperSnowDrift'),
-        y:f.getBoundingClientRect().y
-      }));
-      const star=el.querySelector('.winter-paper-star-light');
-      const sa=star?.getAnimations().find(a=>a.animationName==='wxPaperStarBreath');
-      if(!sa || sa.playState!=='running') throw Error('star is not running in visible dashboard');
-      // Observe an actual natural bright interval. Pause the same animation
-      // before returning control to the automation protocol, which can resume
-      // later than the bright pulse on a busy WebKit worker.
-      const cycle=Number(sa.effect.getTiming().duration);
-      const until=performance.now()+Math.max(8000,cycle*2+1000);
-      let bright=0;
+    const proof=await page.evaluate(async ()=>{
+      const selector='.winter-snow-origin.is-active.is-paper-holiday:not(.is-paused)';
+      let el,star,sa,bright=0;
+      // The star child can be replaced during responsive boot and theme adoption.
+      // Follow the real connected animation until it naturally reaches its peak.
+      const until=performance.now()+Math.max(8000,5200*2+1000);
       do {
-        bright=+getComputedStyle(star).opacity;
-        if(bright>.80) {sa.pause();break;}
+        const host=document.querySelector(selector);
+        const light=host?.querySelector('.winter-paper-star-light');
+        const driver=light?.getAnimations().find(a=>a.animationName==='wxPaperStarBreath');
+        if(host?.isConnected && light?.isConnected && document.visibilityState==='visible' && driver?.playState==='running'){
+          bright=+getComputedStyle(light).opacity;
+          if(bright>.80){el=host;star=light;sa=driver;sa.pause();break;}
+        }
         await new Promise(r=>setTimeout(r,16));
       }while(performance.now()<until);
-      if(bright<=.80) throw Error('natural star cycle never reached visible peak: '+JSON.stringify({bright,cycle}));
+      if(!sa) throw Error('natural live star cycle never reached visible peak: '+JSON.stringify({bright,visibility:document.visibilityState,active:!!document.querySelector(selector)}));
+      const read=()=>[...el.querySelectorAll('.winter-fall-flake')].map(f=>({
+        anim:f.getAnimations().find(a=>a.animationName==='wxPaperSnowDrift'), y:f.getBoundingClientRect().y
+      }));
       await sa.ready;
       const heldBright=+getComputedStyle(star).opacity, live=read();
       if(!live.length || live.some(x=>!x.anim || x.anim.playState!=='running')) throw Error('snow is not running at bright star');
       const starTime=sa.currentTime, snowTime=live.map(x=>x.anim.currentTime);
       const y0=read().map(x=>x.y);
       await new Promise(r=>setTimeout(r,260));
+      if(!el.isConnected||!star.isConnected||document.querySelector(selector)!==el) throw Error("active snow portal detached during unchanged hold gate");
       const again=read();
       const minAdvance=Math.min(...again.map((x,i)=>x.anim.currentTime-snowTime[i]));
       const down=Math.max(...again.map((x,i)=>x.y-y0[i]));
@@ -805,18 +806,26 @@ async function verifyStarSnowContinuous(br,base,engine){
       sa.play();
       const nodes=[...el.querySelectorAll('.winter-fall-flake')];
       const props=nodes.map(n=>parseFloat(getComputedStyle(n).width));
-      const crystals=nodes.filter(n=>{
-        const svg=n.querySelector('svg.winter-fall-crystal'), core=svg?.querySelector('.winter-fall-crystal-core'),halo=svg?.querySelector('.winter-fall-crystal-halo');
-        const d=core?.getAttribute('d')||'';
-        return d.startsWith('M12 2.4v19.2 M3.7 7.2l16.6 9.6 M3.7 16.8l16.6-9.6') && (d.match(/M/g)||[]).length>=9 &&
-          svg.getAttribute('aria-hidden')==='true' && !!halo && getComputedStyle(core).stroke!==getComputedStyle(halo).stroke &&
-          getComputedStyle(n).backgroundImage==='none' && getComputedStyle(n).clipPath==='none';
+      const clumps=nodes.filter(n=>{
+        const css=getComputedStyle(n);
+        const paint=getComputedStyle(n,'::before');
+        return !n.querySelector('svg') && paint.backgroundImage.split('radial-gradient(').length>=3 &&
+          css.backgroundImage==='none' && parseFloat(css.height)/parseFloat(css.width)<.86 &&
+          !['50%','0px'].includes(css.borderTopLeftRadius) && css.clipPath==='none' &&
+          css.pointerEvents==='none' && css.animationTimingFunction==='linear';
       }).length;
+      const far=nodes.filter(n=>n.classList.contains('is-far'));
+      const near=nodes.filter(n=>!n.classList.contains('is-far'));
+      const depths=far.length>0&&near.length>0 &&
+        Math.max(...far.map(n=>parseFloat(getComputedStyle(n).width))) <
+          Math.min(...near.map(n=>parseFloat(getComputedStyle(n).width))) &&
+        getComputedStyle(far[0],'::before').backgroundImage !== getComputedStyle(near[0],'::before').backgroundImage;
+      const silhouettes=new Set(nodes.map(n=>getComputedStyle(n).borderTopLeftRadius)).size;
       const fallZone=el.querySelector('.winter-snow-fall-zone');
-      return {bright,heldBright,flakes:live.length,minAdvance,down,starPausedIndependently:held,crystals,
+      return {bright,heldBright,flakes:live.length,minAdvance,down,starPausedIndependently:held,clumps,depths,silhouettes,
         largest:Math.max(...props),band:fallZone.getBoundingClientRect().height};
     });
-    assert(proof.bright>.75&&proof.heldBright>.75&&proof.flakes===(touch?6:12)&&proof.crystals===proof.flakes&&proof.largest>=(touch?14.5:17.5)&&proof.band>=(touch?48:69)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
+    assert(proof.bright>.75&&proof.heldBright>.75&&proof.flakes===(touch?6:12)&&proof.clumps===proof.flakes&&proof.depths&&proof.silhouettes>=2&&proof.largest>=(touch?14.5:17.5)&&proof.band>=(touch?48:69)&&proof.minAdvance>150&&proof.down>.5&&proof.starPausedIndependently,
       'star/snow independence failed '+JSON.stringify({engine,width,theme,...proof}));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>[...document.querySelectorAll('.winter-paper-star-light,.winter-fall-flake')].every(e=>e.getAnimations().length===0));
@@ -839,7 +848,21 @@ async function verifyStarSnowContinuous(br,base,engine){
       await page.waitForFunction((dark)=>document.documentElement.classList.contains('dark-theme')===dark,theme==='dark');
       const scenery=page.locator('.winter-snow-origin.is-christmas .winter-snow-scenery');
       await scenery.locator('.winter-scene-sleigh').waitFor({state:'visible'});
-      await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});
+      // This test loads the authenticated route in a fresh context. The first
+      // portal can precede final placement. Ask the real router to rescan the
+      // already mounted dashboard, keeping its theme and fixture.
+      await page.evaluate(()=>{
+        const [route,query='']=location.hash.slice(1).split('?');
+        const params=new URLSearchParams(query); params.set('_hark_pose_fixture','1');
+        location.hash=route+'?'+params.toString();
+      });
+      await page.waitForFunction(()=>location.hash.includes('_hark_pose_fixture=1'));
+      await scenery.locator('.winter-scene-sleigh').waitFor({state:'visible'});
+      try {await page.waitForFunction(paperGeometrySettled,undefined,{timeout:7000});}
+      catch(error){
+        const m=await page.evaluate(()=>{const a=document.querySelector('.winter-snow-origin.is-active .winter-snow-scenery'),b=a?.closest('.winter-snow-anchor'),c=document.querySelector('.dashboard-container .welcome-card');return {width:innerWidth,route:location.hash,classes:document.body.className,card:c?.getBoundingClientRect().toJSON(),anchor:b?.getBoundingClientRect().toJSON(),scene:a?.getBoundingClientRect().toJSON(),frames:window.__paperPose?.frames??0};});
+        throw Error('paper geometry failed to settle after authenticated rescan '+JSON.stringify({engine,width,theme,fixtureLeadCard,...m}),{cause:error});
+      }
       const x=await scenery.evaluate(inspectPaperArt);
       const [t,s,m]=x.points.slice(-3), c=x.points[0];
       if(fixtureLeadCard) assert(x.closestHeader?.className.split(' ').includes(fixtureLeadCard),JSON.stringify(x.closestHeader));

@@ -987,7 +987,15 @@ async function winterScene(browser,base,engine,round) {
       }
       if (round===3) {
         assert.equal(new URL(p.url()).search,'?christmas=0');
-        await winter.waitFor({state:'attached'});
+        // Rescan through the real router after the content view exists.
+        // No Christmas override here: top-level christmas=0 still drives this baseline.
+        await pickRoute('dashboard','?_hark_off_baseline=1');
+        assert.equal(new URL(p.url()).search,'?christmas=0');
+        try { await winter.waitFor({state:'attached'}); }
+        catch(error) {
+          const state=await p.evaluate(()=>({route:location.hash,search:location.search,width:innerWidth,roots:[...document.querySelectorAll('.winter-snow-origin')].map(el=>el.className),anchors:document.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card').length,scrollY}));
+          throw Error('initial winter route did not attach after real off-mode rescan: '+JSON.stringify(state),{cause:error});
+        }
         assert.equal(await enabled.count(),0);
         // Explicit route override can preview this route even when the pre-login URL was off.
         await pickRoute('dashboard','?christmas=1');

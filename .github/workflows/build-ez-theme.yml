@@ -1,12 +1,12 @@
-name: Hark verified gesture gates DEMO one-shot
+name: Hark feather snow theme contrast DEMO one-shot
 on:
   push:
-    branches: [ci/hark-gesture-gates-20261216]
+    branches: [ci/hark-feather-snow-20261216]
     paths:
-      - 'ci/hark-gesture-gates.request'
+      - 'ci/hark-feather-snow.request'
 
 concurrency:
-  group: ez-hark-gesture-gates-20261216
+  group: ez-hark-feather-snow-20261216
   cancel-in-progress: false
 
 permissions:
@@ -30,10 +30,10 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/ci/hark-gesture-gates-20261216" ]]
+          [[ "$GITHUB_REF" == "refs/heads/ci/hark-feather-snow-20261216" ]]
           [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          test "$(cat ez-theme-build/ci/hark-gesture-gates.request)" = '3dad8c15c6b71a11f45183b26da20ceccb1b4502'
-          printf '%s\n' 'source_ref=3dad8c15c6b71a11f45183b26da20ceccb1b4502' 'dist_branch=ez1122-dist-hark-gesture-gates-20261216' >> "$GITHUB_OUTPUT"
+          test "$(cat ez-theme-build/ci/hark-feather-snow.request)" = '9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e'
+          printf '%s\n' 'source_ref=9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e' 'dist_branch=ez1122-dist-hark-feather-snow-20261216' >> "$GITHUB_OUTPUT"
 
       - name: Save FAQ test outside the checkout workspace
         run: |
@@ -42,17 +42,18 @@ jobs:
           install -m 0644 ez-theme-build/ci/paper-winter-inspect.cjs "$RUNNER_TEMP/paper-winter-inspect.cjs"
           install -m 0644 ez-theme-build/ci/paper-winter-inspect-drain.cjs "$RUNNER_TEMP/paper-winter-inspect-drain.cjs"
           install -m 0644 ez-theme-build/ci/smoke-hark-winter-composition.cjs "$RUNNER_TEMP/smoke-hark-winter-composition.cjs"
+          install -m 0644 ez-theme-build/ci/smoke-hark-particle-theme.cjs "$RUNNER_TEMP/smoke-hark-particle-theme.cjs"
           install -m 0644 ez-theme-build/ci/smoke-hark-chatwoot.cjs "$RUNNER_TEMP/smoke-hark-chatwoot.cjs"
           install -m 0644 ez-theme-build/ci/notice-touch-watchdog.cjs "$RUNNER_TEMP/notice-touch-watchdog.cjs"
           install -m 0644 ez-theme-build/ci/smoke-faq-masonry.cjs "$RUNNER_TEMP/smoke-faq-masonry.cjs"
-          if [ "$GITHUB_REF" = refs/heads/ci/hark-gesture-gates-20261216 ]; then
+          if [ "$GITHUB_REF" = refs/heads/ci/hark-feather-snow-20261216 ]; then
             install -m 0644 ez-theme-build/ci/smoke-hark-motion.cjs "$RUNNER_TEMP/smoke-hark-motion.cjs"
             install -m 0644 ez-theme-build/ci/smoke-hark-notice-route.cjs "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
             install -m 0644 ez-theme-build/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
             printf '%s  %s\n' \
-              '096ec8954df9c3e224b9ce9a9a2f4c1cc005b7cc5153c587a26f6674d447f187' "$RUNNER_TEMP/smoke-hark-notice-route.cjs" \
+              'df9bc2648068fce6972f5d4e174f1c8fff1d895fc2d1892dabed95840b8c100f' "$RUNNER_TEMP/smoke-hark-notice-route.cjs" \
               'e16428299ab0ee9aceb5b35add6c97761524660cedb7bc36021600da98443205' "$RUNNER_TEMP/paper-winter-inspect-drain.cjs" \
-              'd6444370c18faf9287d71bc94ce862e35fea9a25fe2594d353d92673ed8fa671' "$RUNNER_TEMP/smoke-hark-winter-composition.cjs" | sha256sum --check
+              '508e3c1370d424555d990d64278ec7ecfe10b3dbceef9b463537270522d9f3b2' "$RUNNER_TEMP/smoke-hark-winter-composition.cjs" | sha256sum --check
           fi
 
       - name: Checkout private source
@@ -71,7 +72,7 @@ jobs:
 
       - name: Verify touch watchdog state machine against delayed frame fixture
         run: |
-          test "$(git rev-parse HEAD)" = '3dad8c15c6b71a11f45183b26da20ceccb1b4502'
+          test "$(git rev-parse HEAD)" = '9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e'
           node "$RUNNER_TEMP/notice-touch-watchdog.cjs"
 
       - name: Install dependencies cleanly
@@ -81,7 +82,8 @@ jobs:
         run: |
           set -euo pipefail
           npm run build
-          printf '%s  %s\n' '3f26f04a73659e2dc01bb2a77b65f0edc0b11f4e87321cbdf1104f0f0915569f' dist/seasonal-pointer.js | sha256sum --check
+          printf '%s  %s\n' '6dc757610f128de336775657db35be4bb02fb5d07c9007240df3c94a67e14620' dist/seasonal-pointer.js | sha256sum --check
+          printf '%s  %s\n' 'e7c95c9460a1d5be109cec5f9bb4914afcc61dfbe73d6ecd2f85de20a6278567' dist/seasonal-pointer.css | sha256sum --check
 
       - name: Run 3-round dist HTTP & bundle smoke tests
         shell: bash
@@ -314,12 +316,17 @@ jobs:
       - name: Verify FAQ natural heights and reading order in Chromium and WebKit (3 rounds each)
         run: node "$RUNNER_TEMP/smoke-faq-masonry.cjs"
 
+      - name: Verify true pointer input and theme contrast at both breakpoints
+        run: |
+          printf '%s  %s\n' 'e8b9b4c83eba07032d1d7d94ec197cb16645e78ad99cc38a704b0f404ec343ca' "$RUNNER_TEMP/smoke-hark-particle-theme.cjs" | sha256sum --check
+          NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-particle-theme.cjs"
+
       - name: Verify scoped Hark motion in Chromium and WebKit (3 rounds each)
-        if: ${{ github.ref == 'refs/heads/ci/hark-gesture-gates-20261216' }}
+        if: ${{ github.ref == 'refs/heads/ci/hark-feather-snow-20261216' }}
         run: node "$RUNNER_TEMP/smoke-hark-motion.cjs"
 
       - name: Verify holiday scenes, keyboard, iOS and notices (3 rounds per browser)
-        if: ${{ github.ref == 'refs/heads/ci/hark-gesture-gates-20261216' }}
+        if: ${{ github.ref == 'refs/heads/ci/hark-feather-snow-20261216' }}
         run: |
           NOTICE_DEPLOY_WORKFLOW="$RUNNER_TEMP/notice-deploy-workflow.yml" node "$RUNNER_TEMP/smoke-hark-notice-route.cjs"
 
@@ -376,7 +383,7 @@ jobs:
           git remote add origin git@github.com:worldneedme/EZ-Theme-Private.git
           git add -A
           git commit -q -m "dist(ez1122): run $GITHUB_RUN_ID ref ${{ steps.resolve.outputs.source_ref }}"
-          [[ "$DIST_BRANCH" == "ez1122-dist-hark-gesture-gates-20261216" ]]
+          [[ "$DIST_BRANCH" == "ez1122-dist-hark-feather-snow-20261216" ]]
           if git ls-remote --exit-code origin "refs/heads/$DIST_BRANCH"; then
             echo "Isolated dist already exists; refusing overwrite"; exit 1
           else
@@ -388,7 +395,7 @@ jobs:
           echo "Published dist bundle privately to worldneedme/EZ-Theme-Private@$DIST_BRANCH"
 
   deploy-hark-christmas:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/hark-gesture-gates-20261216' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/hark-feather-snow-20261216' }}
     needs: build-and-smoke
     permissions:
       contents: read
@@ -398,11 +405,11 @@ jobs:
       dist_branch: ${{ needs.build-and-smoke.outputs.dist_sha }}
       expected_build_run_id: ${{ github.run_id }}
       expected_dist_index_sha: ${{ needs.build-and-smoke.outputs.dist_index_sha }}
-      blocked_prior_release_key: '3bc4bcfde1d1362ac6b92304cc92b1c378105b37d0cc2c801b7d7849119f90ee'
+      blocked_prior_release_key: '55abb6e9e57485f3d5bbbc6a4541fca0f78495329c8f5158b0dbc8aba1c3326f'
       reconcile_since_ms: 1797355484000
-      expected_source_commit: '3dad8c15c6b71a11f45183b26da20ceccb1b4502'
-      expected_previous_deploy_id: 'dpl_97ZNoLTA3EjxQGRE1RcUNBNPNkko'
-      expected_previous_index_sha: 'f23e957a52f4bb11d19bb64056a737a3df3426662c088f48cb7552c5ad1c6543'
+      expected_source_commit: '9fa4b3e7ec3e6f966de6c5baeed5b8e66d426c4e'
+      expected_previous_deploy_id: 'dpl_3ihbvYckmenFtGQX5ryXcATVYmdj'
+      expected_previous_index_sha: 'e05064febd8c8e8d05bd453f6139818e13fbfadb780a25e19eeec802df7d3bd6'
       vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
       vercel_project_name: 'ez1105-hark-demo'
       demo_url: 'https://ez1105-hark-demo.vercel.app'
