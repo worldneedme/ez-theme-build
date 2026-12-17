@@ -1,0 +1,258 @@
+name: SG Hark tilt R9 Fix2 encrypted artifact only
+on:
+  push:
+    branches: [ci/ez-sg-tilt-r9-encrypted-fix2-20261218]
+    paths: [ci/sg-hark-tilt-r9-encrypted-fix2.request]
+permissions:
+  contents: read
+concurrency:
+  group: ez1122-dist-sg-hark-tilt-r9-20261216
+  cancel-in-progress: false
+jobs:
+  artifact:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/ci/ez-sg-tilt-r9-encrypted-fix2-20261218' &&
+      github.run_attempt == 1 && github.run_number == 1 &&
+      github.sha == vars.EZ_FORMAL_TILT_R9_FIX2_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.EZ_FORMAL_TILT_R9_FIX2_APPROVED_CONTROL_SHA
+    environment: ez-formal-tilt-r9-fix2-ciphertext
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      SOURCE_SHA: '1b1a554348d96adc5d531e17daa51f9bd466bc26'
+      SOURCE_PARENT_SHA: 'dc2afb5f93ec94f0f57d5f957466118fb89b5b21'
+      BASE_SHA: 'dc2afb5f93ec94f0f57d5f957466118fb89b5b21'
+      MANIFEST_SHA: 'ec8ee74658ceaa760df86c27adb27318785683ad195f598c5abb575eb9b056c4'
+      FIXTURE_SCOPE_SHA: 'e96e149db46c5b5095dd6e1c38c9b86360db823b1c91cb8db726beaa06da6c0d'
+    steps:
+      - name: Refuse debug for the public window
+        if: runner.debug == '1'
+        run: exit 72
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: child
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify the approved isolated Tilt R9 marker
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED: ${{ vars.EZ_FORMAL_TILT_R9_FIX2_APPROVED_TRIGGER_SHA }}
+          APPROVED_CONTROL: ${{ vars.EZ_FORMAL_TILT_R9_FIX2_APPROVED_CONTROL_SHA }}
+        run: |
+          set -euo pipefail
+          admit() {
+            local label=$1
+            shift
+            if "$@"; then
+              printf 'Tilt R9 Fix2 ADMISSION OK %s\n' "$label"
+            else
+              printf 'Tilt R9 Fix2 ADMISSION FAIL %s\n' "$label"
+              return 1
+            fi
+          }
+          admit repository test "$GITHUB_REPOSITORY" = worldneedme/ez-theme-build
+          admit branch test "$GITHUB_REF" = refs/heads/ci/ez-sg-tilt-r9-encrypted-fix2-20261218
+          admit event test "$GITHUB_EVENT_NAME" = push
+          admit run_attempt test "$GITHUB_RUN_ATTEMPT" = 1
+          admit run_number test "$GITHUB_RUN_NUMBER" = 1
+          for item in "$SOURCE_SHA" "$BEFORE" "$APPROVED" "$APPROVED_CONTROL" "$GITHUB_SHA"; do
+            admit commit_sha_format grep -Eq '^[0-9a-f]{40}$' <<< "$item"
+          done
+          for item in "$MANIFEST_SHA" "$FIXTURE_SCOPE_SHA"; do
+            admit manifest_sha_format grep -Eq '^[0-9a-f]{64}$' <<< "$item"
+          done
+          admit approved_trigger test "$GITHUB_SHA" = "$APPROVED"
+          admit approved_event_before test "$BEFORE" = "$APPROVED_CONTROL"
+          admit exact_trigger_parent test "$(git -C child rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $APPROVED_CONTROL"
+          admit exact_control_anchor test "$(git -C child rev-list --parents -n1 "$APPROVED_CONTROL")" = "$APPROVED_CONTROL acf9848b82a70be1a977ec7b2a93fd690504f8ba"
+          admit excluded_source_history test "$(git -C child rev-parse --verify HEAD^^)" != "f21dc464189695968648c7361df05afe7f6ab0e6"
+          admit only_approved_marker test "$(git -C child diff --name-status --no-renames "$APPROVED_CONTROL" HEAD)" = $'A\tci/sg-hark-tilt-r9-encrypted-fix2.request'
+          admit exact_product_marker cmp -s <(printf '%s\n' "$SOURCE_SHA") child/ci/sg-hark-tilt-r9-encrypted-fix2.request
+          admit feature_scope_hash sha256sum --status --strict -c <(printf '%s  %s\n' "$MANIFEST_SHA" child/ci/tilt-r9-feature-scope.sha256)
+          admit fixture_scope_hash sha256sum --status --strict -c <(printf '%s  %s\n' "$FIXTURE_SCOPE_SHA" child/ci/tilt-r9-fixture-scope.sha256)
+      - name: Tilt R9 credential and encryption preflight before private parent checkout
+        shell: bash
+        env:
+          EZ_SCOPE: ${{ vars.EZ_FORMAL_TILT_R9_FIX2_SCOPE }}
+          EZ_CERT: ${{ vars.EZ_FORMAL_CMS_CERT_B64 }}
+          EZ_CERT_SHA: ${{ vars.EZ_FORMAL_CMS_CERT_SHA256 }}
+          EZ_READ: ${{ secrets.EZ_FORMAL_TILT_R9_FIX2_PARENT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          gate_fail() {
+            printf 'Tilt R9_PREFLIGHT_FAIL reason=%s\n' "$1"
+            case "$1" in
+              environment_parent_read_secret_missing_or_unavailable)
+                printf '%s\n' 'Tilt R9_PREFLIGHT_HELP=Set the newly issued read-only parent credential in the protected environment.'
+                ;;
+              parent_read_secret_not_fine_grained_token_format)
+                printf '%s\n' 'Tilt R9_PREFLIGHT_HELP=Replace the invalid value with the newly issued fine-grained parent credential in the protected environment; do not send it in chat.'
+                ;;
+            esac
+            exit "$2"
+          }
+          test -n "${EZ_SCOPE:-}" || gate_fail 'protected_scope_attestation_missing' 71
+          test "$EZ_SCOPE" = ez-formal-tilt-r9-fix2-parent-contents-read-v1 || gate_fail 'protected_scope_attestation_mismatch' 71
+          test -n "${EZ_READ:-}" || gate_fail 'environment_parent_read_secret_missing_or_unavailable' 72
+          [[ "$EZ_READ" =~ ^github_pat_[0-9A-Za-z_]{20,255}$ ]] || gate_fail 'parent_read_secret_not_fine_grained_token_format' 72
+          unset EZ_READ
+          test -n "${EZ_CERT:-}" || gate_fail 'recipient_certificate_missing' 73
+          test -n "${EZ_CERT_SHA:-}" || gate_fail 'recipient_fingerprint_missing' 73
+          [[ "$EZ_CERT_SHA" =~ ^[a-f0-9]{64}$ ]] || gate_fail 'recipient_fingerprint_format_invalid' 73
+          umask 077
+          SEAL="$RUNNER_TEMP/ez-seal"
+          mkdir "$SEAL" || gate_fail 'sealed_staging_unavailable' 74
+          if ! python3 - <<'PY_CERT' 2>/dev/null
+          import base64,os,pathlib,re
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'ez-seal'
+          data=base64.b64decode(os.environ['EZ_CERT'],validate=True)
+          assert 64<=len(data)<=8192
+          if data.startswith(b'-----'):
+              assert re.fullmatch(rb'-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*',data)
+              mode='PEM'
+          else:
+              assert data[0]==0x30
+              mode='DER'
+          (p/'certificate.input').write_bytes(data)
+          (p/'certificate.format').write_text(mode,encoding='ascii')
+          PY_CERT
+          then
+            gate_fail 'recipient_certificate_encoding_invalid' 74
+          fi
+          cd "$SEAL"
+          fmt=$(<certificate.format)
+          openssl x509 -inform "$fmt" -in certificate.input -outform DER -out recipient.der 2>/dev/null ||
+            gate_fail 'recipient_certificate_x509_parse_failed' 74
+          printf '%s  recipient.der\n' "$EZ_CERT_SHA" | sha256sum --status --strict -c ||
+            gate_fail 'recipient_fingerprint_mismatch' 75
+          openssl x509 -inform DER -in recipient.der -checkend 900 -noout >/dev/null 2>&1 ||
+            gate_fail 'recipient_certificate_expired_or_expiring' 75
+          openssl x509 -inform DER -in recipient.der -out recipient.pem 2>/dev/null ||
+            gate_fail 'recipient_certificate_x509_parse_failed' 74
+          rm certificate.input certificate.format
+          printf 'non-sensitive Tilt R9 preflight' | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out test.cms -recip recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null ||
+            gate_fail 'recipient_encryption_preflight_failed' 76
+          test -s test.cms || gate_fail 'recipient_encryption_preflight_failed' 76
+          rm test.cms
+          printf 'Tilt R9_PREFLIGHT_OK scope_attested=1 parent_secret_available=1 recipient_encryption=1\n'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ env.SOURCE_SHA }}
+          token: ${{ secrets.EZ_FORMAL_TILT_R9_FIX2_PARENT_READ_TOKEN }}
+          fetch-depth: 3
+          persist-credentials: false
+          path: source
+      - name: Verify candidate and protected source scope
+        working-directory: source
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "source-scope exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/source-scope.local.log" 2>&1
+          test "$(git rev-list --parents -n1 HEAD)" = "$SOURCE_SHA $SOURCE_PARENT_SHA"
+          (cd ../child && sha256sum --strict -c ci/tilt-r9-fixture-scope.sha256)
+          python3 ../child/ci/formal-tilt-r9-artifact.py scope "$SOURCE_SHA" "$BASE_SHA" "../child/ci/tilt-r9-feature-scope.sha256"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Native build and exact static/HTTP smoke
+        working-directory: source
+        run: |
+          set -euo pipefail
+          stage=setup
+          report_phase() { rc=$?; trap - EXIT; printf 'build-static phase=%s exit=%d\n' "$stage" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/build-static.local.log" 2>&1
+          stage=notice-watchdog
+          node ../child/ci/notice-touch-watchdog.cjs
+          stage=npm-ci
+          npm ci
+          stage=vite-build
+          npm run build
+          stage=asset-compare
+          cmp -s public/seasonal-pointer.js dist/seasonal-pointer.js
+          cmp -s public/seasonal-pointer-20261210-sg-tilt-r9.js dist/seasonal-pointer-20261210-sg-tilt-r9.js
+          cmp -s public/seasonal-pointer.css dist/seasonal-pointer.css
+          stage=html-allowlist
+          python3 ../child/ci/formal-tilt-r9-artifact.py html public dist
+          stage=http-smoke
+          node ../child/ci/smoke_ez.mjs
+          stage=smoke-receipt
+          test -f dist/SMOKE_RESULT.txt
+          for r in 1 2 3; do grep -Eq "^\[SMOKE PASS\] round=$r checks=11 assets=[0-9]+$" dist/SMOKE_RESULT.txt; done
+      - name: Production-scoped browser regression using fixture data only
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "browser-regression exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/browser-regression.local.log" 2>&1
+          unset NOTICE_ONLINE NOTICE_BASE_URL NOTICE_BASELINE HARK_PARTICLE_OVERRIDE HARK_PARTICLE_DIST
+          unset HARK_MORE_BASELINE HARK_MORE_ONLY_GATES HARK_MORE_ENGINE EZ_NOTICE_GEOMETRY_ENGINE
+          unset EZ_NOTICE_OVERLAP_ENGINE EZ_NOTICE_OVERLAP_BASELINE
+          npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --no-save --no-package-lock playwright@1.56.1
+          export NOTICE_PLAYWRIGHT="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+          export PLAYWRIGHT_MODULE="$NOTICE_PLAYWRIGHT"
+          export NOTICE_DEPLOY_WORKFLOW="$GITHUB_WORKSPACE/child/ci/fixture-transport.txt"
+          "$RUNNER_TEMP/ez-faq-playwright/node_modules/.bin/playwright" install --with-deps chromium webkit
+          node ../child/ci/sg-prod-notice-verified.cjs
+          node ../child/ci/smoke-faq-masonry.cjs
+          node ../child/ci/smoke-hark-particle-theme.cjs
+          node ../child/ci/smoke-hark-sg-tilt-r9-more-calendar.cjs
+          cp ../child/ci/fixture-transport.txt "$RUNNER_TEMP/notice-deploy-workflow.yml"
+          for engine in chromium webkit; do
+            ENGINE="$engine" node ../child/ci/smoke-hark-sg-tilt-r9-real-notices.cjs || { printf 'formal-real-notices %s failed\n' "$engine" >&3; exit 1; }
+            printf 'formal-real-notices %s passed\n' "$engine" >&3
+          done
+          node ../child/ci/smoke-hark-winter-composition-pose.cjs
+      - name: Assemble and verify allowlisted static artifact
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          report_phase() { rc=$?; trap - EXIT; printf "package-verify exit=%d\n" "$rc" >&3; exit "$rc"; }
+          trap report_phase EXIT
+          umask 077
+          exec 3>&1; exec >"$RUNNER_TEMP/ez-seal/package-verify.local.log" 2>&1
+          STAGE="$RUNNER_TEMP/sg-hark-tilt-r9-artifact"
+          mkdir -m 0700 "$STAGE"
+          python3 ../child/ci/formal-tilt-r9-artifact.py package "$STAGE" "$SOURCE_SHA" "$BASE_SHA" "$MANIFEST_SHA" "../child/ci/tilt-r9-feature-scope.sha256"
+          cd "$STAGE"
+          tar --sort=name -C dist -czf ez-theme-dist.tar.gz .
+          sha256sum ez-theme-dist.tar.gz dist/index.html filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.sha256 INFO.txt SMOKE_RESULT.txt > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          (cd dist && sha256sum --strict -c ../FILE_SHA256SUMS)
+      - name: Seal the exact approved artifact without build logs or source
+        shell: bash
+        env:
+          EZ_CERT_SHA: ${{ vars.EZ_FORMAL_CMS_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          STAGE="$RUNNER_TEMP/sg-hark-tilt-r9-artifact"
+          SEAL="$RUNNER_TEMP/ez-seal"
+          cd "$SEAL"
+          printf '%s  recipient.der\n' "$EZ_CERT_SHA" | sha256sum --status --strict -c
+          (cd "$STAGE" && sha256sum --status --strict -c SHA256SUMS)
+          trap 'rm -f "$SEAL/private-transport.tar"' EXIT
+          tar --format=ustar -C "$STAGE" -cf private-transport.tar             ez-theme-dist.tar.gz filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.sha256 INFO.txt SMOKE_RESULT.txt SHA256SUMS
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in private-transport.tar -out ez-formal-tilt-r9.cms -recip recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null
+          openssl cms -cmsout -inform DER -in ez-formal-tilt-r9.cms -noout 2>/dev/null
+          test -s ez-formal-tilt-r9.cms
+          printf 'Exact allowlisted private payload sealed successfully\n'
+      - name: Upload ciphertext only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sg-hark-tilt-r9-encrypted-fix2
+          path: ${{ runner.temp }}/ez-seal/ez-formal-tilt-r9.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
