@@ -10,6 +10,9 @@ function runNoticeWatchdog(source, expectFixed) {
     const view={performance:{now:()=>now},setTimeout:(cb,n)=>{const id=sequence++;timers.set(id,[now+n,cb]);return id;},clearTimeout:id=>timers.delete(id),
       requestAnimationFrame:cb=>{const id=sequence++;rafs.set(id,cb);return id;},cancelAnimationFrame:id=>rafs.delete(id),
       matchMedia:q=>q.includes('reduced')?preference:{matches:false}};
+    const windowEvents=new Map();
+    view.addEventListener=(type,cb)=>{if(!windowEvents.has(type))windowEvents.set(type,new Set());windowEvents.get(type).add(cb);};
+    view.removeEventListener=(type,cb)=>windowEvents.get(type)?.delete(cb);
     const properties=new Map();
     const card={ownerDocument:{defaultView:view},closest:()=>stack,disabled:false,isConnected:true,
       getBoundingClientRect:()=>({left:40,top:40,right:160,bottom:160,width:120,height:120}),
@@ -17,6 +20,7 @@ function runNoticeWatchdog(source, expectFixed) {
       hasAttribute:k=>attrs.has(k),getAttribute:k=>attrs.get(k)??null,
       setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k),addEventListener:(n,cb)=>{if(!evs.has(n))evs.set(n,new Set());evs.get(n).add(cb);},removeEventListener:(n,cb)=>evs.get(n)?.delete(cb)};
     const stack={};
+    const dispatchWindow=(type,pointerId=1)=>{for(const fn of [...(windowEvents.get(type)??[])])fn({type,pointerId});};
     const ev={currentTarget:card,isPrimary:true,button:0,pointerType,pointerId:1,clientX:100,clientY:100,detail:1};
     const open=()=>{openAt=now;opens++;};
     const advance=t=>{for(;;){const due=[...timers].filter(([,v])=>v[0]<=t).sort((a,b)=>a[1][0]-b[1][0])[0];if(!due)break;now=due[1][0];timers.delete(due[0]);due[1][1]();}now=t;};
@@ -25,8 +29,12 @@ function runNoticeWatchdog(source, expectFixed) {
     return {advance,anim,frame,getOpen:()=>openAt,count:()=>opens,attr:()=>card.getAttribute('data-notice-releasing'),
       down:()=>api.trackNoticePointer(ev,'down'),up:()=>api.trackNoticePointer(ev,'up'),
       cancelPointer:()=>api.trackNoticePointer(ev,'cancel'),
-      tilt:()=>card.hasAttribute('data-notice-touch-tilt'),
-      tiltY:()=>parseFloat(card.style.getPropertyValue('--notice-cursor-ry')),
+      dispatchWindow, listenerCount:()=>[...windowEvents.values()].reduce((count,set)=>count+set.size,0),
+      reset:()=>card.hasAttribute('data-notice-optics-reset'),
+      highlight:()=>card.style.getPropertyValue('--notice-press-x'),
+      shadow:()=>card.style.getPropertyValue('--notice-shadow-x'),
+      tilt:()=>card.hasAttribute('data-notice-press-optics'),
+      tiltY:()=>parseFloat(card.style.getPropertyValue('--notice-press-ry')),
       drag:()=>api.trackNoticePointer({...ev,clientX:134},'move'),
       tap:()=>{api.trackNoticePointer(ev,'down');api.trackNoticePointer(ev,'up');return api.afterNoticeTactileRelease(ev,open);},
       click:()=>api.afterNoticeTactileRelease(ev,open),keyboard:()=>api.afterNoticeTactileRelease({...ev,detail:0},open),
@@ -49,6 +57,16 @@ function runNoticeWatchdog(source, expectFixed) {
   s.cancelPointer();eq(s.tilt(),false,'native handoff cancels tilt before release');
   s.up();s.click();s.advance(2500);eq(s.count(),0,'cancelled tilt cannot open details');
   passed.push('touch-tilt-frame-and-cancel-do-not-open');
+  for (const pointerType of ['touch','mouse']) {
+    s=make(pointerType);s.down();eq(s.listenerCount(),3,'window monitors release, cancel and blur');
+    s.drag();s.frame(16);eq(s.highlight(),'78.3%','press highlight tracks on painted frame');eq(s.shadow(),'-4.5px','shadow tracks in opposing direction');
+    s.dispatchWindow('pointerup',2);eq(s.tilt(),true,'unrelated pointer must not end optics');
+    s.dispatchWindow('pointerup');eq(s.tilt(),false,'outer release clears optics');eq(s.reset(),true,'outer release transitions to rest');eq(s.listenerCount(),0,'outer release removes all window listeners');
+    s.up();s.click();s.advance(2499);eq(s.reset(),false,'rest transition flag is bounded');eq(s.count(),0,'outer release cannot open details');
+    s=make(pointerType);s.down();s.dispatchWindow('pointercancel');eq(s.tilt(),false,'window pointer cancel clears optics');eq(s.listenerCount(),0,'window pointer cancel removes listeners');
+    s=make(pointerType);s.down();s.dispatchWindow('blur');eq(s.tilt(),false,'window blur clears optics');eq(s.listenerCount(),0,'window blur removes listeners');
+    passed.push(pointerType+'-window-release-cancel-blur-optics-and-cleanup');
+  }
   s=make();s.keyboard();eq(s.getOpen(),0,'keyboard not delayed');s=make('touch',true);s.tap();eq(s.getOpen(),0,'reduced motion not delayed');s=make();s.tap();s.advance(60);s.reduce();eq(s.getOpen(),60,'mid-release reduce stops immediately');passed.push('keyboard-and-reduced-motion');
   s=make();const cancel=s.tap();s.anim('peak',300);cancel();s.advance(2500);eq(s.count(),0,'cleanup cancels pending timers');passed.push('cleanup');
   return passed;
