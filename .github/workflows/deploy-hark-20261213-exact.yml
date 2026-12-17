@@ -1507,7 +1507,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ez-faq-playwright"
           ln -sfn /tmp/pw-hark-e2e/node_modules "$RUNNER_TEMP/ez-faq-playwright/node_modules"
           cp notice-ci/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
-          printf '%s  %s\n' '0bc97afc2aa983afc6499a33abd4c9114b91a0a6a9f0b2286d2f2b8dd00bb76c' notice-ci/ci/smoke-hark-real-announcement-original.cjs | sha256sum --status --strict -c
+          printf '%s  %s\n' 'eb50618ad8d07c8aef3b619a6c63628a4979695e5ee39a529fca37a2e3e031be' notice-ci/ci/smoke-hark-real-announcement-original.cjs | sha256sum --status --strict -c
           node notice-ci/ci/smoke-hark-notice-route.cjs
           for engine in chromium webkit; do
             if ENGINE="$engine" node notice-ci/ci/smoke-hark-real-announcement-original.cjs; then

@@ -6,9 +6,12 @@ function runNoticeWatchdog(source, expectFixed) {
   const make = (pointerType='touch',reduced=false) => {
     let now=0, sequence=1, openAt=null, opens=0;
     const timers=new Map(), rafs=new Map(), evs=new Map(), prefs=new Set(), attrs=new Map();
+    const winEvs=new Map();
     const preference={matches:reduced,addEventListener:(n,cb)=>prefs.add(cb),removeEventListener:(n,cb)=>prefs.delete(cb)};
     const view={performance:{now:()=>now},setTimeout:(cb,n)=>{const id=sequence++;timers.set(id,[now+n,cb]);return id;},clearTimeout:id=>timers.delete(id),
       requestAnimationFrame:cb=>{const id=sequence++;rafs.set(id,cb);return id;},cancelAnimationFrame:id=>rafs.delete(id),
+      addEventListener:(n,cb)=>{if(!winEvs.has(n))winEvs.set(n,new Set());winEvs.get(n).add(cb);},
+      removeEventListener:(n,cb)=>winEvs.get(n)?.delete(cb),
       matchMedia:q=>q.includes('reduced')?preference:{matches:false}};
     const properties=new Map();
     const card={ownerDocument:{defaultView:view},closest:()=>stack,disabled:false,isConnected:true,
@@ -25,8 +28,12 @@ function runNoticeWatchdog(source, expectFixed) {
     return {advance,anim,frame,getOpen:()=>openAt,count:()=>opens,attr:()=>card.getAttribute('data-notice-releasing'),
       down:()=>api.trackNoticePointer(ev,'down'),up:()=>api.trackNoticePointer(ev,'up'),
       cancelPointer:()=>api.trackNoticePointer(ev,'cancel'),
-      tilt:()=>card.hasAttribute('data-notice-touch-tilt'),
-      tiltY:()=>parseFloat(card.style.getPropertyValue('--notice-cursor-ry')),
+      tilt:()=>card.hasAttribute('data-notice-press-optics'),
+      light:()=>card.style.getPropertyValue('--notice-press-x'),
+      shadow:()=>card.style.getPropertyValue('--notice-shadow-x'),
+      micro:()=>api.trackNoticePointer({...ev,clientX:106},'move'),
+      outside:()=>{for(const fn of [...(winEvs.get('pointerup')??[])])fn({type:'pointerup',pointerId:1});},
+      tiltY:()=>parseFloat(card.style.getPropertyValue('--notice-press-ry')),
       drag:()=>api.trackNoticePointer({...ev,clientX:134},'move'),
       tap:()=>{api.trackNoticePointer(ev,'down');api.trackNoticePointer(ev,'up');return api.afterNoticeTactileRelease(ev,open);},
       click:()=>api.afterNoticeTactileRelease(ev,open),keyboard:()=>api.afterNoticeTactileRelease({...ev,detail:0},open),
@@ -44,6 +51,7 @@ function runNoticeWatchdog(source, expectFixed) {
   s=make();s.tap();s.anim('peak',1149);s.frame(1190);s.frame(1210);s.advance(2299);eq(s.getOpen(),null,'not before bounded deadline');s.advance(2300);eq(s.getOpen(),2300,'absolute bounded fallback');s.anim('settle',2410);eq(s.count(),1,'late callback must not reopen');passed.push('bounded-no-settle');
   s=make();s.tap();s.advance(70);s.click();eq(s.count(),0,'duplicate touch must not skip motion');s.anim('peak',90);s.frame(105);s.frame(120);s.anim('settle',240);eq(s.count(),1,'single open');passed.push('duplicate-touch');
   s=make();s.down();s.drag();s.up();s.click();s.advance(2500);eq(s.count(),0,'drag not open');passed.push('drag');
+  s=make();s.down();eq(s.tilt(),true,'press begins immediately');eq(s.light(),'50.0%','initial point');s.micro();s.frame(16);eq(s.light(),'55.0%','sub-threshold move');eq(s.shadow(),'-0.8px','opposing shadow');s.outside();eq(s.tilt(),false,'window pointerup clears optics');s.click();eq(s.count(),0,'outside release cannot activate');passed.push('sub-threshold-follow-and-outside-release');
   s=make();s.down();s.drag();s.frame(16);eq(s.tilt(),true,'finger drag sets tilt on a rendered frame');
   eq(s.tiltY()>0,true,'finger takes the correct Y-rotation sign');
   s.cancelPointer();eq(s.tilt(),false,'native handoff cancels tilt before release');

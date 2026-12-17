@@ -1,4 +1,3 @@
-0dbf91d2896af3bfca813dcacc597ff124446f5e5bd9a3ab7f9db10f8eac4ff5  index.html
-c726b6f177b91357d1263b54abeb8048d500c71b16666ab91bff5071104d5b1e  public/landing01.html
-d0a4dc644a451cd16ea823f7781d57bacfe88042528c80c8b0be3dc97f5947f7  public/seasonal-pointer-20261210-demo-overlap-r7.js
-scope: two entrypoints and one new immutable particle asset; preserve exact restored opening notice and production hold
+8cc0fbe6f4e127a1f4a2a5e1b375b4ab0dffb3a65075cf19ed4e50dbe6cf9604  src/views/dashboard/noticeTactileRelease.js
+b856fec58048146031cec9c1e92361eb2be68ebdd1a0e9347f17cf4b859c464f  src/views/layout/MainBoard.vue
+scope: only the two approved announcement press files; preserve the full R8 layout and seasonal entrypoints

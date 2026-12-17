@@ -2,11 +2,11 @@
 import hashlib, pathlib, re, subprocess, sys
 from html.parser import HTMLParser
 P=pathlib.Path
-DEMO_BASE='93def75bd4a683f86db29b0c2b0bb10f4db0d2c2'
+DEMO_BASE='49f241af1a18d800f149144c2bbbcafdf8e93e7e'
 POINTER='seasonal-pointer-20261210-demo-overlap-r7.js'
 POINTER_SHA='d0a4dc644a451cd16ea823f7781d57bacfe88042528c80c8b0be3dc97f5947f7'
-PATHS={'index.html':'M','public/landing01.html':'M','public/seasonal-pointer-20261210-demo-overlap-r7.js':'A'}
-FOOTER='scope: two entrypoints and one new immutable particle asset; preserve exact restored opening notice and production hold'
+PATHS={"src/views/dashboard/noticeTactileRelease.js":"M","src/views/layout/MainBoard.vue":"M"}
+FOOTER='scope: only the two approved announcement press files; preserve the full R8 layout and seasonal entrypoints'
 def need(x):
     if not x: raise ValueError('DEMO exact scoped source rejected')
 def git(*a): return subprocess.check_output(['git',*a])
@@ -29,8 +29,7 @@ def validate(candidate,base,manifest):
         need(file.is_file() and not file.is_symlink() and file.resolve().is_relative_to(P.cwd().resolve())
              and b[n.encode()].startswith(b'100644 blob '))
         raw=git('show',f'{candidate}:{n}')
-        if n.endswith('/noticeTactileRelease.js'):
-            need(hashlib.sha256(raw).hexdigest()=='ea1ef71345dd9c1261c58a9b60c4a522e91fafa3f13d20f9d960f5fcfb8eb080')
+        need(hashlib.sha256(raw).hexdigest()=={"src/views/dashboard/noticeTactileRelease.js":"8cc0fbe6f4e127a1f4a2a5e1b375b4ab0dffb3a65075cf19ed4e50dbe6cf9604","src/views/layout/MainBoard.vue":"b856fec58048146031cec9c1e92361eb2be68ebdd1a0e9347f17cf4b859c464f"}[n])
         need(file.read_bytes()==raw)
         rows.append(hashlib.sha256(raw).hexdigest()+'  '+n)
     expected=('\n'.join(rows+[FOOTER])+'\n').encode('ascii')

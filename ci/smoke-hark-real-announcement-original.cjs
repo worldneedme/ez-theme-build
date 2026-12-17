@@ -246,11 +246,36 @@ const main=async()=>{
       console.log(JSON.stringify({by,width,height,theme,phase:'pressed',...held}));
       if(process.env.IMAGE_OUTPUT&&width===390&&theme==='dark')await p.screenshot({path:path.join(screenshotDir,`real-notice-${by}-390x844-dark-pressed.png`)});
 
-      if(!touch){await p.mouse.move(x.x-19,x.y-11,{steps:6});await p.mouse.up();}
-      else{
-        await p._realFixtureTouch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x.x-23,y:x.y}]});
-        await p._realFixtureTouch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      const optics=()=>card.evaluate(e=>{
+        const css=getComputedStyle(e), matrix=new DOMMatrixReadOnly(css.transform), glow=getComputedStyle(e,'::after');
+        return {layout:[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight,+css.zIndex],
+          depth:Math.abs(matrix.m13)+Math.abs(matrix.m23),matrix:css.transform,
+          light:glow.backgroundImage,shadow:glow.boxShadow,active:e.hasAttribute('data-notice-press-optics')};
+      });
+      const atPress=await optics();
+      assert(atPress.active&&atPress.depth>.001&&atPress.light.includes('radial-gradient'),'press needs real depth and point light');
+      const shift=await title.evaluate((e,start)=>start.x>e.getBoundingClientRect().left+e.getBoundingClientRect().width/2?-1:1,x);
+      const move=async delta=>{if(!touch) await p.mouse.move(x.x+shift*delta,x.y,{steps:2});else
+        await p._realFixtureTouch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x.x+shift*delta,y:x.y}]});};
+      for(const d of [6,18]){
+        const before=await optics();
+        await move(d);
+        await p.waitForFunction(({i,before})=>{
+          const e=document.querySelector('dialog[open] .notice-stack-card-'+i),css=e&&getComputedStyle(e),glow=e&&getComputedStyle(e,'::after');
+          return !!e?.hasAttribute('data-notice-press-optics')&&css.transform!==before.matrix&&glow.backgroundImage!==before.light&&glow.boxShadow!==before.shadow;
+        },{i:id,before},{timeout:2500});
+        const a=await optics();
+        assert(a.depth>.001,'moving card must stay in 3D');
+        assert.deepEqual(a.layout,atPress.layout,'follow must not alter the old layout');
       }
+      if(!touch)await p.mouse.up();else await p._realFixtureTouch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await p.waitForFunction(i=>{
+        const e=document.querySelector('dialog[open] .notice-stack-card-'+i);
+        if(!e||e.hasAttribute('data-notice-press-optics'))return false;
+        return new DOMMatrixReadOnly(getComputedStyle(e).transform).is2D;
+      },id,{timeout:2500});
+      assert.deepEqual((await optics()).layout,atPress.layout);
+      console.log(JSON.stringify({by,width,height,theme,phase:'press-follow-release',motion:[6,18],layout:atPress.layout}));
       assert.equal(await p.locator(DETAILS).count(),0);
     }
     await p.evaluate(s=>{
