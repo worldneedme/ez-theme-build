@@ -143,6 +143,8 @@ async function verifyTrafficVoucherLabel(browser,base,engine){
   }
 }
 const q = i => STACK+' .notice-stack-card-'+i;
+const formalOld=process.env.EZ_FORMAL_OLD_NOTICE_LAYOUT==='1';
+const openTarget = (page, i) => page.locator(q(i)+(process.env.EZ_FORMAL_OLD_NOTICE_LAYOUT==='1'?'':' .notice-stack-read'));
 async function center(page,s) {
   const bb=await page.locator(s).boundingBox();
   assert(bb);
@@ -151,17 +153,28 @@ async function center(page,s) {
   return point;
 }
 async function probe(page,s,kind) {
-  await page.waitForFunction(({s,kind})=>{
+  await page.waitForFunction(({s,kind,formalOld})=>{
     const el=document.querySelector(s); if(!el) return false;
     const c=getComputedStyle(el), m=new DOMMatrixReadOnly(c.transform);
     const scale=Math.hypot(m.m11,m.m12,m.m13);
+    if(formalOld){
+      const optic=el.hasAttribute('data-notice-press-optics'), light=getComputedStyle(el,'::after');
+      if(kind==='hover')return !optic&&m.is2D&&m.m42>=.85&&m.m42<=1.16&&Math.abs(scale-.995)<.003
+        &&!light.backgroundImage.includes('radial-gradient');
+      if(kind==='peer')return !optic&&m.is2D&&Math.abs(m.m41)<.35&&Math.abs(m.m42)<.35
+        &&Math.abs(scale-1)<.004&&Number(c.opacity)>.98;
+      if(kind==='press')return optic&&!m.is2D&&m.m42>=1.8&&m.m42<=2.2&&Math.abs(scale-.99)<.008
+        &&light.backgroundImage.includes('radial-gradient')&&light.pointerEvents==='none';
+      if(kind==='rest')return !optic&&!el.hasAttribute('data-notice-releasing')&&m.is2D&&Math.abs(m.m42)<.35
+        &&Math.abs(scale-1)<.006&&!light.backgroundImage.includes('radial-gradient');
+    }
     if(kind==='hover')return m.m42>=1.3&&m.m42<=4.7&&Math.abs(scale-.983)<.004&&Number(getComputedStyle(el,'::after').opacity)<.69;
     if(kind==='peer')return Number(c.opacity)<.79&&Math.abs(m.m41)>6;
     if(kind==='press')return m.m42>=6&&scale<=.955;
     if(kind==='rest')return Math.abs(m.m42)<.35&&Math.abs(scale-1)<.006;
     if(kind==='follow')return m.m41>=1&&Math.abs(m.m13)>.015;
     return false;
-  },{s,kind},{timeout:4500});
+  },{s,kind,formalOld},{timeout:4500});
 }
 async function watchFrames(page,s) {
   await page.evaluate(({s,stack,details})=>{
@@ -171,15 +184,19 @@ async function watchFrames(page,s) {
     const onFrame = () => {
       if (!el.closest('dialog')?.open) return;
       const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt, animation:getComputedStyle(el).animationName, releasing:el.hasAttribute('data-notice-releasing')});
+      if(trace.releasedAt) trace.frames.push({y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13), at:performance.now()-trace.releasedAt, animation:getComputedStyle(el).animationName, rotate:getComputedStyle(el).rotate, releasing:el.hasAttribute('data-notice-releasing')});
       requestAnimationFrame(onFrame);
     };
-    el.addEventListener('pointerup',()=>{trace.releasedAt=performance.now();},{once:true,capture:true});
+    el.addEventListener('pointerup',()=>{
+      trace.releasedAt=performance.now();
+      const m=new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      trace.heldAtRelease={optics:el.hasAttribute('data-notice-press-optics'),y:m.m42,scale:Math.hypot(m.m11,m.m12,m.m13)};
+    },{once:true,capture:true});
     for (const name of ['animationstart','animationend','animationcancel','click','pointerup','pointercancel']) el.addEventListener(name,e=>{
       if (e.currentTarget!==el || (e.animationName && e.target!==el)) return;
       const style=getComputedStyle(el);
       const matrix=new DOMMatrixReadOnly(style.transform==='none'?undefined:style.transform);
-      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:style.animationName, duration:style.animationDuration, at:performance.now()-trace.releasedAt, y:matrix.m42, scale:Math.hypot(matrix.m11,matrix.m12,matrix.m13)});
+      trace.events.push({type:name, animation:e.animationName||'', detail:e.detail||0, attr:el.hasAttribute('data-notice-releasing'), computed:style.animationName, duration:style.animationDuration, rotate:style.rotate, optics:el.hasAttribute('data-notice-press-optics'), at:performance.now()-trace.releasedAt, y:matrix.m42, scale:Math.hypot(matrix.m11,matrix.m12,matrix.m13)});
       if(name==='animationend'&&e.animationName==='hark-notice-rebound-settle')trace.animationEnds++;
     });
     const observer = new MutationObserver(()=>{
@@ -213,6 +230,22 @@ async function verifyOpened(page, chosen, animate, input) {
   const settleStart=r.events.find(e=>e.type==='animationstart'&&e.animation==='hark-notice-rebound-settle');
   const peak=finished&&peakEnd&&settleStart&&r.frames.filter(f=>f.animation==='hark-notice-rebound-peak' && f.at>=peakEnd.at-.6 && f.y<finished.y-1.45 && f.scale>finished.scale+.0135)
     .sort((a,b)=>a.y-b.y)[0];
+  if(formalOld){
+    const angle=css=>parseFloat((css||'').split(' ').at(-1));
+    const moved=r.frames.some(f=>f.animation==='hark-notice-rebound-peak'&&angle(f.rotate)>=.49);
+    const elapsed=r.openedAt-r.releasedAt;
+    if(!(release&&finished&&peakEnd&&settleStart&&moved))
+      console.error('[NOTICE FORMAL REBOUND TRACE]',JSON.stringify({elapsed,events:r.events,frames:r.frames}));
+    assert.equal(r.animationEnds,1,'actual CSS settle completed once before details');
+    assert(release&&finished&&peakEnd&&settleStart&&moved,'actual painted press rebound and settle phases');
+    assert(r.heldAtRelease?.optics&&r.heldAtRelease.y>=1.8&&r.heldAtRelease.y<=2.2&&Math.abs(r.heldAtRelease.scale-.99)<.009,'release starts from actual held press pose');
+    assert.equal(peakEnd.duration,'0.07s');
+    assert.equal(finished.duration,'0.055s');
+    assert(settleStart.at>=peakEnd.at&&elapsed>=finished.at&&elapsed>=125&&elapsed<=2300,'details may open only after 70/55ms visual return, within the watchdog bound');
+    assert(Math.abs(angle(finished.rotate))<.08&&Math.abs(finished.y)<=1.16&&finished.scale>=.99&&finished.scale<=1.005,'finished visual pose is resting');
+    console.log('[HARK FORMAL NOTICE MOTION MEASURE]',JSON.stringify({input,card:chosen.id,cssPhasesMs:[70,55],peakEndMs:peakEnd.at,settleEndMs:finished.at,detailsMs:elapsed}));
+    return;
+  }
   const overshoot=Boolean(peak);
   const isSettled=finished&&finished.y>=-.6&&finished.y<=4.7&&finished.scale>=.976&&finished.scale<=1.005;
   if (r.animationEnds !== 1 || !release || !overshoot || !isSettled)
@@ -235,23 +268,23 @@ async function verifyOpened(page, chosen, animate, input) {
   }));
 }
 async function verifyNoticeTilt(page,s,mode,signX,signY) {
-  const data=await page.waitForFunction(({s,mode,signX,signY})=>{
+  const data=await page.waitForFunction(({s,mode,signX,signY,formalOld})=>{
     const card=document.querySelector(s);
     if(!card) return false;
     const c=getComputedStyle(card), m=new DOMMatrixReadOnly(c.transform);
-    const light=getComputedStyle(card,'::before');
-    const rx=parseFloat(c.getPropertyValue('--notice-cursor-rx'));
-    const ry=parseFloat(c.getPropertyValue('--notice-cursor-ry'));
-    const lx=parseFloat(c.getPropertyValue('--notice-gloss-x'));
-    const ly=parseFloat(c.getPropertyValue('--notice-gloss-y'));
-    const active=card.hasAttribute(mode==='mouse'?'data-notice-hover':'data-notice-touch-tilt');
+    const light=getComputedStyle(card,formalOld?'::after':'::before');
+    const rx=parseFloat(c.getPropertyValue(formalOld?'--notice-press-rx':'--notice-cursor-rx'));
+    const ry=parseFloat(c.getPropertyValue(formalOld?'--notice-press-ry':'--notice-cursor-ry'));
+    const lx=parseFloat(c.getPropertyValue(formalOld?'--notice-press-x':'--notice-gloss-x'));
+    const ly=parseFloat(c.getPropertyValue(formalOld?'--notice-press-y':'--notice-gloss-y'));
+    const active=card.hasAttribute(formalOld?'data-notice-press-optics':mode==='mouse'?'data-notice-hover':'data-notice-touch-tilt');
     if (!active || !Number.isFinite(rx) || !Number.isFinite(ry) ||
         rx*signY > -.23 || ry*signX < .55 || (lx-50)*signX < 5 || (ly-50)*signY < 2 ||
         Math.abs(m.m13)<.009 || Math.abs(m.m23)<.004 || m.is2D ||
         Number(light.opacity)<.45 || light.pointerEvents!=='none' ||
         !light.backgroundImage.includes('radial-gradient') || c.filter!=='none') return false;
     return {rx,ry,lx,ly,hasPerspective:!m.is2D,glossOpacity:Number(light.opacity)};
-  },{s,mode,signX,signY},{timeout:5500});
+  },{s,mode,signX,signY,formalOld},{timeout:5500});
   return await data.jsonValue();
 }
 async function verifyTouchTilt(ctx,page,name,s) {
@@ -282,12 +315,14 @@ async function verifyTouchTilt(ctx,page,name,s) {
       bubbles:true,isPrimary:true,pointerType:'touch',pointerId:97
     })));
   }
-  await page.waitForFunction(s=>{
+  await page.waitForFunction(({s,formalOld})=>{
     const el=document.querySelector(s);
+    if(formalOld) return el&&!el.hasAttribute('data-notice-press-optics')&&!el.hasAttribute('data-notice-pressed')
+      &&!el.hasAttribute('data-notice-releasing')&&getComputedStyle(el,'::after').backgroundImage==='none';
     return el && !el.hasAttribute('data-notice-touch-tilt') &&
            !el.hasAttribute('data-notice-hover') && !el.hasAttribute('data-notice-releasing') &&
            parseFloat(getComputedStyle(el,'::before').opacity)<.08;
-  },s,{timeout:5000});
+  },{s,formalOld},{timeout:5000});
   assert.equal(await page.locator(DETAILS).count(),0,'finger-follow drag/cancel must not open');
   assert.deepEqual(await page.evaluate(()=>window.__noticeWrites),[],'finger-follow drag/cancel must not mark read');
   console.log('[HARK NOTICE 3D TILT PASS]',JSON.stringify({
@@ -316,12 +351,12 @@ async function verifyNativeVerticalHandoff(ctx,page,s) {
     await t('touchStart',point); await probe(page,s,'press');
     for(let i=1;i<=6;i++) await t('touchMove',{x:point.x,y:point.y-i*13});
     // Probe before touchEnd: the UA, not our synthetic cleanup, took the gesture.
-    await page.waitForFunction(s=>{
+    await page.waitForFunction(({s,formalOld})=>{
       const el=document.querySelector(s), f=window.__noticeVerticalProbe;
       return f.cancel && el.closest('dialog').scrollTop>f.initial &&
-             !el.hasAttribute('data-notice-pressed')&&!el.hasAttribute('data-notice-touch-tilt')&&
+             !el.hasAttribute('data-notice-pressed')&&!el.hasAttribute(formalOld?'data-notice-press-optics':'data-notice-touch-tilt')&&
              !el.hasAttribute('data-notice-releasing');
-    },s,{timeout:4500});
+    },{s,formalOld},{timeout:4500});
     assert.equal(await page.locator(DETAILS).count(),0,'native vertical gesture must not open');
     assert.deepEqual(await page.evaluate(()=>window.__noticeWrites),[]);
     console.log('[HARK NOTICE 3D TILT SCROLL PASS]',JSON.stringify({mode:online?'online':'compiled',
@@ -340,11 +375,20 @@ async function desktop(b,base,i) {
     const before=await p.locator(s).evaluate(el=>[el.offsetWidth,el.offsetHeight,el.offsetTop]);
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
     await probe(p,s,'hover'); await probe(p,q(1-i),'peer');
+    if(formalOld)await p.mouse.down();
     await p.mouse.move(hoverPoint.x+42,hoverPoint.y-16);
-    await probe(p,s,'follow');
+    if(!formalOld)await probe(p,s,'follow');
     const right=await verifyNoticeTilt(p,s,'mouse',1,-1);
     await p.mouse.move(hoverPoint.x-42,hoverPoint.y+16);
     const left=await verifyNoticeTilt(p,s,'mouse',-1,1);
+    if(formalOld){
+      assert.notDeepEqual(left,right,'held pointer movement changes both optics axes');
+      await p.mouse.up();
+      await probe(p,s,'hover');
+      await probe(p,q(1-i),'peer');
+      assert.equal(await p.locator(DETAILS).count(),0,'held mouse drag does not open details');
+      assert.deepEqual(await p.evaluate(()=>window.__noticeWrites),[]);
+    }
     console.log('[HARK NOTICE 3D TILT PASS]',JSON.stringify({mode:online?'online':'compiled',
       engine:p.context().browser().browserType().name(),input:'native-mouse-both-axes',card:i,right,left}));
     await p.mouse.move(hoverPoint.x,hoverPoint.y);
@@ -404,11 +448,11 @@ async function instant(b,base,kind,i) {
       await p.mouse.move(point.x,point.y);
       await p.mouse.move(point.x+37,point.y+15);
       await probe(p,s,'rest');
-      const calm=await p.locator(s).evaluate(el=>({
+      const calm=await p.locator(s).evaluate((el,formalOld)=>({
         hover:el.hasAttribute('data-notice-hover'),
-        touch:el.hasAttribute('data-notice-touch-tilt'),
-        gloss:Number(getComputedStyle(el,'::before').opacity)
-      }));
+        touch:el.hasAttribute(formalOld?'data-notice-press-optics':'data-notice-touch-tilt'),
+        gloss:formalOld?Number(getComputedStyle(el,'::after').backgroundImage.includes('radial-gradient')):Number(getComputedStyle(el,'::before').opacity)
+      }),formalOld);
       assert.deepEqual(calm,{hover:false,touch:false,gloss:0});
       await p.mouse.move(point.x,point.y);
       await p.mouse.down(); await probe(p,s,'rest'); await p.mouse.up();
@@ -1226,7 +1270,7 @@ async function verifyThemedNoticeClose(browser, base, engine) {
         console.log('[HARK NOTICE THEMED CLOSE PASS]',JSON.stringify({engine,width,height,theme,length,entry,...x}));
       }
       try {
-        await submit(page.locator(q(0)+' .notice-stack-read'));
+        await submit(openTarget(page,0));
         await inspect('opening-popup');
         await submit(cta);
         await panel.waitFor({state:'hidden'});
@@ -1305,8 +1349,8 @@ async function verifyResponsiveDetails(browser, base, engine) {
         bodyWidths:[x.articleW,x.articleScrollW],footerButton:[x.button.w,x.button.h]}));
     }
     try {
-      if(touch) await page.locator(q(0)+' .notice-stack-read').tap();
-      else await page.locator(q(0)+' .notice-stack-read').click();
+      if(touch) await openTarget(page,0).tap();
+      else await openTarget(page,0).click();
       await panel.waitFor({state:'visible'});
       assert.equal(await page.locator(STACK).count(),0);
       await measure(width,height);

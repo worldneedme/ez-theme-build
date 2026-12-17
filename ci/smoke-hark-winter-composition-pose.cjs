@@ -571,6 +571,45 @@ async function verifyWideNoticeHover(br,base,engine){
         if(inline)await target.scrollIntoViewIfNeeded();
         const box=await target.boundingBox();
         assert(box && box.height>75 && box.width>110);
+        if(!inline&&process.env.EZ_FORMAL_OLD_NOTICE_LAYOUT==='1'){
+          const left=[box.x+box.width*.24,box.y+box.height*.26],right=[box.x+box.width*.76,box.y+box.height*.35];
+          const calm=()=>p.waitForFunction(()=>{
+            const el=document.querySelector('dialog[open] .notice-stack-card-0');
+            const peer=document.querySelector('dialog[open] .notice-stack-card-1');
+            return !!el&&!!peer&&[el,peer].every(n=>!n.hasAttribute('data-notice-press-optics')&&
+              new DOMMatrixReadOnly(getComputedStyle(n).transform).is2D&&getComputedStyle(n,'::after').backgroundImage==='none')&&
+              Number(getComputedStyle(peer).opacity)>.98;
+          },null,{timeout:3800});
+          const look=(side)=>p.waitForFunction(side=>{
+            const el=document.querySelector('dialog[open] .notice-stack-card-0');
+            if(!el?.hasAttribute('data-notice-press-optics'))return false;
+            const css=getComputedStyle(el), after=getComputedStyle(el,'::after');
+            const matrix=new DOMMatrixReadOnly(css.transform),g=parseFloat(css.getPropertyValue('--notice-press-x'));
+            const a=parseFloat(css.getPropertyValue('--notice-press-ry'));
+            const expectedShadowX=parseFloat(css.getPropertyValue('--notice-shadow-x'));
+            const actualShadowX=parseFloat(after.boxShadow.match(/\)\s+(-?[\d.]+)px/)?.[1]??'');
+            if(matrix.is2D||matrix.m13*side>-.025||(g-50)*side<8||a*side<2.6||Number(after.opacity)<.50||
+              after.pointerEvents!=='none'||!after.backgroundImage.includes('radial-gradient')||
+              !(actualShadowX*side< -1 && Math.abs(actualShadowX-expectedShadowX)<=.4))return false;
+            return {angle:a,gloss:g,opacity:Number(after.opacity),transform:css.transform,shadow:after.boxShadow,w:el.offsetWidth,h:el.offsetHeight};
+          },side,{timeout:3800}).then(x=>x.jsonValue());
+          await p.mouse.move(...left,{steps:10}); await calm();
+          await p.mouse.down();
+          const first=await look(-1);
+          await p.mouse.move(...right,{steps:12});
+          const second=await look(1);
+          assert.deepEqual([first.w,first.h],[second.w,second.h],'held tilt may not affect old layout size');
+          assert.notEqual(first.shadow,second.shadow,'shadow must follow the press coordinate');
+          await p.mouse.up(); await calm();
+          assert.equal(await p.locator('dialog[open].notice-modal-layer').count(),0,'held pointer sweep must not open details');
+          await p.emulateMedia({reducedMotion:'reduce'});
+          await p.mouse.move(...left,{steps:6}); await calm();
+          await p.mouse.down(); await calm();
+          await p.mouse.move(...right,{steps:6}); await calm(); await p.mouse.up();
+          assert.equal(await p.locator('dialog[open].notice-modal-layer').count(),0,'reduced-motion drag must not open details');
+          console.log('[HARK 1920 NOTICE FORMAL PRESS PASS]',JSON.stringify({engine,theme,surface:'popup-stack',first,second,reduced:true,details:'no-accidental-open'}));
+          continue;
+        }
         const left=[box.x+box.width*.29,box.y+box.height*.26],right=[box.x+box.width*.73,box.y+box.height*.35];
         const marker=inline?'data-inline-tilt':'data-notice-hover';
         const look=(side)=>p.waitForFunction(({marker,inline,side})=>{
@@ -681,11 +720,29 @@ async function verifyPopupScope(br,base,engine){
    const deckShape=await cards.evaluateAll(es=>es.map(n=>{
     const r=n.getBoundingClientRect();
     const a=n.querySelector('.notice-stack-media');
-    const title=n.querySelector('.notice-stack-title');
+    const title=n.querySelector('.notice-stack-title'), date=n.querySelector('.notice-stack-date');
+    const st=n.closest('.notice-stack');
+    const style=getComputedStyle(n), r2=new DOMMatrixReadOnly(style.transform);
     return {rect:[r.x,r.y,r.width,r.height],faceHeight:n.offsetHeight,heroHeight:a.offsetHeight,ctatext:n.querySelector('.notice-stack-read')?.textContent.trim(),
-      surface:getComputedStyle(a).backgroundColor,focusable:n.tabIndex===0,native:n.tagName==='BUTTON',titlePx:parseFloat(getComputedStyle(title).fontSize)};
+      surface:getComputedStyle(a).backgroundColor,focusable:n.tabIndex===0,native:n.tagName==='BUTTON',titlePx:parseFloat(getComputedStyle(title).fontSize),
+      title:title.textContent.trim(),date:date?.textContent.trim(),titleUnclipped:title.clientHeight+1>=title.scrollHeight&&title.clientWidth+1>=title.scrollWidth,
+      dateUnclipped:!!date&&date.clientHeight+1>=date.scrollHeight&&date.clientWidth+1>=date.scrollWidth,
+      stackWidth:st.offsetWidth,stackHeight:st.offsetHeight,faceWidth:n.offsetWidth,offset:[n.offsetLeft,n.offsetTop],padding:parseFloat(style.paddingLeft),
+      tilt:Math.atan2(r2.b,r2.a)*180/Math.PI,z:+style.zIndex};
    }));
-   if(!baseline)assert(deckShape.every(o=>o.native&&o.focusable&&o.ctatext&&o.heroHeight<=36&&o.titlePx>=14&&o.faceHeight>=132&&o.faceHeight<=174&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4),
+   if(!baseline && process.env.EZ_FORMAL_OLD_NOTICE_LAYOUT==='1'){
+    const oldMobile=width<=768, [front,back]=deckShape;
+    const expectedDates=[A,B].map(n=>new Date(n.created_at*1000).toLocaleDateString('zh-CN'));
+    const shapes=deckShape.every((o,i)=>o.native&&o.focusable&&o.title===[A.title,B.title][i]&&o.date===expectedDates[i]&&o.titleUnclipped&&o.dateUnclipped&&
+      o.heroHeight===(oldMobile?100:130)&&o.stackHeight===(oldMobile?230:260)&&o.stackWidth<=(oldMobile?330:420)&&
+      o.titlePx===14&&o.padding===8&&o.faceHeight>o.heroHeight&&o.faceHeight<o.heroHeight+100&&
+      Math.abs(o.faceWidth-o.stackWidth*(oldMobile?.58:.52))<=1&&
+      Math.abs(o.offset[0]-o.stackWidth*(i===0?.04:oldMobile?.38:.44))<=1&&o.offset[1]===(i===0?0:oldMobile?56:70)&&
+      Math.abs(o.tilt-(i===0?-3:4))<.25&&o.z===(i===0?2:1)&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4);
+    const overlapX=Math.min(front.rect[0]+front.rect[2],back.rect[0]+back.rect[2])-Math.max(front.rect[0],back.rect[0]);
+    const overlapY=Math.min(front.rect[1]+front.rect[3],back.rect[1]+back.rect[3])-Math.max(front.rect[1],back.rect[1]);
+    assert(shapes&&overlapX>0&&overlapY>0,'restored old popup geometry and complete native cards: '+JSON.stringify({engine,name,theme,deckShape,overlapX,overlapY}));
+   }else if(!baseline)assert(deckShape.every(o=>o.native&&o.focusable&&o.ctatext&&o.heroHeight<=36&&o.titlePx>=14&&o.faceHeight>=132&&o.faceHeight<=174&&o.rect[0]>=4&&o.rect[0]+o.rect[2]<=width-4),
     'compact popup stack has legible native cards and safe viewport: '+JSON.stringify({engine,name,theme,deckShape}));
    await picture(p,stack,'popup-stack',theme,width,height);
    const first=cards.first();
