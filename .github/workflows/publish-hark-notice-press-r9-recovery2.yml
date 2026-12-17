@@ -1,0 +1,99 @@
+name: Hark R9 exact private dist recovery with visible admission
+on:
+  push:
+    branches: [ci/hark-demo-notice-press-r9-recovery2-20261217]
+    paths: ['ci/hark-demo-notice-press-r9-recovery2.request']
+concurrency:
+  group: ez-hark-notice-press-r9-recovery-20261217
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  admit-r9-recovery:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse debug on temporary public deployment
+        if: runner.debug == '1'
+        run: exit 72
+      - name: Print individual admission results without values or secrets
+        shell: bash
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_NOTICE_PRESS_R9_RECOVERY2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_NOTICE_PRESS_R9_RECOVERY2_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          python3 - <<'RECOVERY_ADMISSION_PY'
+          import json, os, pathlib, re
+          env=os.environ
+          event=json.loads(pathlib.Path(env['GITHUB_EVENT_PATH']).read_bytes())
+          repo=event.get('repository') or {}
+          control=env.get('APPROVED_CONTROL','')
+          trigger=env.get('APPROVED_TRIGGER','')
+          sha=lambda v: bool(re.fullmatch(r'[0-9a-f]{40}',v))
+          checks={
+           'repository': env.get('GITHUB_REPOSITORY')=='worldneedme/ez-theme-build',
+           'public_push_payload': repo.get('private') is False,
+           'push_event': env.get('GITHUB_EVENT_NAME')=='push',
+           'recovery_ref': env.get('GITHUB_REF')=='refs/heads/ci/hark-demo-notice-press-r9-recovery2-20261217' and event.get('ref')==env.get('GITHUB_REF'),
+           'run_attempt_1': env.get('GITHUB_RUN_ATTEMPT')=='1',
+           'run_number_1': env.get('GITHUB_RUN_NUMBER')=='1',
+           'approved_control_format': sha(control),
+           'approved_trigger_format': sha(trigger),
+           'approved_trigger_match': env.get('GITHUB_SHA')==trigger and event.get('after')==trigger,
+           'approved_control_match': event.get('before')==control,
+           'normal_ref_update': event.get('created') is False and event.get('deleted') is False and event.get('forced') is False,
+          }
+          for k,v in checks.items():
+           print(f'RECOVERY_ADMISSION {k}={"OK" if v else "FAIL"}', flush=True)
+          if not all(checks.values()):
+           raise SystemExit(72)
+          RECOVERY_ADMISSION_PY
+      - name: Checkout only the frozen recovery commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify one-shot marker and exact test fixture bundle
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_NOTICE_PRESS_R9_RECOVERY2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_NOTICE_PRESS_R9_RECOVERY2_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$APPROVED_TRIGGER"
+          test "$BEFORE" = "$APPROVED_CONTROL"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE"
+          test "$(git rev-list --parents -n1 "$BEFORE")" = "$BEFORE 968bb9f0ae5debfef50aeb30e408cafdd90b384d"
+          test "$(git diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-notice-press-r9-recovery2.request'
+          cmp -s <(printf '%s\n' '6218baaf2326050b1d136f911d308fc84d4073e6') ci/hark-demo-notice-press-r9-recovery2.request
+          printf '%s  %s\n' '5eaf1a18a2c927f0a0a99f320460a3d5a5326d9de93063d0cda15fb56a0e829c' '.github/workflows/deploy-hark-notice-press-r9-recovery2-exact.yml' | sha256sum --status --strict -c
+          printf '%s  %s\n' '8bcbbdb757bb10673e62b104909a4c69b8cb067f055e05dd5427c55a75a5e00f' 'ci/hark-demo-legacy-fixture-scope.sha256' | sha256sum --status --strict -c
+          sha256sum --status --strict -c ci/hark-demo-legacy-fixture-scope.sha256
+  recover-fixed-demo:
+    needs: admit-r9-recovery
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-hark-notice-press-r9-recovery2-exact.yml
+    with:
+      dist_branch: '21ee04dca0ed4b222d2f2102b96ced5a9f95c01d'
+      expected_build_run_id: '49987250543'
+      expected_dist_index_sha: '0b5d8604f261cadf495db1093f2304587d372384c0f936acb6051f7de5dc49f5'
+      blocked_prior_release_key: 'b95ac072b375f965316b5e7926aa2bcfbf82044aeeff8b467708221da23ef39b'
+      reconcile_since_ms: 1797486000000
+      expected_source_commit: '6218baaf2326050b1d136f911d308fc84d4073e6'
+      expected_previous_deploy_id: 'dpl_7FFBtKeVPkfwAMAF3TzAntLHXTeq'
+      expected_previous_index_sha: 'd752a7ee9bebcda8012752e75bb1c8a8f4ac9329958c7bf60097e89ec7ba6560'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      upload_visual_artifact: false
+      verify_notice_rebound: true
+      verify_winter: true
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
