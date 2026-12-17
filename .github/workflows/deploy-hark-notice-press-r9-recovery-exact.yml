@@ -1,0 +1,1628 @@
+name: Deploy exact already-tested R9 press dist to fixed Hark DEMO
+
+on:
+  workflow_call:
+    inputs:
+      dist_branch:
+        description: 'Private distribution branch (default: ez1122-dist)'
+        required: true
+        type: string
+      vercel_project_id:
+        description: 'Vercel project ID'
+        required: true
+        type: string
+      vercel_project_name:
+        description: 'Vercel project name'
+        required: true
+        type: string
+      demo_url:
+        description: 'Live Vercel DEMO URL'
+        required: true
+        type: string
+      smoke_only_deploy_id:
+        description: 'Optional existing Vercel deployment ID to verify & smoke test without re-uploading'
+        required: false
+        default: ''
+        type: string
+      artifact_run_id:
+        description: 'Build workflow run id whose validated artifact will be deployed'
+        required: false
+        default: ''
+        type: string
+      expected_source_commit:
+        required: true
+        type: string
+      expected_previous_deploy_id:
+        required: true
+        type: string
+      expected_previous_index_sha:
+        required: true
+        type: string
+      expected_build_run_id:
+        required: true
+        type: string
+      expected_dist_index_sha:
+        required: true
+        type: string
+      blocked_prior_release_key:
+        required: true
+        type: string
+      reconcile_since_ms:
+        required: true
+        type: number
+      upload_visual_artifact:
+        default: false
+        type: boolean
+      verify_notice_rebound:
+        default: false
+        type: boolean
+      verify_winter:
+        default: false
+        type: boolean
+    secrets:
+      SOURCE_READ_KEY:
+        required: true
+      VERCEL_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deploy-demo:
+    name: Deploy Dist & 3-Round Live HTTPS Smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 78
+    steps:
+      - name: Checkout private dist branch
+        if: ${{ inputs.artifact_run_id == '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.dist_branch }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download and unpack validated build artifact
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ez-theme-dist-${{ inputs.artifact_run_id }}
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/ez-theme-build-artifact
+
+      - name: Restore validated dist from CI artifact
+        if: ${{ inputs.artifact_run_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir=/tmp/ez-theme-build-artifact
+          cd "$artifact_dir"
+          grep -E '  (ez-theme-dist\.tar\.gz|screenshots/.*)$' SHA256SUMS | sha256sum -c -
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -xzf ez-theme-dist.tar.gz -C "$GITHUB_WORKSPACE/dist"
+          cd "$GITHUB_WORKSPACE"
+          grep -E '  dist/(index\.html|SMOKE_RESULT\.txt)$' "$artifact_dir/SHA256SUMS" | sha256sum -c -
+          cp "$artifact_dir/INFO.txt" "$artifact_dir/SHA256SUMS" "$GITHUB_WORKSPACE/"
+
+      - name: Checkout isolated notice smoke harness
+        if: ${{ inputs.verify_notice_rebound }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: notice-ci
+          persist-credentials: false
+
+      - name: Verify fresh private dist integrity and provenance
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          EXPECTED_BUILD_RUN_ID: ${{ inputs.expected_build_run_id }}
+          EXPECTED_DIST_INDEX_SHA: ${{ inputs.expected_dist_index_sha }}
+          EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && -z "$ARTIFACT_RUN_ID" ]]
+          [[ "$GITHUB_REF" == 'refs/heads/ci/hark-demo-notice-press-r9-recovery-20261217' && "$EXPECTED_BUILD_RUN_ID" == '49987250543' && "$EXPECTED_SOURCE_COMMIT" == '6218baaf2326050b1d136f911d308fc84d4073e6' && "$EXPECTED_DIST_COMMIT" == '21ee04dca0ed4b222d2f2102b96ced5a9f95c01d' ]]
+          [[ "$EXPECTED_DIST_COMMIT" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_DIST_COMMIT" ]]
+          for f in INFO.txt SHA256SUMS ez-theme-dist.tar.gz dist/index.html dist/SOURCE_COMMIT dist/BUILD_RUN_ID dist/SMOKE_RESULT.txt; do
+            test -s "$f" || { echo "Missing required file: $f"; exit 1; }
+          done
+          if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+            test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
+          fi
+          test "$(cat dist/BUILD_RUN_ID)" = "$EXPECTED_BUILD_RUN_ID"
+          grep -Fx "run=$EXPECTED_BUILD_RUN_ID" INFO.txt
+          grep -Fx "source_commit=$EXPECTED_SOURCE_COMMIT" INFO.txt
+          grep -Fx 'smoke=round-1+2+3:PASS' INFO.txt
+          [[ "$EXPECTED_DIST_INDEX_SHA" =~ ^[0-9a-f]{64}$ ]]
+          test "$(sha256sum dist/index.html | cut -d' ' -f1)" = "$EXPECTED_DIST_INDEX_SHA"
+          sha256sum -c SHA256SUMS
+          echo "=== INFO.txt ==="
+          cat INFO.txt
+          echo "=== dist/SMOKE_RESULT.txt ==="
+          cat dist/SMOKE_RESULT.txt
+          grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
+          bad_env=$(find dist -type f \( -iname '.env' -o -iname '.env.*' \))
+          if [ -n "$bad_env" ]; then
+            echo "Forbidden env file found in dist: $bad_env"
+            exit 1
+          fi
+          while IFS= read -r -d '' php_f; do
+            rel_p="${php_f#dist/}"
+            if [ "$rel_p" != "theme/Wxqq123/password.php" ] && [ "$rel_p" != "Wxqq123/pass.php" ]; then
+              echo "Forbidden PHP file in dist: $rel_p"; exit 1
+            fi
+            sz=$(wc -c < "$php_f")
+            if [ "$sz" -gt 256 ] || grep -qiE '<\?php|REAL_PASSWORD|API_MIDDLEWARE_KEY|@' "$php_f" || ! grep -q "/#/ios-account" "$php_f"; then
+              echo "Invalid redirect stub content: $rel_p"; exit 1
+            fi
+          done < <(find dist -type f -iname '*.php' -print0)
+          echo "INTEGRITY_OK"
+
+      - name: Verify original Hark is serving the exact rollback build
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          EXPECTED_PREVIOUS_INDEX_SHA: ${{ inputs.expected_previous_index_sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request
+          base = os.environ['DEMO_URL'].rstrip('/')
+          assert base == 'https://ez1105-hark-demo.vercel.app', f'Refusing non-DEMO URL: {base}'
+          def get(path):
+              req = urllib.request.Request(base + path, headers={'Cache-Control': 'no-cache'})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  assert r.status == 200, f'{path} status {r.status}'
+                  return r.read()
+          index_sha = hashlib.sha256(get('/')).hexdigest()
+          assert index_sha == os.environ['EXPECTED_PREVIOUS_INDEX_SHA'], f'Fixed Hark served wrong rollback bytes: index_sha256={index_sha}'
+          with open('/tmp/demo_baseline.json', 'w') as f:
+              json.dump({'index_sha256': index_sha, 'lucky_css_sha256': ''}, f)
+          print(f'DEMO_BASELINE_OK index={index_sha}')
+          PY
+
+      - name: Capture previous DEMO production deployment for rollback
+        id: previous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, time, urllib.error, urllib.parse, urllib.request
+          expect = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", expect), "Rollback ID must be explicitly pinned"
+          proj = os.environ["PROJ_ID"].strip()
+          assert proj == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
+          base = "https://api.vercel.com"
+          endpoint = "/v13/deployments/ez1105-hark-demo.vercel.app?" + urllib.parse.urlencode({"teamId": "team_roW16jzAbMJ9OtqETdQUYhKH"})
+          req = urllib.request.Request(base + endpoint,
+              headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"})
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      obj = json.loads(r.read().decode("utf-8"))
+                  break
+              except urllib.error.HTTPError as exc:
+                  if attempt == 2 or exc.code not in (429, 500, 502, 503, 504): raise
+              except (urllib.error.URLError, TimeoutError):
+                  if attempt == 2: raise
+              time.sleep(2*(attempt+1))
+          did = obj.get("id") or obj.get("uid")
+          assert did == expect, "Hark DEMO alias does not match the pinned rollback ID"
+          assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj, "Fixed Hark alias project mismatch"
+          assert (obj.get("readyState") or obj.get("state")) == "READY", "Hark rollback is not READY"
+          assert obj.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"deployment_id={did}\n")
+          print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
+          PYEOF
+
+      - name: Setup Node.js 22 for live DEMO Playwright E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Preflight pinned browsers before touching the DEMO alias
+        env:
+          WINTER_ONLINE: ${{ inputs.verify_winter }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pw-hark-e2e
+          cd /tmp/pw-hark-e2e
+          npm init -y >/dev/null
+          npm install --no-save playwright@1.56.1 >/dev/null
+          engines=(chromium)
+          if [[ "$WINTER_ONLINE" == true ]]; then engines+=(webkit); fi
+          npx playwright install "${engines[@]}"
+          launch_chromium() {
+            node --input-type=module - <<'PWEOF'
+          import { chromium, webkit } from 'playwright';
+          for (const engine of process.env.WINTER_ONLINE === 'true' ? [chromium, webkit] : [chromium]) {
+            const browser = await engine.launch({ headless: true });
+            try {
+              const page = await browser.newPage();
+              await page.goto('about:blank');
+              console.log('PREALIAS_BROWSER_READY engine=' + engine.name() + ' version=' + browser.version());
+            } finally { await browser.close(); }
+          }
+          PWEOF
+          }
+          if ! launch_chromium; then
+            # Only on a missing browser runtime dependency, disable the known irrelevant 403 source
+            # on this ephemeral Ubuntu runner. The Ubuntu package sources remain untouched.
+            sudo python3 - <<'APTEOF'
+          from pathlib import Path
+          import re
+          endpoint = r"https?://packages\.microsoft\.com/ubuntu/24\.04/prod/?"
+          changed = 0
+          for p in [Path("/etc/apt/sources.list"), *Path("/etc/apt/sources.list.d").glob("*.list")]:
+              if not p.is_file():
+                  continue
+              original = p.read_text()
+              out, n = re.subn(r"^(deb(?:-src)?\s+(?:\[[^\]\n]+\]\s+)?" + endpoint + r"(?=\s)[^\n]*)$", r"# Disabled ephemeral CI source with observed 403: \1", original, flags=re.M)
+              if n:
+                  p.write_text(out)
+                  changed += n
+          for p in Path("/etc/apt/sources.list.d").glob("*.sources"):
+              original = p.read_text()
+              stanzas = original.split("\n\n")
+              for i, stanza in enumerate(stanzas):
+                  if not re.search(r"^URIs:\s*" + endpoint + r"\s*$", stanza, flags=re.M):
+                      continue
+                  if re.search(r"^Enabled:\s*no\s*$", stanza, flags=re.M | re.I):
+                      continue
+                  if re.search(r"^Enabled:", stanza, flags=re.M):
+                      stanzas[i] = re.sub(r"^Enabled:[^\n]*", "Enabled: no", stanza, flags=re.M)
+                  else:
+                      stanzas[i] = stanza.rstrip("\n") + "\nEnabled: no\n"
+                  changed += 1
+              out = "\n\n".join(stanzas)
+              if out != original:
+                  p.write_text(out)
+          print(f"CI_APT_SOURCE_ISOLATION disabled_microsoft_403_entries={changed}; Ubuntu official sources unchanged")
+          APTEOF
+            npx playwright install-deps "${engines[@]}"
+            launch_chromium
+          fi
+
+      - name: Read the prior Hark DEMO iOS import options before switching its alias
+        if: ${{ inputs.verify_notice_rebound && !inputs.verify_winter }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASELINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: node notice-ci/ci/smoke-hark-notice-route.cjs
+
+      - name: Stage immutable Hark candidate and verify its exact files before switching the fixed alias
+        id: deploy
+        timeout-minutes: 12
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          PROJ_NAME: ${{ inputs.vercel_project_name }}
+          VERCEL_DEMO_TEAM: team_roW16jzAbMJ9OtqETdQUYhKH
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
+          VERIFIED_PREVIOUS_DEMO_ID: ${{ steps.previous.outputs.deployment_id }}
+          BLOCKED_PRIOR_RELEASE_KEY: ${{ inputs.blocked_prior_release_key }}
+          RECONCILE_SINCE_MS: ${{ inputs.reconcile_since_ms }}
+          DEMO_URL: ${{ inputs.demo_url }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import base64
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import ssl
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          tok = os.environ["VERCEL_TOKEN"].strip()
+          proj_id = os.environ["PROJ_ID"].strip()
+          proj_name = os.environ["PROJ_NAME"].strip()
+          demo_url = os.environ.get("DEMO_URL", "").strip().rstrip("/")
+          assert demo_url == "https://ez1105-hark-demo.vercel.app", f"Refusing non-DEMO destination: {demo_url}"
+          assert proj_name == "ez1105-hark-demo", f"Refusing unexpected Vercel project: {proj_name}"
+          assert proj_id == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
+          team_id = os.environ["VERCEL_DEMO_TEAM"]
+          assert team_id == "team_roW16jzAbMJ9OtqETdQUYhKH", "Refusing non-Hark Vercel team"
+          previous_id = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          verified_previous_id = os.environ["VERIFIED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", previous_id), "Rollback ID must be explicitly pinned"
+          assert previous_id == verified_previous_id, "Pinned rollback ID differs from the preflight READY readback"
+
+          def team_url(path, params=None):
+              return "https://api.vercel.com" + path + "?" + urllib.parse.urlencode(
+                  {"teamId": team_id, **(params or {})}
+              )
+
+          dist_dir = pathlib.Path("dist").resolve()
+
+          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt", "theme/Wxqq123/password.php", "Wxqq123/pass.php"}
+          skip_exts = (".zip", ".rar", ".7z", ".tar.gz")
+
+          entries = []
+          css_target = None
+          js_target = None
+          lucky_css_target = None
+          for p in sorted(dist_dir.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(dist_dir).as_posix()
+              bn = p.name
+              if bn.lower() == ".env" or bn.lower().startswith(".env."):
+                  raise RuntimeError(f"Forbidden env file in dist: {rel}")
+              if bn.lower().endswith(".php") and rel not in ("theme/Wxqq123/password.php", "Wxqq123/pass.php"):
+                  raise RuntimeError(f"Forbidden PHP file in dist: {rel}")
+              if rel in skip_root:
+                  continue
+              if any(rel.lower().endswith(ext) for ext in skip_exts):
+                  continue
+              data = p.read_bytes()
+              sha1 = hashlib.sha1(data).hexdigest()
+              entries.append((rel, data, sha1, len(data)))
+              if rel.endswith(".css"):
+                  txt = data.decode("utf-8", errors="replace")
+                  if ".wx-twin-loader" in txt and css_target is None:
+                      css_target = rel
+                  if pathlib.PurePosixPath(rel).name.startswith("LuckyDraw."):
+                      lucky_css_target = rel
+              elif rel.endswith(".js"):
+                  txt = data.decode("utf-8", errors="replace")
+                  if "M 83.80 171.20" in txt and "M 176.20 171.20" in txt and js_target is None:
+                      js_target = rel
+
+          assert css_target, "Could not find Twin-V CSS in dist/"
+          assert js_target, "Could not find Twin-V JS in dist/"
+          assert lucky_css_target, "Could not find LuckyDraw CSS in dist/"
+
+          index_html = (dist_dir / "index.html").read_text(encoding="utf-8", errors="replace")
+          index_refs = sorted(set(re.findall(r'\./static/[^"\'\s>]+', index_html)))
+          source_commit = (dist_dir / "SOURCE_COMMIT").read_text(encoding="utf-8", errors="replace").strip()
+
+          dist_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          assert re.fullmatch(r"[0-9a-f]{40}", source_commit) and source_commit == os.environ["EXPECTED_SOURCE_COMMIT"], "Private dist source mismatch"
+          assert re.fullmatch(r"[0-9a-f]{40}", dist_commit) and dist_commit == os.environ["EXPECTED_DIST_COMMIT"], "Private dist SHA mismatch"
+          manifest_sha = hashlib.sha256(json.dumps([
+              [rel, hashlib.sha256(data).hexdigest(), sz] for rel, data, _, sz in entries
+          ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+          release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
+          blocked_prior_key = os.environ["BLOCKED_PRIOR_RELEASE_KEY"].strip()
+          assert release_key == "ebdec01a2e1d6b26ecd3b6f877a411e7ee703afb9793e3601455ac483946b353", "Frozen R9 deployment file manifest drifted"
+          assert blocked_prior_key == "b95ac072b375f965316b5e7926aa2bcfbf82044aeeff8b467708221da23ef39b" and previous_id == "dpl_7FFBtKeVPkfwAMAF3TzAntLHXTeq", "Recovery must use the exact active R8 rollback receipt"
+          legacy_failed_receipt = "6fd2c02b347fcf28b6adfefa317dd717c04e6040061b19e235d332c2cc6f6837"
+          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and release_key not in (blocked_prior_key, legacy_failed_receipt), "Fresh recovery may not reuse a previous transaction"
+          reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
+          assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
+          release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
+                          "ezHarkDist": dist_commit, "ezHarkManifest": manifest_sha}
+          print(f"DEMO_CANDIDATE_TRANSACTION release={release_key} source={source_commit} dist={dist_commit} manifest={manifest_sha} files={len(entries)}", flush=True)
+
+          def get_deploy_status(did):
+              for attempt in range(5):
+                  req = urllib.request.Request(
+                      team_url(f"/v13/deployments/{did}"),
+                      headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-demo-ci"},
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=25) as r:
+                          return json.loads(r.read().decode("utf-8", errors="replace"))
+                  except urllib.error.HTTPError as e:
+                      if e.code in (429, 500, 502, 503, 504) and attempt < 4:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      if attempt < 4:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise
+              raise RuntimeError(f"Exhausted retries checking deployment {did}")
+
+          expected_files = {rel: sha1 for rel, data, sha1, size in entries}
+
+          def read_vercel_json(request, label, timeout=25):
+              for attempt in range(7):
+                  try:
+                      with urllib.request.urlopen(request, timeout=timeout) as response:
+                          return json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      if attempt == 6 or exc.code not in (429, 500, 502, 503, 504):
+                          raise
+                      reason = f"HTTP {exc.code}"
+                  except (urllib.error.URLError, TimeoutError) as exc:
+                      if attempt == 6 or isinstance(getattr(exc, "reason", exc), ssl.SSLError):
+                          raise
+                      reason = type(exc).__name__
+                  print(f"Vercel read retry stage={label} attempt={attempt+1} cause={reason}", flush=True)
+                  time.sleep(min(10, 2*(attempt+1)))
+
+          def verify_deployment_file_tree(did, inlined_paths=None, recovery_inline_budget=0):
+              inlined_paths = set(inlined_paths or [])
+              req = urllib.request.Request(
+                  team_url(f"/v6/deployments/{did}/files"),
+                  headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
+              )
+              tree = read_vercel_json(req, "manifest", timeout=35)
+              if isinstance(tree, dict):
+                  tree = tree.get("files", tree.get("fileTree", []))
+              actual = {}
+              def walk(nodes, parent=""):
+                  for node in nodes or []:
+                      path = f"{parent}/{node['name']}".strip("/")
+                      if node.get("type") == "directory":
+                          walk(node.get("children", []), path)
+                      elif node.get("type") == "file":
+                          # Vercel's API exposes direct-upload files under an internal src/ prefix.
+                          normalized = path[4:] if path.startswith("src/") else path
+                          actual[normalized] = node.get("uid")
+              walk(tree)
+              missing = sorted(set(expected_files) - set(actual))
+              extra = sorted(set(actual) - set(expected_files))
+              mismatched = sorted(
+                  p for p in expected_files.keys() & actual.keys()
+                  if expected_files[p] != actual[p]
+              )
+              unexpected_mismatches = [p for p in mismatched if p not in inlined_paths]
+              if missing or extra or len(unexpected_mismatches) > recovery_inline_budget:
+                  raise RuntimeError(f"Deployment file manifest mismatch id={did} expected={len(expected_files)} actual={len(actual)} missing={missing[:12]} extra={extra[:12]} sha1_mismatch={mismatched[:12]}")
+              # Never excuse an inline UID mismatch. Download and verify the exact bytes.
+              for rel in mismatched:
+                  uid = urllib.parse.quote(str(actual[rel]), safe="")
+                  file_req = urllib.request.Request(
+                      team_url(f"/v8/deployments/{did}/files/{uid}"),
+                      headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
+                  )
+                  file_result = read_vercel_json(file_req, "inline-bytes")
+                  data = file_result if isinstance(file_result, str) else file_result.get("data") or file_result.get("content")
+                  assert isinstance(data, str), "Candidate inline file API response has no file bytes"
+                  candidates = [data.encode("utf-8")]
+                  try:
+                      candidates.append(base64.b64decode(data, validate=True))
+                  except (ValueError, TypeError):
+                      pass
+                  assert any(hashlib.sha1(b).hexdigest() == expected_files[rel] for b in candidates), f"Candidate inline file checksum mismatch: {rel}"
+              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} inlined={len(inlined_paths)} recovered_bytes_verified={len(mismatched)} sha1=all-match api_src_prefix=normalized", flush=True)
+
+          def assign_demo_alias(did):
+              alias = "ez1105-hark-demo.vercel.app"
+              req = urllib.request.Request(
+                  team_url(f"/v2/deployments/{did}/aliases"),
+                  data=json.dumps({"alias": alias}).encode("utf-8"),
+                  method="POST",
+                  headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "User-Agent": "ez-demo-ci"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as r:
+                      obj = json.loads(r.read().decode("utf-8", errors="replace"))
+                  assert obj.get("alias") == alias, "Vercel alias response mismatch"
+              except (urllib.error.URLError, TimeoutError, OSError):
+                  print("Fixed Hark alias POST response unavailable; reconcile via read, not another write", flush=True)
+                  obj = {}
+              for attempt in range(6):
+                  active_id = deploy_identity(get_deploy_status(alias))
+                  if active_id == did:
+                      break
+                  assert active_id == previous_id, "A different release moved the fixed Hark alias"
+                  time.sleep(2)
+              else:
+                  raise RuntimeError("Fixed alias did not resolve to verified candidate")
+              print(f"DEMO_ALIAS_ASSIGNED={alias} deployment={did} previous={obj.get('oldDeploymentId') or previous_id}", flush=True)
+              expected_index_sha = hashlib.sha256(index_html.encode("utf-8")).hexdigest()
+              last_status = None
+              for attempt in range(30):
+                  req = urllib.request.Request(demo_url + f"/?_alias_ready={did}_{attempt}", headers={"Cache-Control": "no-cache", "User-Agent": "ez-demo-alias-ready/1.0"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=20) as r:
+                          body = r.read()
+                          actual_index_sha = hashlib.sha256(body).hexdigest()
+                          last_status = r.status
+                      if last_status == 200 and actual_index_sha == expected_index_sha:
+                          print(f"DEMO_ALIAS_CONTENT_READY status=200 index_sha256={actual_index_sha} attempt={attempt+1}", flush=True)
+                          break
+                      print(f"WAIT_DEMO_ALIAS attempt={attempt+1} status={last_status} index_sha256={actual_index_sha}", flush=True)
+                  except urllib.error.HTTPError as e:
+                      last_status = e.code
+                      print(f"WAIT_DEMO_ALIAS attempt={attempt+1} status={e.code}", flush=True)
+                  time.sleep(2)
+              else:
+                  raise RuntimeError(f"DEMO alias never served uploaded index {expected_index_sha}; last_status={last_status}")
+
+          # Fixed-identity transaction. A POST with an ambiguous outcome is
+          # never repeated; a 400 missing_files response is a definite pre-create.
+          headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json",
+                     "User-Agent": "ez-demo-ci"}
+          api_budget = time.monotonic() + 460
+
+          def ensure_budget():
+              if time.monotonic() > api_budget:
+                  raise RuntimeError("Hark Vercel staging budget exhausted before a domain write")
+
+          def deploy_identity(row):
+              return row.get("id") or row.get("uid")
+
+          def remaining_timeout(cap):
+              ensure_budget()
+              return min(cap, max(1, api_budget - time.monotonic()))
+
+          def safe_error_type(error):
+              reason = getattr(error, "reason", error)
+              # Do not print exception values, header values, URLs or request data.
+              return ("timeout" if isinstance(reason, TimeoutError) else
+                      "tls-certificate" if isinstance(reason, ssl.SSLCertVerificationError) else
+                      "tls" if isinstance(reason, ssl.SSLError) else
+                      "transport")
+
+          def read_project_results(params, label):
+              # A failing GET backs off independently: never discard a successful
+              # sibling read just to retry this endpoint. The global transaction
+              # deadline still caps all calls, including ambiguous POST reconciliation.
+              req = urllib.request.Request(team_url("/v6/deployments", {
+                  "projectId": proj_id, "target": "production", **params
+              }), headers=headers)
+              local_deadline = min(api_budget, time.monotonic() + 45)
+              for attempt in range(1, 5):
+                  remaining = min(api_budget, local_deadline) - time.monotonic()
+                  if remaining <= 0:
+                      break
+                  retry_after = 0
+                  try:
+                      with urllib.request.urlopen(req, timeout=min(9, remaining)) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      kind = f"http-{exc.code}"
+                      retry = exc.code in (408, 429, 500, 502, 503, 504)
+                      raw_delay = (exc.headers or {}).get("Retry-After", "").strip()
+                      if re.fullmatch(r"[0-9]{1,3}", raw_delay):
+                          retry_after = int(raw_delay)
+                  except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                      kind = safe_error_type(exc)
+                      retry = kind not in ("tls-certificate", "tls")
+                  except (ValueError, UnicodeError):
+                      print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-json retry=false", flush=True)
+                      raise RuntimeError(f"Vercel project lookup invalid JSON: {label}; no further deployment or alias write") from None
+                  else:
+                      if time.monotonic() > min(api_budget, local_deadline):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=deadline-after-response retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
+                      if not isinstance(payload, dict) or not isinstance(payload.get("deployments"), list):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-shape retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup invalid shape: {label}; no further deployment or alias write")
+                      if attempt > 1:
+                          print(f"VERCEL_RECEIPT_READ_RECOVERED label={label} attempt={attempt}", flush=True)
+                      return payload
+                  delay = max(2 ** (attempt - 1), retry_after)
+                  retry = retry and attempt < 4 and (min(api_budget, local_deadline) - time.monotonic()) > delay
+                  print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind={kind} retry={str(retry).lower()}", flush=True)
+                  if not retry:
+                      raise RuntimeError(f"Vercel project lookup unavailable: {label} ({kind}); no further deployment or alias write") from None
+                  time.sleep(delay)
+              raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
+
+          def find_candidate(read_attempts=1, wait_on_empty=False):
+              for n in range(read_attempts):
+                  # Read all three views before interpreting an empty result.
+                  # These short snapshots are refreshed in full only when waiting
+                  # for a receipt after an ambiguous POST, never on endpoint retry.
+                  filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact")
+                  earlier = read_project_results({"meta-ezHarkRelease": blocked_prior_key, "limit": "12"}, "previous")
+                  recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "recent")
+                  # If either listing is truncated we cannot rule out a
+                  # duplicate or someone else's candidate. Fail shut.
+                  for label,payload,limit in (("exact",filtered,12),("previous",earlier,12),("recent",recent,20)):
+                      next_cursor=(payload.get("pagination") or {}).get("next")
+                      if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
+                          raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
+                  ids=set()
+                  for row in filtered["deployments"]+earlier["deployments"]+recent["deployments"]:
+                      assert isinstance(row,dict), "Invalid Vercel deployment record"
+                      ident=deploy_identity(row)
+                      assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
+                      if ident == previous_id:
+                          continue
+                      ids.add(ident)
+                  matched=set()
+                  for ident in sorted(ids):
+                      ensure_budget()
+                      obj=get_deploy_status(ident)
+                      assert deploy_identity(obj)==ident, "Recovery deployment readback ID mismatch"
+                      assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj_id, "Recovery deployment is not from the fixed Hark project"
+                      assert obj.get("target")=="production", "Unexpected target on Hark recovery list"
+                      meta=obj.get("meta") or {}
+                      if meta.get("ezHarkRelease")==release_key:
+                          assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
+                          matched.add(ident)
+                      elif meta.get("ezHarkRelease") in (blocked_prior_key, legacy_failed_receipt, "76c7b6c3c660bf07ab1715867b79d948c5d414cfbbed0e63e5b2878c9eaea948") or meta.get("ezHarkSource")==source_commit:
+                          reason = "same_source_different_transaction" if meta.get("ezHarkSource")==source_commit else "historical_transaction"
+                          raise RuntimeError(f"Vercel recovery blocked: reason={reason} deployment={ident}; no fresh create or Hark alias change")
+                  if len(matched)>1:
+                      raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
+                  if matched:
+                      recovered=matched.pop()
+                      print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}",flush=True)
+                      return recovered
+                  if not wait_on_empty:
+                      return None
+                  if n<read_attempts-1:
+                      time.sleep(min(5*(n+1),25))
+              return None
+
+          def check_anchor():
+              current = get_deploy_status("ez1105-hark-demo.vercel.app")
+              assert deploy_identity(current) == previous_id, "Fixed Hark alias changed; refusing to overwrite"
+              assert (current.get("projectId") or (current.get("project") or {}).get("id")) == proj_id, "Fixed Hark alias project mismatch"
+              assert (current.get("readyState") or current.get("state")) == "READY", "Hark rollback is not READY"
+              assert current.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
+
+          check_anchor()
+          rollback_receipt = get_deploy_status(previous_id)
+          assert deploy_identity(rollback_receipt)==previous_id, "Rollback receipt deployment drifted"
+          rollback_meta = rollback_receipt.get("meta") or {}
+          assert rollback_meta.get("ezHarkRelease")==blocked_prior_key, "Rollback release key no longer identifies the pinned active R8 deployment"
+          assert rollback_meta.get("ezHarkSource")=="49f241af1a18d800f149144c2bbbcafdf8e93e7e", "Rollback source does not match R8"
+          print(f"RECOVERY_R8_RECEIPT_OK deployment={previous_id}", flush=True)
+          by_sha = {}
+          for row in entries:
+              by_sha.setdefault(row[2], row)
+          inline_shas = set()
+          max_inline_files = 8
+          max_inline_bytes = 2 * 1024 * 1024
+
+          def build_body():
+              payload = []
+              for rel, data, sha1, sz in entries:
+                  if sha1 in inline_shas:
+                      payload.append({"file": rel, "data": base64.b64encode(data).decode("ascii"), "encoding": "base64"})
+                  else:
+                      payload.append({"file": rel, "sha": sha1, "size": sz})
+              return json.dumps({"name": proj_name, "project": proj_id,
+                    "target": "production", "autoAssignCustomDomains": False,
+                    "meta": release_meta, "files": payload,
+                    "projectSettings": {"framework": None, "buildCommand": None,
+                                        "installCommand": None, "outputDirectory": "."}
+                  }, separators=(",", ":")).encode("utf-8")
+
+          def create_once_or_reconcile():
+              ensure_budget()
+              check_anchor() # Do not POST on an anchor that drifted during independent receipt reads.
+              req = urllib.request.Request(team_url("/v13/deployments"),
+                  data=build_body(), method="POST", headers={**headers,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=remaining_timeout(120)) as response:
+                      result = json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  try:
+                      error = json.loads(exc.read().decode("utf-8")).get("error", {})
+                  except (ValueError, TypeError, AttributeError):
+                      error = {}
+                  if exc.code == 400 and error.get("code") == "missing_files":
+                      return None, error.get("missing"), False
+                  if exc.code not in (408, 409, 429, 500, 502, 503, 504):
+                      raise RuntimeError(f"Vercel create explicitly rejected HTTP {exc.code} code={error.get('code')}") from None
+                  print(f"VERCEL_CREATE_UNCERTAIN http={exc.code}; looking up candidate", flush=True)
+              except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                  print(f"VERCEL_CREATE_UNCERTAIN kind={type(exc).__name__} reason_type={type(getattr(exc,'reason',None)).__name__}; looking up candidate", flush=True)
+              else:
+                  if isinstance(result, dict) and deploy_identity(result):
+                      return deploy_identity(result), None, False
+                  print("VERCEL_CREATE_UNCERTAIN response missing id; looking up candidate", flush=True)
+              exact = find_candidate(read_attempts=8, wait_on_empty=True)
+              if not exact:
+                  raise RuntimeError("Vercel create outcome unconfirmed; no second POST and no Hark domain change")
+              return exact, None, True
+
+          def put_content(sha):
+              rel, data, _, sz = by_sha[sha]
+              for n in range(3):
+                  ensure_budget()
+                  req = urllib.request.Request(team_url("/v2/files"), data=data, method="POST",
+                      headers={**headers, "Content-Type": "application/octet-stream",
+                               "Content-Length": str(sz), "x-vercel-digest": sha})
+                  try:
+                      with urllib.request.urlopen(req, timeout=14):
+                          return "uploaded"
+                  except urllib.error.HTTPError as exc:
+                      if exc.code == 409:
+                          return "received"
+                      if exc.code == 429:
+                          return "throttled"
+                      if exc.code not in (408, 500, 502, 503, 504):
+                          raise RuntimeError(f"Vercel content upload rejected HTTP {exc.code} file={rel}") from None
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      pass
+                  if n < 2:
+                      time.sleep(2 * (n + 1))
+              return "transient"
+
+          dep_id = find_candidate(read_attempts=3)
+          recovered_manifest = bool(dep_id)
+          if not dep_id:
+              dep_id, missing, recovered_manifest = create_once_or_reconcile()
+              if not dep_id:
+                  assert isinstance(missing, list) and len(missing) > 0, "Missing-files response not understood"
+                  pending = list(dict.fromkeys(missing))
+                  assert set(pending) <= set(by_sha), "Vercel requested unknown content digest"
+                  uploaded = 0
+                  throttled = False
+                  print(f"VERCEL_DELTA files={len(entries)} missing_unique={len(pending)} workers=3", flush=True)
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                      for i in range(0, len(pending), 3):
+                          ensure_budget()
+                          part = pending[i:i+3]
+                          if throttled:
+                              time.sleep(5)
+                              throttled = False
+                          results = list(pool.map(put_content, part))
+                          for sha, result in zip(part, results):
+                              if result in ("uploaded", "received"):
+                                  uploaded += 1
+                              else:
+                                  inline_shas.add(sha)
+                              if result == "throttled":
+                                  throttled = True
+                          # Count encoded on-wire payload, not raw bytes, and
+                          # include repeated paths sharing one inlined digest.
+                          inline_bytes = sum(((sz+2)//3)*4 for rel, _, sha, sz in entries if sha in inline_shas)
+                          if len(inline_shas) > max_inline_files or inline_bytes > max_inline_bytes:
+                              raise RuntimeError("Vercel upload fallback budget exhausted; Hark remains on old build")
+                  print(f"VERCEL_DELTA_SUMMARY uploaded={uploaded} inline={len(inline_shas)}", flush=True)
+                  # No concurrent operation or unexpected alias may slip
+                  # between the confirmed-missing response and the final create.
+                  check_anchor()
+                  dep_id = find_candidate(read_attempts=3)
+                  recovered_manifest = bool(dep_id)
+                  if not dep_id:
+                      dep_id, still_missing, recovered_manifest = create_once_or_reconcile()
+                      if not dep_id or still_missing:
+                          raise RuntimeError("Vercel reported content still missing after bounded supplements; no extra create")
+          assert isinstance(dep_id,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+", dep_id), "No exact Vercel deployment ID"
+          assert dep_id != previous_id, "Candidate unexpectedly equals rollback ID"
+          # Publish the exact candidate ID to the rollback step even if it
+          # fails verification or the alias response becomes ambiguous.
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"deploy_id={dep_id}\n")
+          for poll in range(25):
+              ensure_budget()
+              st_obj=get_deploy_status(dep_id)
+              assert deploy_identity(st_obj)==dep_id, "Vercel candidate readback ID mismatch"
+              assert (st_obj.get("projectId") or (st_obj.get("project") or {}).get("id")) == proj_id, "Wrong candidate project"
+              assert st_obj.get("target") == "production", "Not the staged Hark project deployment target"
+              actual_meta=st_obj.get("meta") or {}
+              assert all(actual_meta.get(k)==v for k,v in release_meta.items()), "Vercel candidate provenance does not match private dist"
+              state=st_obj.get("readyState")
+              if state=="READY":
+                  break
+              if state in ("ERROR", "CANCELED", "BLOCKED"):
+                  raise RuntimeError(f"Vercel candidate failed before alias state={state} id={dep_id}")
+              time.sleep(3)
+          else:
+              raise RuntimeError("Vercel candidate not READY within staging budget")
+          inlined_paths=[rel for rel,_,sha,_ in entries if sha in inline_shas]
+          # For an exact recovered candidate the inlined paths can be unknown.
+          # Recover only up to the same bounded count; verify actual bytes.
+          verify_deployment_file_tree(dep_id, inlined_paths=inlined_paths,
+                                      recovery_inline_budget=max_inline_files if recovered_manifest else 0)
+          print(f"VERCEL_CANDIDATE_READY deployment={dep_id} release={release_key}", flush=True)
+          observed_id = find_candidate(read_attempts=3)
+          assert observed_id is None or observed_id == dep_id, "Exact receipt changed before Hark alias assignment"
+          check_anchor()
+          assign_demo_alias(dep_id)
+
+          pathlib.Path("/tmp/demo_targets.json").write_text(json.dumps({
+              "deploy_id": dep_id,
+              "source_commit": source_commit,
+              "css_target": css_target,
+              "lucky_css_target": lucky_css_target,
+              "js_target": js_target,
+              "index_refs": index_refs,
+              "expected_index_sha": hashlib.sha256(index_html.encode("utf-8")).hexdigest(),
+          }), encoding="utf-8")
+          PYEOF
+
+      - name: Check documented middleware CORS preflights
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.error, urllib.request
+          target = 'https://v1.wonderx.link/ez/ez/api/v1/passport/auth/login'
+          demo_origin = os.environ['DEMO_URL'].rstrip('/')
+          assert demo_origin == 'https://ez1105-hark-demo.vercel.app', f'Refusing unexpected DEMO origin: {demo_origin}'
+          origins = ['https://v1.wonderx.link', demo_origin]
+          for origin in origins:
+              req = urllib.request.Request(target, method='OPTIONS', headers={
+                  'Origin': origin,
+                  'Access-Control-Request-Method': 'POST',
+                  'Access-Control-Request-Headers': 'authorization,content-type,x-iv',
+                  'User-Agent': 'ez-demo-cors-smoke/1.0',
+              })
+              try:
+                  res = urllib.request.urlopen(req, timeout=20)
+              except urllib.error.HTTPError as exc:
+                  res = exc
+              allow = res.headers.get('Access-Control-Allow-Origin', '')
+              assert res.status == 204, f'{origin}: OPTIONS status {res.status}'
+              assert allow == origin, f'{origin}: Access-Control-Allow-Origin={allow!r}'
+              print(f'[CORS PASS] origin={origin} status=204 allow-origin={allow}')
+          PY
+
+      - name: Run 3-round live HTTPS smoke tests
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import json
+          import os
+          import pathlib
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          demo_url = os.environ["DEMO_URL"].rstrip("/")
+          run_id = os.environ["RUN_ID"]
+          meta = json.loads(pathlib.Path("/tmp/demo_targets.json").read_text(encoding="utf-8"))
+          deploy_id = meta["deploy_id"]
+          source_commit = meta["source_commit"]
+          css_target = meta["css_target"]
+          lucky_css_target = meta["lucky_css_target"]
+          js_target = meta["js_target"]
+          expected_refs = set(meta["index_refs"])
+
+          def http_get(path_and_query, allow_not_served=False):
+              url = f"{demo_url}{path_and_query}"
+              for attempt in range(5):
+                  req = urllib.request.Request(url, headers={
+                      "User-Agent": "ez-demo-smoke/1.0",
+                      "Cache-Control": "no-cache",
+                  })
+                  try:
+                      with urllib.request.urlopen(req, timeout=25) as r:
+                          return r.status, r.read().decode("utf-8", errors="replace")
+                  except urllib.error.HTTPError as e:
+                      if allow_not_served and e.code in (403, 404):
+                          return e.code, ""
+                      if e.code in (404, 429, 500, 502, 503, 504) and attempt < 5:
+                          print(f"RETRY_HTTP status={e.code} url={url} attempt={attempt+1}", flush=True)
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      body=e.read().decode("utf-8", errors="replace")[:200]
+                      raise RuntimeError(f"HTTP {e.code} GET {url}: {body}")
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      if attempt < 4:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise
+              raise RuntimeError(f"Exhausted retries for {url}")
+
+          time.sleep(3)
+          baseline = json.loads(pathlib.Path("/tmp/demo_baseline.json").read_text(encoding="utf-8"))
+
+          for rnd in range(1, 4):
+              tag = f"_smoke={run_id}_r{rnd}"
+              html = ""
+              live_refs = set()
+              if rnd == 1:
+                  for attempt in range(10):
+                      st, html = http_get(f"/?{tag}_{attempt}")
+                      assert st == 200, f"GET / returned {st}"
+                      live_refs = set(re.findall(r'\./static/[^"\'\s>]+', html))
+                      if expected_refs.issubset(live_refs):
+                          break
+                      time.sleep(3)
+              else:
+                  st, html = http_get(f"/?{tag}")
+                  assert st == 200, f"GET / returned {st}"
+                  live_refs = set(re.findall(r'\./static/[^"\'\s>]+', html))
+
+              assert "viewport-fit=cover" in html, "Live / missing viewport-fit=cover"
+              assert 'id="app"' in html, 'Live / missing id="app"'
+              live_index_sha = __import__('hashlib').sha256(html.encode()).hexdigest()
+              expected_index_sha = meta.get("expected_index_sha", "")
+              if expected_index_sha:
+                  assert live_index_sha == expected_index_sha, f"Live index SHA mismatch: got {live_index_sha}, expected {expected_index_sha}"
+              if expected_index_sha != baseline["index_sha256"]:
+                  assert live_index_sha != baseline["index_sha256"], "DEMO index hash did not change from pre-fix build"
+              assert expected_refs.issubset(live_refs), f"Stale live index refs: expected {expected_refs}, got {live_refs}"
+
+              for ref in sorted(live_refs):
+                  asset_path = "/" + ref.lstrip("./")
+                  ast, abody = http_get(f"{asset_path}?{tag}")
+                  assert ast == 200 and len(abody) > 0, f"Asset {asset_path} failed: {ast}"
+
+              cst, css_body = http_get(f"/{css_target}?{tag}")
+              assert cst == 200, f"CSS {css_target} HTTP {cst}"
+              for needle in (".wx-twin-loader", ".dark-theme .wx-twin-loader", "#3f6fa6", "wxLeftClap", "wxRightClap", "prefers-reduced-motion"):
+                  assert needle in css_body, f"Live CSS missing {needle}"
+
+              lucky_st, lucky_css_body = http_get(f"/{lucky_css_target}?{tag}")
+              assert lucky_st == 200, f"LuckyDraw CSS {lucky_css_target} HTTP {lucky_st}"
+              lucky_css_sha = __import__('hashlib').sha256(lucky_css_body.encode()).hexdigest()
+              assert lucky_css_sha != baseline["lucky_css_sha256"], "DEMO LuckyDraw CSS hash did not change from pre-fix build"
+
+              jst, js_body = http_get(f"/{js_target}?{tag}")
+              assert jst == 200, f"JS {js_target} HTTP {jst}"
+              assert "M 83.80 171.20" in js_body, "Live JS missing LEFT_V_PATH"
+              assert "M 176.20 171.20" in js_body, "Live JS missing RIGHT_V_PATH"
+
+              lst, land_body = http_get(f"/landing01.html?{tag}")
+              assert lst == 200 and len(land_body) > 0, f"/landing01.html failed: {lst}"
+              assert "cloudflareinsights.com/beacon" not in land_body, "cloudflareinsights beacon present"
+
+              pst, _ = http_get("/theme/Wxqq123/password.php", allow_not_served=True)
+              assert pst in (403, 404), f"Expected 403/404 for /theme/Wxqq123/password.php, got {pst}"
+
+              print(f"[LIVE DEMO SMOKE PASS] round={rnd} url={demo_url} deploy_id={deploy_id} source_commit={source_commit} index_sha256={live_index_sha} lucky_css_sha256={lucky_css_sha}", flush=True)
+          PYEOF
+
+      - name: Run 3-round real-browser Playwright E2E on ez1105-hark-demo.vercel.app (demo-admin admin)
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.deploy_id }}
+        run: |
+          cd /tmp/pw-hark-e2e
+          cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import { chromium } from 'playwright';
+
+          const baseUrl = process.env.DEMO_URL.replace(/\/+$/, '');
+          const deployId = process.env.DEPLOY_ID;
+          const EZ_KEY = Buffer.from('c2161bb0cb286e39', 'utf8');
+
+          const corsHeaders = {
+            'Access-Control-Allow-Origin': baseUrl,
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'authorization, content-type, x-iv',
+            'Access-Control-Allow-Credentials': 'true',
+            'Content-Type': 'application/json; charset=utf-8',
+          };
+
+          const ultraPlan = {
+            id: 7,
+            name: '𝙐𝙡𝙩𝙧𝙖',
+            show: 1,
+            renew: 1,
+            capacity_limit: null,
+            transfer_enable: 1000,
+            month_price: 18100,
+            quarter_price: 54300,
+            half_year_price: 108600,
+            year_price: 206340,
+            two_year_price: 390960,
+            three_year_price: 554580,
+            onetime_price: null,
+            original_prices: JSON.stringify({
+              year_price: 217200,
+              two_year_price: 434400,
+              three_year_price: 651600,
+            }),
+            content: JSON.stringify([
+              { feature: 'Ultra 旗舰套餐 · 连续续费 9 折演示', support: true },
+            ]),
+          };
+
+          function decryptEzPath(urlStr, headers) {
+            const u = new URL(urlStr);
+            const marker = '/ez/ez/';
+            const idx = u.pathname.indexOf(marker);
+            if (idx < 0) return u.pathname + u.search;
+            const b64Outer = decodeURIComponent(u.pathname.slice(idx + marker.length));
+            const aesBase64 = Buffer.from(b64Outer, 'base64').toString('utf8');
+            const ivStr = headers['x-iv'] || headers['X-IV'] || '';
+            if (ivStr.length !== 16) {
+              throw new Error(`Missing or invalid x-iv header (${ivStr.length}) for ${urlStr}`);
+            }
+            const decipher = crypto.createDecipheriv('aes-128-cbc', EZ_KEY, Buffer.from(ivStr, 'utf8'));
+            const plain = decipher.update(Buffer.from(aesBase64, 'base64'), undefined, 'utf8') + decipher.final('utf8');
+            return (!plain.includes('?') && u.search) ? (plain + u.search) : plain;
+          }
+
+          function parsePostBody(req) {
+            const raw = req.postData() || '';
+            if (!raw) return {};
+            try {
+              return JSON.parse(raw);
+            } catch (e) {
+              return Object.fromEntries(new URLSearchParams(raw).entries());
+            }
+          }
+
+          function cleanStack(error) {
+            return String(error.stack || error)
+              .replace(/(https?:\/\/[^\s?#)]+)[?#][^\s)]*/g, '$1?[redacted]')
+              .split('\n').slice(0, 9).join('\n');
+          }
+          const browser = await chromium.launch({ headless: true });
+
+          try {
+            for (let round = 1; round <= 3; round++) {
+              // --- Flow 1: Admin demo-admin@wonderx.preview full authenticated journey (zero production API hits) ---
+              const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+              const page = await ctx.newPage();
+              const pageErrors = [];
+              let latestAction = 'start';
+              page.on('pageerror', (e) => {
+                const route = (new URL(page.url()).hash.replace(/^#/, '').split('?')[0] || '/');
+                const area = route.match(/^\/(login|dashboard|shop|order\/confirm)(?:\/|$)/)?.[1] || '(other)';
+                pageErrors.push(`area=${area} action=${latestAction}\n${cleanStack(e)}`);
+              });
+
+              let loginCapturedEmail = null;
+              let orderSaveAttempted = false;
+
+              await page.route('**/ez/ez/**', async (route) => {
+                const req = route.request();
+                if (req.method() === 'OPTIONS') {
+                  await route.fulfill({ status: 204, headers: corsHeaders, body: '' });
+                  return;
+                }
+
+                const plainPath = decryptEzPath(req.url(), req.headers());
+                const [pathname, queryStr = ''] = plainPath.split('?');
+                const q = new URLSearchParams(queryStr);
+
+                if (pathname === '/user/order/save') {
+                  orderSaveAttempted = true;
+                  await route.fulfill({
+                    status: 403,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ message: 'DEMO E2E forbids real order submission' }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/passport/auth/login') {
+                  const body = parsePostBody(req);
+                  loginCapturedEmail = body.email || null;
+                  if (body.email !== 'demo-admin@wonderx.preview') {
+                    await route.fulfill({
+                      status: 400,
+                      headers: corsHeaders,
+                      body: JSON.stringify({ message: `Unexpected login email: ${body.email}` }),
+                    });
+                    return;
+                  }
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({
+                      data: {
+                        token: 'demo-sim-token-demo-admin-id1',
+                        is_admin: 1,
+                        auth_data: 'demo-sim-jwt-demo-admin-id1',
+                      },
+                    }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/guest/comm/config' || pathname === '/user/comm/config') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({
+                      data: {
+                        currency: 'CNY',
+                        currency_symbol: '¥',
+                        is_email_verify: 0,
+                        is_invite_force: 0,
+                        email_whitelist_suffix: 0,
+                        is_recaptcha: 0,
+                        tos_url: '',
+                      },
+                    }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/checkLogin') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ data: { is_login: true, is_admin: true } }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/info') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({
+                      data: {
+                        id: 1,
+                        email: 'demo-admin@wonderx.preview',
+                        is_admin: 1,
+                        is_staff: 0,
+                        plan_id: 7,
+                        expired_at: 1797582352,
+                        discount: null,
+                        banned: 0,
+                        balance: 0,
+                        commission_balance: 0,
+                        transfer_enable: 1073741824000,
+                        u: 10737418240,
+                        d: 21474836480,
+                        traffic_reset: { available_credits: 0 },
+                        renewal_loyalty: {
+                          enabled: false,
+                          threshold_months: 12,
+                          grace_days: 30,
+                          progress_months: 0,
+                          remaining_months: 12,
+                          reward_available: false,
+                          reward_reserved: false,
+                          reward_discount_percent: null,
+                          reward_expires_at: null,
+                          discount_policy: 'original_price_no_stacking',
+                        },
+                      },
+                    }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/getSubscribe') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({
+                      data: {
+                        plan_id: 7,
+                        u: 10737418240,
+                        d: 21474836480,
+                        transfer_enable: 1073741824000,
+                        expired_at: 1797582352,
+                        subscribe_url: 'https://sub1.wonderx.link/api/v1/client/subscribe?token=demo_preview_only',
+                        reset_day: 15,
+                        allow_new_period: 0,
+                        plan: ultraPlan,
+                      },
+                    }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/notice/fetch') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ data: [], total: 0 }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/getStat') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ data: [0, 0, 0] }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/stat/getTrafficLog') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ data: [] }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/plan/fetch') {
+                  const hasId = q.has('id');
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ data: hasId ? ultraPlan : [ultraPlan] }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/order/preview') {
+                  await route.fulfill({
+                    status: 200,
+                    headers: corsHeaders,
+                    body: JSON.stringify({
+                      data: {
+                        preview_supported: true,
+                        plan_id: 7,
+                        period: 'year_price',
+                        renewal_discount_amount: 0,
+                      },
+                    }),
+                  });
+                  return;
+                }
+
+                if (pathname === '/user/coupon/check') {
+                  const body = parsePostBody(req);
+                  const code = String(body.code || '').trim().toUpperCase();
+                  if (code === 'SAVE15') {
+                    await route.fulfill({
+                      status: 200,
+                      headers: corsHeaders,
+                      body: JSON.stringify({
+                        data: {
+                          id: 90015,
+                          code: 'SAVE15',
+                          name: '演示 85 折券 (SAVE15)',
+                          type: 2,
+                          value: 15,
+                          pricing: {
+                            cycle_price: 206340,
+                            original_price: 217200,
+                            base_price: 217200,
+                            reverted_to_original: true,
+                            coupon_raw_discount: 32580,
+                            coupon_final_price: 184620,
+                            final_price: 184620,
+                            effective_discount: 21720,
+                            is_better_than_cycle: true,
+                          },
+                        },
+                      }),
+                    });
+                    return;
+                  }
+                  await route.fulfill({
+                    status: 400,
+                    headers: corsHeaders,
+                    body: JSON.stringify({ message: `Unknown test coupon: ${code}` }),
+                  });
+                  return;
+                }
+
+                await route.fulfill({
+                  status: 200,
+                  headers: corsHeaders,
+                  body: JSON.stringify({ data: [] }),
+                });
+              });
+
+              // 1. Open #/login and log in as demo-admin@wonderx.preview
+              latestAction = "Open login and log in as demo-admin wonderx preview";
+              await page.goto(`${baseUrl}/#/login`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await page.waitForSelector('#email', { timeout: 25000 });
+              await page.waitForSelector('[data-testid="loyalty-demo-capsule"]', { timeout: 20000 });
+              await page.fill('#email', 'demo-admin@wonderx.preview');
+              await page.fill('#password', 'DemoSimOnly_NoProdHit!1');
+              await page.click('button[type="submit"]');
+
+              // 2. Verify authenticated #/dashboard for demo-admin (is_admin=1, Plan 7 Ultra) and undisturbed default view
+              latestAction = "Verify authenticated dashboard for demo-admin is admin 1 Plan 7 Ultra and undist";
+              await page.waitForFunction(
+                () =>
+                  window.location.hash.startsWith('#/dashboard') &&
+                  localStorage.getItem('is_admin') === '1' &&
+                  (document.querySelector('#app')?.textContent || '').includes('𝙐𝙡𝙩𝙧𝙖'),
+                null,
+                { timeout: 25000 }
+              );
+              assert.equal(loginCapturedEmail, 'demo-admin@wonderx.preview', `round ${round}: login email mismatch`);
+              await page.waitForTimeout(400);
+              assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: default post-login open must NOT pop loyalty modal`);
+              assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: default post-login must NOT show loyalty banner when enabled=false`);
+
+              // 3. Click 1-click capsule -> 满12月弹窗, verify modal content, close, switch directly to 9/12进度 on dashboard, then reopen 满12月弹窗
+              latestAction = "Click 1-click capsule - 12 verify modal content close switch directly to 9 12 on";
+              await page.click('[data-testid="loyalty-switch-reward"]');
+              await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+              assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
+              const modalText = await page.locator('[data-testid="loyalty-banner"]').innerText();
+              assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
+              const is2nd = await page.evaluate(() => { const w = document.querySelector('.dashboard-container .welcome-card'); return Boolean(w && w.nextElementSibling === document.querySelector('[data-testid="loyalty-banner"]')); });
+              assert.ok(is2nd, `round ${round}: modal sheet style mismatch: ${String(is2nd)}`);
+              assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: dashboard must NOT show loyalty-banner`);
+
+              // no modal
+              await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
+              const dismissShopPopup = async () => {
+                await page.waitForTimeout(700);
+                const closeBtn = page.locator('dialog.shop-popup-layer[open] .popup-close-btn');
+                if (await closeBtn.count()) {
+                  await closeBtn.first().click();
+                  await page.waitForFunction(() => document.querySelectorAll('dialog.shop-popup-layer[open]').length === 0, null, { timeout: 10000 });
+                }
+              };
+              await page.click('[data-testid="loyalty-switch-progress"]');
+              await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 15000 });
+              await dismissShopPopup();
+              await page.click('[data-testid="loyalty-switch-reward"]');
+              await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 15000 });
+
+              // 4. Click 去续费 -> OrderConfirm for demo-admin's Plan 7 (Ultra)
+              latestAction = "Click - OrderConfirm for demo-admin s Plan 7 Ultra";
+              assert.equal(await page.getAttribute('[data-testid="loyalty-banner-toggle"]','aria-expanded'),'false'); await page.click('[data-testid="loyalty-banner-toggle"]'); await page.waitForTimeout(260); await page.click('[data-testid="loyalty-banner-renew-btn"]');
+              await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
+              const checkoutHash = await page.evaluate(() => window.location.hash);
+              assert.ok(checkoutHash.includes('/order-confirm') && checkoutHash.includes('id=7'), `round ${round}: unexpected checkout route ${checkoutHash}`);
+
+              // 4a. 1-Year (2063.40 -> 1954.80, -108.60)
+              latestAction = "1-Year 2063 40 - 1954 80 -108 60";
+              const yearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+              const yearDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+              const yearTotal = await page.locator('[data-testid="summary-total"]').innerText();
+              assert.ok(yearMsg.includes('已自动使用老用户 9 折') && yearMsg.includes('2063.40') && yearMsg.includes('1954.80'), `round ${round}: year msg=${yearMsg}`);
+              assert.ok(yearDiscount.includes('108.60') && yearTotal.includes('1954.80'), `round ${round}: year discount/total=${yearDiscount}/${yearTotal}`);
+
+              // 4b. Month (181.00 -> 162.90, -18.10)
+              latestAction = "Month 181 00 - 162 90 -18 10";
+              await page.locator('.period-card', { hasText: '181.00' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('162.90'), null, { timeout: 10000 });
+              const monthDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+              assert.ok(monthDiscount.includes('18.10'), `round ${round}: month discount=${monthDiscount}`);
+
+              // 4c. 2-Year (3909.60, already 9折 -> unconsumed)
+              latestAction = "2-Year 3909 60 already 9 - unconsumed";
+              await page.locator('.period-card', { hasText: '3909.60' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('3909.60'), null, { timeout: 10000 });
+              assert.equal(await page.locator('[data-testid="summary-discount"]').count(), 0, `round ${round}: 2-year must not consume reward`);
+
+              // 4d. Switch back to 1-Year, apply SAVE15 (1846.20) -> remove -> back to 1954.80
+              latestAction = "Switch back to 1-Year apply SAVE15 1846 20 - remove - back to 1954 80";
+              await page.locator('.period-card', { hasText: '2063.40' }).first().click();
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
+              await page.fill('.coupon-field', 'SAVE15');
+              await page.click('.btn-verify');
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1846.20'), null, { timeout: 10000 });
+              await page.click('.btn-remove-coupon');
+              await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
+
+              // 5. Capsule -> 9/12进度 on /shop
+              latestAction = "Capsule - 9 12 on shop";
+              await page.click('[data-testid="loyalty-switch-progress"]');
+              await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 });
+              await dismissShopPopup();
+              await page.click('[data-testid="loyalty-shop-anchor"]');
+              await page.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 });
+              await page.waitForTimeout(260);
+              const progModalCount = await page.locator('dialog.hark-dialog[open] [data-testid="loyalty-modal"]').count();
+              const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
+              const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
+              const progHash = await page.evaluate(() => window.location.hash);
+              assert.ok(progHash.startsWith('#/shop'), `round ${round}: progress mode must route to #/shop, got ${progHash}`);
+              assert.equal(progModalCount, 0, `round ${round}: progress mode must not open modal`);
+              assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
+
+              // 6. Capsule -> 正常 (stays logged in as demo-admin, removes loyalty banner)
+              latestAction = "Capsule - stays logged in as demo-admin removes loyalty banner";
+              await page.click('[data-testid="loyalty-switch-normal"]');
+              await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), null, { timeout: 15000 });
+              const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
+              const normalHash = await page.evaluate(() => window.location.hash);
+              assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as demo-admin`);
+              assert.ok((normalHash.startsWith('#/shop') || normalHash.startsWith('#/dashboard')) && !normalHash.includes('loyalty_demo='), `round ${round}: unexpected hash after normal reset: ${normalHash}`);
+
+              // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as demo-admin
+              latestAction = "Direct URL loyalty demo reward dashboard while logged in as demo-admin";
+              await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+              assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
+              assert.equal(orderSaveAttempted, false, `round ${round}: order/save must never be called`);
+              assert.equal(pageErrors.length, 0, `round ${round}: demo-admin flow pageErrors=${pageErrors.join('; ')}`);
+              await ctx.close();
+
+              // --- Flow 2: Unauthenticated direct popup link sanity check ---
+              const ctxDirect = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+              const pageDirect = await ctxDirect.newPage();
+              const directErrors = [];
+              pageDirect.on('pageerror', (e) => directErrors.push(cleanStack(e)));
+
+              await pageDirect.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await pageDirect.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+              assert.equal(directErrors.length, 0, `round ${round}: unauth direct link pageErrors=${directErrors.join('; ')}`);
+              await ctxDirect.close();
+              const ctxM = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
+              const pM = await ctxM.newPage(); const mErr = []; pM.on('pageerror', (e) => mErr.push(cleanStack(e)));
+              const rgb = (s) => (s || '').match(/\d+/g)?.map(Number) || [0,0,0];
+              const setT = async (m) => { await pM.evaluate((x) => localStorage.setItem('theme', x), m); await pM.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }); };
+              await pM.goto(baseUrl + '/?loyalty_demo=reward#/dashboard', { waitUntil: 'domcontentloaded', timeout: 45000 });
+              const mRes = {};
+              for (const mode of ['light', 'dark']) {
+                await setT(mode); await pM.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 }); await pM.waitForTimeout(250);
+                const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; return { hbg: getComputedStyle(document.documentElement).backgroundColor, wt: g('.welcome-card .card-title')?.color, cap: g('.loyalty-demo-capsule')?.backgroundColor, mod: document.querySelectorAll('dialog.hark-dialog[open]').length, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+                assert.ok(st.mod === 0 && !st.ox && st.hbg !== 'rgb(245, 247, 250)', 'dash ' + mode + ' ' + JSON.stringify(st));
+                if (mode === 'dark') { const [r,g,b] = rgb(st.wt); const [cr,cg,cb] = rgb(st.cap); assert.ok(r>=180&&g>=180&&b>=180, 'DARK dash title: '+st.wt); assert.ok(cr<90&&cg<90&&cb<90, 'DARK cap: '+st.cap); } if (mode === 'dark') { const colH = await pM.locator('[data-testid="loyalty-banner"]').evaluate((e) => Math.round(e.getBoundingClientRect().height)); assert.ok(colH <= 96, 'colH '+colH); await pM.click('[data-testid="loyalty-banner-toggle"]'); await pM.waitForTimeout(280); const exp = await pM.evaluate(() => { const b = document.querySelector('[data-testid="loyalty-banner"]')?.getBoundingClientRect(); const btn = document.querySelector('[data-testid="loyalty-banner-renew-btn"]')?.getBoundingClientRect(); return { bW: Math.round(b.width), btnW: Math.round(btn.width), bH: Math.round(b.height) }; }); assert.ok(exp.bH > colH + 30 && exp.btnW >= exp.bW - 40, 'exp '+JSON.stringify({colH,...exp})); st.colH = colH; st.exp = exp; }
+                mRes[mode] = st;
+              }
+              const mCap = await pM.evaluate(() => { const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect(); const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect(); return { capB: cap ? Math.round(cap.bottom) : null, navT: nav ? Math.round(nav.top) : null }; });
+              if (mCap.capB && mCap.navT) assert.ok(mCap.capB <= mCap.navT + 4, 'cap overlap ' + JSON.stringify(mCap));
+              await pM.goto(baseUrl + '/?loyalty_demo=progress#/shop', { waitUntil: 'domcontentloaded', timeout: 45000 });
+              const mShop = {};
+              for (const mode of ['light', 'dark']) {
+                await setT(mode); await pM.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 }); await pM.waitForTimeout(700);
+                const sb = pM.locator('dialog.shop-popup-layer[open] .popup-close-btn'); if (await sb.count()) { await sb.first().click(); await pM.waitForFunction(() => !document.querySelector('dialog.shop-popup-layer[open]'), null, { timeout: 10000 }); }
+                await pM.click('[data-testid="loyalty-shop-anchor"]'); await pM.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 }); await pM.waitForTimeout(260); const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; const btn = document.querySelector('[data-testid="loyalty-shop-anchor"]'); const br = btn?.getBoundingClientRect(); let dy = null; if (btn && br && btn.previousSibling && btn.previousSibling.firstChild) { const tn = btn.previousSibling.firstChild; const r = document.createRange(); const len = tn.textContent.length; r.setStart(tn, Math.max(0, len - 1)); r.setEnd(tn, len); const tr = r.getBoundingClientRect(); dy = Number(((br.top + br.height / 2) - (tr.top + tr.height / 2)).toFixed(2)); } return { dy, stT: g('.shop-container .welcome-card .card-title')?.color, pill: g('.shop-loyalty-drawer .loyalty-pill--progress')?.color, c: document.querySelector('[data-testid="loyalty-progress-counter"]')?.textContent?.trim(), w: document.querySelector('[data-testid="loyalty-progress-fill"]')?.style.width, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+                assert.ok(st.c && st.c.includes('9/12') && st.w === '75%' && !st.ox && (st.dy === null || Math.abs(st.dy) <= 1.8), 'shop ' + mode + ' ' + JSON.stringify(st));
+                if (mode === 'dark') { const [r,g,b] = rgb(st.stT); const [pr,pg,pb] = rgb(st.pill); assert.ok(r>=180&&g>=180&&b>=180, 'DARK shop title: '+st.stT); assert.ok(pr>=160&&pg>=160&&pb>=160, 'DARK pill: '+st.pill); }
+                mShop[mode] = st;
+              }
+              const mGeo = await pM.evaluate(async () => {
+                const sc = document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement;
+                sc.scrollTop = 40; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 40); window.dispatchEvent(new Event('scroll'));
+                await new Promise((r) => setTimeout(r, 120));
+                sc.scrollTop = 100; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 100); window.dispatchEvent(new Event('scroll'));
+                await new Promise((r) => setTimeout(r, 350));
+                return { hid: Boolean(document.querySelector('.site-logo')?.classList.contains('mobile-nav-hidden')), sy: Math.round(window.scrollY || sc.scrollTop), sh: sc.scrollHeight };
+              });
+              assert.equal(mGeo.hid, true, 'topbar ' + JSON.stringify(mGeo));
+              assert.equal(mErr.length, 0, 'mErr ' + mErr.join(';'));
+              console.log(JSON.stringify({ event: 'MOBILE_390_COLOR_PASS', round, mRes, mCap, mGeo, mShop }));
+              await ctxM.close();
+
+
+              console.log(JSON.stringify({
+                event: 'HARK_DEMO_DEMO_ADMIN_E2E_PASS',
+                round,
+                deploy_id: deployId,
+                demo_url: baseUrl,
+                account: 'demo-admin@wonderx.preview (id=1, is_admin=1, plan_id=7 Ultra)',
+                auth_mode: 'simulated_e2e_route_no_prod_hit',
+                default_post_login_modal_count: 0,
+                capsule_1click_modal_open: true,
+                capsule_reopen_after_close: true,
+                authenticated_direct_url_modal_open: true,
+                unauthenticated_direct_url_modal_open: true,
+                year_price: '2063.40 -> 1954.80 (-108.60)',
+                month_price: '181.00 -> 162.90 (-18.10)',
+                two_year_price: '3909.60 (unconsumed)',
+                coupon_switch_SAVE15: '1846.20 (-217.20) -> remove -> 1954.80',
+                progress_bar: `${progCounter.trim()} (${progWidth})`,
+                capsule_normal_reset_logged_in: true,
+                order_save_called: false,
+              }));
+            }
+          } finally {
+            await browser.close();
+          }
+          EOF
+          node /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+
+      - name: Verify holiday, keyboard, iOS and notice on the live Hark DEMO (3 rounds per browser)
+        timeout-minutes: 19
+        if: ${{ inputs.verify_notice_rebound }}
+        env:
+          WINTER_ONLINE: ${{ inputs.verify_winter }}
+          NOTICE_ONLINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: |
+          set -euo pipefail
+          umask 077
+          exec 3>&1
+          exec >"$RUNNER_TEMP/hark-historical-online.local.log" 2>&1
+          mkdir -p "$RUNNER_TEMP/ez-faq-playwright"
+          ln -sfn /tmp/pw-hark-e2e/node_modules "$RUNNER_TEMP/ez-faq-playwright/node_modules"
+          cp notice-ci/.github/workflows/deploy-demo-vercel.yml "$RUNNER_TEMP/notice-deploy-workflow.yml"
+          printf '%s  %s\n' 'eb50618ad8d07c8aef3b619a6c63628a4979695e5ee39a529fca37a2e3e031be' notice-ci/ci/smoke-hark-real-announcement-original.cjs | sha256sum --status --strict -c
+          node notice-ci/ci/smoke-hark-notice-route.cjs
+          for engine in chromium webkit; do
+            if ENGINE="$engine" node notice-ci/ci/smoke-hark-real-announcement-original.cjs; then
+              printf 'DEMO_HISTORIC_NOTICES engine=%s exit=0\n' "$engine" >&3
+            else
+              printf 'DEMO_HISTORIC_NOTICES engine=%s exit=1\n' "$engine" >&3
+              exit 1
+            fi
+          done
+
+      - name: Repeat native live WebKit QR keyboard open, Escape and return with both motion modes
+        timeout-minutes: 8
+        if: ${{ inputs.verify_winter }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: |
+          set -euo pipefail
+          QR_LOCAL_ROUNDS=12 QR_LOCAL_EXPECT_PATCH=1 node notice-ci/ci/smoke-hark-qr-focus-pressure.cjs
+          QR_LOCAL_CASE=mixed QR_LOCAL_ROUNDS=6 QR_LOCAL_EXPECT_PATCH=1 node notice-ci/ci/smoke-hark-qr-focus-pressure.cjs
+
+      - name: Verify live dashboard composition in both themes at six widths (Chromium and WebKit)
+        timeout-minutes: 22
+        if: ${{ inputs.verify_winter }}
+        env:
+          NOTICE_ONLINE: '1'
+          NOTICE_BASE_URL: ${{ inputs.demo_url }}
+          NOTICE_PLAYWRIGHT: /tmp/pw-hark-e2e/node_modules/playwright
+          NOTICE_DEPLOY_WORKFLOW: ${{ github.workspace }}/notice-ci/.github/workflows/deploy-demo-vercel.yml
+        run: node notice-ci/ci/smoke-hark-winter-composition.cjs
+
+      - name: Upload mobile visual screenshots
+        if: ${{ false }} # Recovery branch never exposes visual artifacts.
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-visual-shots-${{ github.run_id }}
+          path: /tmp/pw-hark-e2e/shots/*.png
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Roll back DEMO alias if any deployment acceptance step failed
+        if: ${{ always() && (failure() || cancelled()) && steps.previous.outputs.deployment_id != '' && steps.deploy.outputs.deploy_id != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.deployment_id }}
+          FAILED_DEPLOYMENT_ID: ${{ steps.deploy.outputs.deploy_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import json, os, time, urllib.error, urllib.request
+          alias="ez1105-hark-demo.vercel.app"
+          proj=os.environ["PROJ_ID"]
+          previous=os.environ["PREVIOUS_DEPLOYMENT_ID"]
+          failed=os.environ["FAILED_DEPLOYMENT_ID"]
+          assert proj=="prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS" and previous!=failed, "Refusing a rollback outside the fixed Hark project"
+          headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"}
+          def read(did):
+              req=urllib.request.Request(f"https://api.vercel.com/v13/deployments/{did}", headers=headers)
+              for attempt in range(1,4):
+                  try:
+                      with urllib.request.urlopen(req, timeout=12) as response:
+                          obj=json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      if exc.code not in (408,429,500,502,503,504) or attempt==3: raise
+                  except (urllib.error.URLError,TimeoutError,OSError):
+                      if attempt==3: raise
+                  else:
+                      assert (obj.get("projectId") or (obj.get("project") or {}).get("id"))==proj, "Hark rollback read returned a different project"
+                      return obj
+                  time.sleep(attempt)
+          def identity(obj):
+              return obj.get("id") or obj.get("uid")
+          active=identity(read(alias))
+          if active!=failed:
+              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active}",flush=True)
+              raise SystemExit(0)
+          old=read(previous)
+          assert identity(old)==previous and (old.get("readyState") or old.get("state"))=="READY", "Hark rollback target is not the verified READY build"
+          assert old.get("target")=="production", "Hark rollback target not in the DEMO project's stable environment"
+          active=identity(read(alias))
+          if active!=failed:
+              print(f"DEMO_ROLLBACK_NOT_NEEDED active={active}",flush=True)
+              raise SystemExit(0)
+          req=urllib.request.Request(f"https://api.vercel.com/v2/deployments/{previous}/aliases",
+              data=json.dumps({"alias":alias}).encode("utf-8"), method="POST",
+              headers={**headers,"Content-Type":"application/json","Accept":"application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=40) as response:
+                  result=json.loads(response.read().decode("utf-8"))
+                  assert result.get("alias")==alias, "Unexpected rollback alias response"
+          except urllib.error.HTTPError as exc:
+              if exc.code not in (408,409,429,500,502,503,504): raise
+              print(f"DEMO_ROLLBACK_WRITE_UNCERTAIN kind=http-{exc.code}; reading alias only",flush=True)
+          except (urllib.error.URLError,TimeoutError,OSError,ValueError,AssertionError):
+              print("DEMO_ROLLBACK_WRITE_UNCERTAIN kind=transport-or-response; reading alias only",flush=True)
+          for attempt in range(6):
+              active=identity(read(alias))
+              if active==previous:
+                  print(f"DEMO_ROLLBACK_ALIAS={alias} deployment={previous} previous={failed}",flush=True)
+                  break
+              assert active==failed, "Another release moved the fixed alias; no further rollback write"
+              time.sleep(2)
+          else:
+              raise RuntimeError("Rollback outcome unconfirmed; no second rollback POST")
+          PYEOF
