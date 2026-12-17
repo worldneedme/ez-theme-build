@@ -75,6 +75,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 78
     steps:
+      - name: Refuse debug on temporary public deployment
+        if: runner.debug == '1'
+        run: exit 72
       - name: Checkout private dist branch
         if: ${{ inputs.artifact_run_id == '' }}
         uses: actions/checkout@v4

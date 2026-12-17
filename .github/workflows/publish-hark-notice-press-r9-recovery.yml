@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Refuse debug on temporary public deployment
+        if: runner.debug == '1'
+        run: exit 72
       - name: Checkout only the frozen recovery commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -36,10 +39,10 @@ jobs:
           test "$GITHUB_SHA" = "$APPROVED_TRIGGER"
           test "$BEFORE" = "$APPROVED_CONTROL"
           test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE"
-          test "$(git rev-list --parents -n1 "$BEFORE")" = "$BEFORE 453bff5dc7ef80bfb25fdaf68a6c76897215c176"
+          test "$(git rev-list --parents -n1 "$BEFORE")" = "$BEFORE 5b455363b2ad72362ed4a6c11e1b5a1c01b05b71"
           test "$(git diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-notice-press-r9-recovery.request'
           cmp -s <(printf '%s\n' '6218baaf2326050b1d136f911d308fc84d4073e6') ci/hark-demo-notice-press-r9-recovery.request
-          printf '%s  %s\n' '9251a976b8c60415b1404db8ef143a140ffc05e88d1d80d58bbb3f625bac3985' '.github/workflows/deploy-hark-notice-press-r9-recovery-exact.yml' | sha256sum --status --strict -c
+          printf '%s  %s\n' '0aadd71bbf921f84f361fbcb003b96a1ec16d91772e7469d5941b65502904862' '.github/workflows/deploy-hark-notice-press-r9-recovery-exact.yml' | sha256sum --status --strict -c
           printf '%s  %s\n' '8bcbbdb757bb10673e62b104909a4c69b8cb067f055e05dd5427c55a75a5e00f' 'ci/hark-demo-legacy-fixture-scope.sha256' | sha256sum --status --strict -c
           sha256sum --status --strict -c ci/hark-demo-legacy-fixture-scope.sha256
   recover-fixed-demo:
