@@ -25,7 +25,7 @@ jobs:
       DEMO_SOURCE: '062d741bb4ef1127dfc75df01e55941fd84ea440'
       DEMO_BASE: '6218baaf2326050b1d136f911d308fc84d4073e6'
       DEMO_SCOPE_SHA: '46302c8d6621cfa1416d6db3d449312e4cef104d3d593a19e2ee391f992f1a80'
-      DEMO_FIXTURE_SHA: '2a6d724a12b112aead59b8415a5e22ec95cbd0b966d500b7dd148f258ddba773'
+      DEMO_FIXTURE_SHA: 'd52edad666103be9618250d34e5880fb16e1cf79baaea0c6861adbc501946f89'
     name: Build & 3-Round Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -60,7 +60,7 @@ jobs:
           test "$GITHUB_SHA" = "$APPROVED_TRIGGER" || gate_fail 'approved_marker_mismatch'
           test "$BEFORE" = "$APPROVED_CONTROL" || gate_fail 'approved_control_mismatch'
           test "$(git -C ez-theme-build rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $BEFORE" || gate_fail 'marker_parent_mismatch'
-          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE e5c22c597037e455bff5d9d1dc97afad42f43469" || gate_fail 'control_parent_mismatch'
+          test "$(git -C ez-theme-build rev-list --parents -n1 "$BEFORE")" = "$BEFORE 603f948812c7f778e3305842dc10139263b8dd46" || gate_fail 'control_parent_mismatch'
           test "$(git -C ez-theme-build diff --name-status --no-renames "$BEFORE" HEAD)" = $'A\tci/hark-demo-micro-v1.request' || gate_fail 'marker_scope_mismatch'
           cmp -s <(printf '%s\n' "$DEMO_SOURCE") ez-theme-build/ci/hark-demo-micro-v1.request || gate_fail 'marker_source_mismatch'
           test "$DEMO_SOURCE" != "$DEMO_BASE" || gate_fail 'superseded_product'

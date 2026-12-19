@@ -180,6 +180,19 @@ const microMain=async()=>{
             await p.waitForFunction(()=>document.querySelector('.import-card button.copy-action')?.dataset.ezReceipt==='idle',null,{timeout:8000});
             await p.evaluate(()=>{
               window.__copyFailureCalls=0;
+              // Observe the actual live role before the injected failure. An alert can
+              // appear and expire between browser command roundtrips in slow WebKit.
+              const preceding=new WeakSet(document.querySelectorAll('.toast-error [role="alert"]'));
+              window.__newFailureAlert=false;
+              const watch=new MutationObserver(()=>{
+                for(const e of document.querySelectorAll('.toast-error [role="alert"]')){
+                  if(!preceding.has(e)&&e.textContent?.trim()&&getComputedStyle(e).display!=='none'){
+                    window.__newFailureAlert=true;watch.disconnect();break;
+                  }
+                }
+              });
+              watch.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','role']});
+
               Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText(){
                 window.__copyFailureCalls++;return Promise.reject(new Error('synthetic clipboard failure'));
               }}});
@@ -190,15 +203,24 @@ const microMain=async()=>{
             await p.waitForFunction(()=>window.__copyFailureCalls===1 && document.querySelector('.import-card button.copy-action')?.dataset.ezReceipt==='idle');
             assert.equal(await btn.locator('.ez-micro-receipt-icon').count(),0,'failed copy cannot look successful');
             await p.locator('.import-card .close-btn').click();
-            const tg=p.locator('.static-layout .theme-toggle:visible').first();
-            if(!touch || await tg.count()){
+            await p.locator('.import-card').waitFor({state:'hidden'});
+            // The just-validated transient error toast intentionally remains visible
+            // over the mobile toolbar; verify the next distinct action after it clears.
+            await p.waitForFunction(()=>window.__newFailureAlert===true,null,{timeout:8500});
+            // Let the real transient alert expire, without hovering it.
+            await p.locator('.toast-error').waitFor({state:'hidden',timeout:8500});
+            // Distinct scenario: start a clean authenticated context with no prior toast,
+            // no import sheet, and the same device viewport. Use a genuine pointer input.
+            const [themeCtx,themePage]=await open(b,site.base,{viewport:{width,height},isMobile:touch,hasTouch:touch,fixtureInitialTheme:touch?'dark':'light',fixtureEntrySearch:'christmas=1'},true);
+            try{
+              const tg=themePage.locator('.top-toolbar .theme-toggle:visible').first();
               await tg.waitFor({state:'visible'});
               assert(await tg.evaluate(e=>e.classList.contains('ez-micro-press')));
-              const dark=await p.evaluate(()=>document.documentElement.classList.contains('dark-theme'));
-              await tg.click();
-              await p.waitForFunction(d=>document.documentElement.classList.contains('dark-theme')!==d,dark);
-            }
-            console.log(`DEMO_MICRO_BROWSER engine=${engine} viewport=${width}x${height} copy=pending-success-idle+failure-no-success pass`);
+              const dark=await themePage.evaluate(()=>document.documentElement.classList.contains('dark-theme'));
+              if(touch)await tg.tap();else await tg.click();
+              await themePage.waitForFunction(d=>document.documentElement.classList.contains('dark-theme')!==d,dark);
+            }finally{await themeCtx.close();}
+            console.log(`DEMO_MICRO_BROWSER engine=${engine} viewport=${width}x${height} copy=pending-success-idle+failure-no-success toast=expired theme=changed pass`);
           }finally{await ctx.close();}
         }
       }finally{await b.close();}

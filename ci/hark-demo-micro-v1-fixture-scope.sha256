@@ -16,5 +16,5 @@ eb50618ad8d07c8aef3b619a6c63628a4979695e5ee39a529fca37a2e3e031be  ci/smoke-hark-
 3050b2ef396194b11756a235dd26b7e99a6e00794f049e81e37a23f632951736  ci/smoke-hark-winter-composition.cjs
 917a73fa28005a2ba3650477b926823de06d21b54d0a63fa6d2d4366827c556f  ci/hark-winter-diagnostics.cjs
 7f46acf71f26491707df0e4e8b930e6f75196628e5e4bc2c14f01b920e54a4fe  ci/check-hark-demo-micro-source.py
-038710b36a2a8aa7b11d0a6ee548b69e5088a70bffd7f69ae01190e7e2c1963d  ci/smoke-hark-micro-v1.cjs
+88a0eebbc5d97034f890f9c2d61853dbfbe8977c8655e4eb9f84cf9c45c5ddd2  ci/smoke-hark-micro-v1.cjs
 3523bf3df941edee2f3ffc04004d7bed7a8cbd9fcd1dade200e331db3c5dd75b  .github/workflows/deploy-hark-micro-v1-exact.yml
