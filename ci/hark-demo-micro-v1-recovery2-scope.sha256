@@ -1,0 +1,5 @@
+242a36bfb0c932d8afce851fe3b4fed89f37aa1cf05becd83ec5f493e78b2ae9  .github/workflows/deploy-hark-micro-v1-recovery2-exact.yml
+40389298b7294597b04ff8697195a807e279e04e4c9b60956093c8f8677aad6e  ci/smoke-hark-notice-route-recovery2.cjs
+154210a416fda2477e35e45564aec70b84b980c3c7f338527af9c38692a01708  ci/smoke-hark-real-announcement-recovery2.cjs
+f8c5a607a918f69c0b58dda0271ef0e29a48ba6a935427bf1ed31af2a7863b77  ci/verify-hark-demo-micro-v1-recovery.py
+aba7ededcc8173afb3c63c8bdd2185810f4f6c858c5b8c97eb05171b7b5fe2f7  ci/verify-hark-demo-micro-v1-recovery2-receipt.py
