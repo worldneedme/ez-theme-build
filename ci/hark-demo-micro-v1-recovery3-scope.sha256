@@ -1,0 +1,3 @@
+0689d27bd9fcd6ae14d6af7f9ed8a022405b27f10ea142db688f0b336ef17e0d  .github/workflows/recover3-hark-demo-micro-v1.yml
+8bdb1e4d201d44c36ba47c010b6518beefcf34dbe82f8868e7f1b286feed2dec  .github/workflows/deploy-hark-micro-v1-recovery3-exact.yml
+06d91f55f57adc628e0d6aad2c010245947fa923e9d3aa98f71e138d4f2f68b7  ci/fetch-hark-demo-historical-job.py
