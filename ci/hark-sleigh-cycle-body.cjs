@@ -54,7 +54,9 @@
    const [ctx,p]=await open(browser,site.base,{fixtureEntrySearch:'christmas=0',fixtureInitialTheme:'light',
       viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'no-preference'},true);
    try{
-     await p.locator('.winter-snow-origin.is-active .winter-snow-scenery').waitFor({state:'visible'});
+     await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible',timeout:10000});
+     assert.equal(new URL(p.url()).searchParams.get('christmas'),'0');
+     await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
      assert.equal(await p.locator('.winter-paper-sleigh-track').count(),0);
      console.log('HARK_SLEIGH_LOOP engine='+which+' mode=ordinary no_christmas_loop=1 result=pass');
    }finally{await ctx.close()}
