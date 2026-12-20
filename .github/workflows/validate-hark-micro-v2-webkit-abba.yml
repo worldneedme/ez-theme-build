@@ -1,0 +1,117 @@
+name: EZ V2 WebKit R9 vs V2 ABBA (NO DEPLOY)
+on:
+  push:
+    branches: [ci/hark-micro-v2-webkit-diag-20261220]
+    paths: [ci/hark-micro-v2-webkit-abba.request]
+permissions: {}
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_MICRO_V2_WEBKIT_ABBA_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_MICRO_V2_WEBKIT_ABBA_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-webkit-abba.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  webkit-diagnostic:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions: { contents: read }
+    env:
+      HARK_PARITY_ENGINE: webkit
+      GATE_START: ${{ needs.admission.outputs.start }}
+      GATE_END: ${{ needs.admission.outputs.end }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Recheck exact approval independently before any secret step
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_MICRO_V2_WEBKIT_ABBA_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_MICRO_V2_WEBKIT_ABBA_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          test "$HARK_PARITY_ENGINE" = webkit
+          bash ci/hark-admit-webkit-abba.sh
+          bash ci/hark-parity-budget.sh >/dev/null
+      - name: Validate existing read-only key identity without printing it
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          bash ci/hark-parity-fingerprint.sh
+      - name: Checkout only the immutable DIST input, not parent source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          fetch-depth: 1
+          path: .ez-webkit-diag-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout only pinned R9 DIST comparator
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 21ee04dca0ed4b222d2f2102b96ced5a9f95c01d
+          fetch-depth: 1
+          path: .ez-webkit-r9-abba-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify LOCAL QA provenance and all 413 artifact files
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if git -C .ez-webkit-diag-private config --local --get core.sshCommand >/dev/null 2>&1 ||
+             git -C .ez-webkit-diag-private config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          bash ci/hark-verify-webkit-diag-bundle.sh
+          bash ci/hark-install-notice-diag-fixture.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision exact engine inside shared time
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/ez-faq-playwright"
+          mkdir -m 700 -- "$d"
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$RUNNER_TEMP/ez-npm-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=node-browser-package result=fail\n'; exit 1; }
+          node - "$d" <<'JS'
+          const assert=require('node:assert/strict');
+          const base=process.argv[2]+'/node_modules/';
+          assert.equal(require(base+'playwright/package.json').version,'1.56.1');
+          const browsers=require(base+'playwright-core/browsers.json').browsers;
+          assert.equal(browsers.find(x=>x.name==='webkit').revision,'2215');
+          JS
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" "$d/node_modules/.bin/playwright" install --with-deps "$HARK_PARITY_ENGINE" >"$RUNNER_TEMP/ez-browser-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=browser-install result=fail\n'; exit 1; }
+      - name: One scoped WebKit frame diagnostic, no deploy or release approval
+        id: run
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          python3 ci/hark-run-webkit-abba.py
