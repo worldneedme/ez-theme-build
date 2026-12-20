@@ -27,8 +27,8 @@ jobs:
         with: { fetch-depth: 3, persist-credentials: false }
       - name: Recheck exact approval independently before any secret step
         env:
-          APPROVED_CONTROL: ${{ vars.HARK_HEADER_SLEIGH_FULL_APPROVED_CONTROL_SHA }}
-          APPROVED_TRIGGER: ${{ vars.HARK_HEADER_SLEIGH_FULL_APPROVED_TRIGGER_SHA }}
+          APPROVED_CONTROL: ${{ vars.HARK_HEADER_SLEIGH_RETRY_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_HEADER_SLEIGH_RETRY_APPROVED_TRIGGER_SHA }}
         run: |
           set -euo pipefail
           case "$HARK_PARITY_ENGINE" in chromium|webkit) ;; *) exit 78;; esac

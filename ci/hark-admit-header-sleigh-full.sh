@@ -3,13 +3,13 @@ set -euo pipefail
 export LC_ALL=C
 die(){ printf 'HARK_PARITY_ADMISSION result=fail stage=%s\n' "$1"; exit 1; }
 repo=worldneedme/ez-theme-build
-ref=refs/heads/ci/hark-header-sleigh-20261220
-marker=ci/hark-header-sleigh-full.request
+ref=refs/heads/ci/hark-header-sleigh-retry-20261220
+marker=ci/hark-header-sleigh-retry.request
 [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == "$ref" &&
    "$GITHUB_EVENT_NAME" == push && "$GITHUB_ACTOR" == worldneedme &&
    "$GITHUB_TRIGGERING_ACTOR" == worldneedme &&
    "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_NUMBER" == 1 &&
-   "$GITHUB_WORKFLOW_REF" == "$repo/.github/workflows/validate-hark-header-sleigh-full.yml@$ref" && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]] || die metadata
+   "$GITHUB_WORKFLOW_REF" == "$repo/.github/workflows/validate-hark-header-sleigh-retry.yml@$ref" && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]] || die metadata
 [[ "$APPROVED_CONTROL" =~ ^[a-f0-9]{40}$ && "$APPROVED_TRIGGER" =~ ^[a-f0-9]{40}$ &&
    "$APPROVED_CONTROL" != "$APPROVED_TRIGGER" && "$GITHUB_SHA" == "$APPROVED_TRIGGER" ]] || die approval
 jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --arg f "$ref" '
@@ -19,6 +19,6 @@ jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --
 [[ "$(git rev-parse HEAD)" == "$APPROVED_TRIGGER" ]] || die checkout
 [[ "$(git rev-list --parents -n1 "$APPROVED_TRIGGER")" == "$APPROVED_TRIGGER $APPROVED_CONTROL" ]] || die ancestry
 [[ "$(git diff-tree --no-commit-id --name-status --no-renames -r "$APPROVED_CONTROL" "$APPROVED_TRIGGER")" == "A"$'\t'"$marker" ]] || die diff
-[[ "$(git cat-file -s "$APPROVED_TRIGGER:$marker")" == 84 ]] || die marker
-cmp -s "$marker" <(printf '%s\n' 'spec=hark-header-sleigh-full-20261220' 'mode=hosted-build-no-deploy' 'candidate=baff413') || die marker
+[[ "$(git cat-file -s "$APPROVED_TRIGGER:$marker")" == 85 ]] || die marker
+cmp -s "$marker" <(printf '%s\n' 'spec=hark-header-sleigh-retry-20261220' 'mode=hosted-build-no-deploy' 'candidate=baff413') || die marker
 printf 'HARK_PARITY_ADMISSION result=pass\n'

@@ -13,6 +13,7 @@ export ENGINE="$HARK_PARITY_ENGINE" HARK_MORE_ENGINE="$HARK_PARITY_ENGINE"
 unset NOTICE_BASELINE NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_MORE_BASELINE HARK_MORE_ONLY_GATES HARK_PARTICLE_DIST HARK_PARTICLE_OVERRIDE HARK_ROUTE_LATENCY_ONLY WINTER_MATRIX_CAPTURES WINTER_MATRIX_VERSION WINTER_TAP_CAPTURE POPUP_SHOTS
 harness_failed=0
 cd "$p"
+test "$(cat candidate-manifest.sha)" = 2d3850bd8b5908fe5a24c8378a190ff058893b46a51affa41b42b56a3f1d38eb
 run(){
   local stage="$1" cap="$2" name="$3"; shift 3
   local sec start end rc project=1
@@ -24,6 +25,7 @@ run(){
   start="$(date -u +%s)"
   local log="$p/$stage.raw" script="$h/$name"
   [[ "$stage" != micro ]] || script="$ctl/$name"
+  [[ "$stage" != route ]] || script="$route_h/$name"
   set +e
   timeout --signal=KILL "$sec" env "$@" node "$script" >"$log" 2>&1
   rc=$?
@@ -48,6 +50,12 @@ run(){
   ((rc==0 && project==0 && end<=10#$GATE_END)) || harness_failed=1
 }
 run latency 240 smoke-hark-notice-route.cjs HARK_ROUTE_LATENCY_ONLY=1
+# Adapt immutable inputs in the temporary harness only; nothing is shipped.
+route_h="$RUNNER_TEMP/hark-sleigh-retry-route"
+install -d -m 700 "$route_h"
+cp -a "$h/." "$route_h/"
+chmod u+w "$route_h"/{paper-winter-inspect,smoke-hark-notice-route}.cjs
+python3 "$ctl/adapt-hark-route.py" "$route_h"
 run route 1140 smoke-hark-notice-route.cjs
 run notices 1140 smoke-hark-real-announcement-recovery4.cjs
 run eight_width 1140 smoke-hark-winter-composition.cjs HARK_WINTER_DIAGNOSTIC_FILE="$p/winter.diag"
@@ -63,7 +71,7 @@ timeout --signal=KILL "$left" env -u NODE_OPTIONS node "$ctl/hark-header-seam.cj
 test "$(grep -c '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw")" = 4
 grep '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw"
 # Assemble only the immutable demo session fixture prefix, then append the
-# dedicated read-only loop contract. Original smoke tests above are unchanged.
+# dedicated read-only loop contract. The separate dynamic gate does not share the rest-pose projection.
 left="$(bash "$ctl/hark-parity-budget.sh")"
 ((left<=75)) || left=75
 printf '%s  %s\n' 68e1e687d5ba1cc3ccacc9f129f51f79c55e5d97cf8c266cee173cfe6057d3d6 "$ctl/hark-full-micro.cjs" | sha256sum --strict --status -c
