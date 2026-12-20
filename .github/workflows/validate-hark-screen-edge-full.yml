@@ -1,0 +1,66 @@
+name: Hark screen-edge sleigh and header full browser acceptance (NO DEPLOY)
+on:
+  push:
+    branches: [ci/hark-screen-edge-20261220]
+    paths: [ci/hark-screen-edge-full.request]
+permissions: {}
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_SCREEN_EDGE_FULL_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SCREEN_EDGE_FULL_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-screen-edge-full.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  chromium:
+    needs: admission
+    uses: ./.github/workflows/hark-screen-edge-full-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit:
+    needs: admission
+    uses: ./.github/workflows/hark-screen-edge-full-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  verdict:
+    if: ${{ always() }}
+    needs: [admission, chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - env:
+          ADMIT_RESULT: ${{ needs.admission.result }}
+          CHROMIUM_RESULT: ${{ needs.chromium.result }}
+          WEBKIT_RESULT: ${{ needs.webkit.result }}
+          CHROMIUM_PROOF: ${{ needs.chromium.outputs.proof }}
+          WEBKIT_PROOF: ${{ needs.webkit.outputs.proof }}
+          GATE_START: ${{ needs.admission.outputs.start }}
+          GATE_END: ${{ needs.admission.outputs.end }}
+        run: |
+          set -euo pipefail
+          python3 ci/hark-screen-edge-aggregate.py

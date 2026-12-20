@@ -1,0 +1,179 @@
+// Appended to the immutable Hark fixture prefix. Never logs user/business data or writes.
+(async()=>{
+ const which=process.env.HARK_PARITY_ENGINE||process.env.ENGINE;
+ assert(['chromium','webkit'].includes(which),'unsupported engine');
+ const site=await serve();
+ const browser=await ({chromium,webkit})[which].launch();
+ const moving='.winter-snow-origin.is-paper-holiday.is-active .winter-paper-sleigh-track';
+ const name='wxPaperSleighWestToEast';
+ const viewportSelector='.winter-paper-sleigh-viewport';
+ try {
+  const profiles=[[320,700,'light'],[390,844,'dark'],[1440,900,'light']];
+  for (const [width,height,theme] of profiles) {
+   const touch=width<=640;
+   const [ctx,p]=await open(browser,site.base,{fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,
+     viewport:{width,height},colorScheme:theme,hasTouch:touch,isMobile:touch,reducedMotion:'no-preference'},true);
+   try{
+    const track=p.locator(moving);
+    await track.locator('img.winter-scene-sleigh').waitFor({state:'visible'});
+    await p.waitForFunction(({moving,name})=>{
+     const e=document.querySelector(moving), h=e?.querySelector('img.winter-scene-sleigh');
+     return h?.complete&&h.naturalWidth===220&&e.getAnimations().some(a=>a.animationName===name&&a.playState==='running');
+    },{moving,name},{timeout:8000});
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await p.waitForFunction(moving=>{
+     const e=document.querySelector(moving);return !!e&&e.getAnimations().length===0;
+    },moving,{timeout:4500});
+    const idle=await track.evaluate(async e=>{
+     const c=e.closest('.winter-snow-scenery').getBoundingClientRect(), hero=e.querySelector('img');
+     const rect=()=>{const r=hero.getBoundingClientRect();return {l:r.left,t:r.top,w:r.width};};
+     const before=rect();
+     const start=performance.now();
+     while(performance.now()-start<60)await new Promise(r=>requestAnimationFrame(r));
+     const after=rect(), style=getComputedStyle(e);
+     return {center:(after.l+after.w/2-c.left)/c.width,unchanged:Math.abs(before.l-after.l)<.2&&Math.abs(before.t-after.t)<.2,
+      opacity:Number(style.opacity),transform:style.transform,inert:style.pointerEvents==='none'};
+    });
+    assert(idle.center>.49&&idle.center<.55&&idle.unchanged&&idle.opacity===1&&idle.transform==='none'&&idle.inert,
+      'reduced motion displays the original static pose');
+    // Exercise the real media preference while CSS still owns animation state;
+    // WAAPI pause/play used later for deterministic probing is deliberately isolated.
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    await p.waitForFunction(({moving,name})=>{
+     const e=document.querySelector(moving);
+     return !!e&&e.getAnimations().some(a=>a.animationName===name&&a.playState==='running');
+    },{moving,name},{timeout:4500});
+    const proof=await track.evaluate(async (e,{name,viewportSelector})=>{
+     const a=e.getAnimations().find(a=>a.animationName===name), clip=e.closest(viewportSelector);
+     const hero=e.querySelector('img.winter-scene-sleigh'), shadow=e.querySelector('.winter-paper-shadow');
+     const origin=e.closest('.winter-snow-origin'), scenery=e.closest('.winter-snow-scenery');
+     if(!a||!clip||!hero?.complete||!shadow||!origin||!scenery)throw Error('missing actual scene, artwork or dedicated clip');
+     await hero.decode();
+     const timing=a.effect.getTiming(), d=Number(timing.duration);
+     if(!Number.isFinite(d)||d<=0)throw Error('invalid animation duration');
+     const next=()=>new Promise(r=>requestAnimationFrame(r));
+     const point=()=>{
+      const h=hero.getBoundingClientRect(), s=shadow.getBoundingClientRect(), c=clip.getBoundingClientRect();
+      const l=Math.min(h.left,s.left), r=Math.max(h.right,s.right);
+      const top=Math.min(h.top,s.top), bottom=Math.max(h.bottom,s.bottom);
+      const cs=getComputedStyle(e), hs=getComputedStyle(hero), ss=getComputedStyle(shadow);
+      return {l:l-c.left,r:r-c.left,top,bottom,hL:h.left-c.left,hR:h.right-c.left,
+       visible:Math.max(0,Math.min(r,c.right)-Math.max(l,c.left)),sprite:Math.max(0,Math.min(h.right,c.right)-Math.max(h.left,c.left)),
+       opacity:Number(cs.opacity),heroOpacity:Number(hs.opacity),shown:[cs,hs,ss].every(x=>x.visibility==='visible'&&x.display!=='none')};
+     };
+     const c=clip.getBoundingClientRect(), sc=scenery.getBoundingClientRect();
+     const css=getComputedStyle(clip), trackCss=getComputedStyle(e), shadowCss=getComputedStyle(shadow);
+     // Independently derive the visible web content bounds. Omit the new
+     // sleigh clip itself: a narrow on-card clip must not self-validate.
+     const pageW=document.documentElement.clientWidth;
+     let expectedL=0, expectedR=pageW;
+     let narrowInsideScene=false;
+     for(let n=clip.parentElement;n;n=n.parentElement){
+      if(!/^(hidden|clip|auto|scroll|overlay)$/.test(getComputedStyle(n).overflowX))continue;
+      const r=n.getBoundingClientRect(), l=r.left+n.clientLeft, right=l+n.clientWidth;
+      const newL=Math.max(expectedL,l), newR=Math.min(expectedR,right);
+      if((newL>expectedL+1||newR<expectedR-1)&&
+         (n.matches('.winter-paper-scene,.winter-snow-cap-wrap,.winter-snow-anchor,.winter-snow-origin')||
+          n===origin.parentElement&&n.matches('.welcome-card')))narrowInsideScene=true;
+      expectedL=newL;expectedR=newR;
+     }
+     const boundary={w:c.width,h:c.height,top:c.top,bottom:c.bottom,left:c.left,right:c.right,
+       scL:sc.left,scR:sc.right,overflowX:css.overflowX,
+       pointer:[css.pointerEvents,trackCss.pointerEvents,getComputedStyle(hero).pointerEvents,shadowCss.pointerEvents],
+       pageW,expectedL,expectedR,narrowInsideScene,scrollW:document.documentElement.scrollWidth};
+     a.pause(); await a.ready;
+     // 0.5% geometric sweep plus exact landing/hold/reset samples. Read the
+     // actual animated DOM, not the JS helper or authored CSS endpoints.
+     // WebKit may expose the prior end value exactly at the mathematical
+     // iteration boundary. Probe 1 ms after it (well within the offscreen guard).
+     const fractions=[...new Set([...Array.from({length:200},(_,i)=>i/200),.92,.94,.975,.997,1+1/d,1.1,1.5,1.75])].sort((a,b)=>a-b);
+     const samples=fractions.map(f=>{a.currentTime=d*f;return {f,...point()}});
+     const left=samples.find(x=>x.hL<-2&&x.hR>5&&x.hR<c.width-5&&x.sprite>5);
+     const right=[...samples].reverse().find(x=>x.f<1&&x.hL>5&&x.hL<c.width-5&&x.hR>c.width+2&&x.sprite>5);
+     // Browser hit-test the exact clip at each straddle, with the decorative
+     // pointer-events override applied only to the tested image for this read.
+     // No events dispatched; original styling is restored before returning.
+     const original=hero.style.getPropertyValue('pointer-events'), priority=hero.style.getPropertyPriority('pointer-events');
+     const hits=(sample,side)=>{
+      if(!sample)return null;
+      a.currentTime=d*sample.f;
+      const h=hero.getBoundingClientRect(), y=(h.top+h.bottom)/2;
+      const inL=Math.max(h.left,c.left,1), inR=Math.min(h.right,c.right,boundary.pageW-1);
+      const outL=side==='left'?Math.max(h.left,1):Math.max(h.left,c.right);
+      const outR=side==='left'?Math.min(h.right,c.left):Math.min(h.right,boundary.pageW-1);
+      const hit=(x)=>document.elementsFromPoint(x,y).includes(hero);
+      return {inside:inR-inL>1&&hit((inL+inR)/2),
+       outsideObservable:outR-outL>1,outside:outR-outL>1&&hit((outL+outR)/2)};
+     };
+     let hitL,hitR;
+     try {
+      hero.style.setProperty('pointer-events','auto','important');
+      hitL=hits(left,'left'); hitR=hits(right,'right');
+     }finally{
+      if(original)hero.style.setProperty('pointer-events',original,priority);
+      else hero.style.removeProperty('pointer-events');
+     }
+     // Seek only to a verified off-right phase, then let the real compositor
+     // cross its period on natural rAF. There is no further animation seeking.
+     a.currentTime=d-220;
+     a.play();await a.ready;
+     const live=[{t:Number(a.currentTime),...point()}];
+     const deadline=performance.now()+1800;
+     while(live[live.length-1].t<d+250&&performance.now()<deadline){
+      await next();
+      live.push({t:Number(a.currentTime),...point()});
+     }
+     const tm=a.effect.getTiming();
+     return {d,boundary,samples,live,hitL,hitR,
+       infinite:tm.iterations===Infinity,normal:tm.direction==='normal',
+       pointerRest:getComputedStyle(hero).pointerEvents,emptyAlt:hero.alt==='',aria:origin.getAttribute('aria-hidden'),
+       shadow:{w:shadow.getBoundingClientRect().width,h:shadow.getBoundingClientRect().height,bg:shadowCss.backgroundImage}};
+    },{name,viewportSelector});
+    const {d,boundary:b,samples:s,live,hitL,hitR}=proof;
+    if(touch)assert(Math.abs(b.pageW-width)<=1,'mobile rendering must use the requested viewport width');
+    assert(proof.infinite&&proof.normal&&d>=7600,'infinite calm forward loop timing');
+    assert(b.w>150&&b.h>40&&!b.narrowInsideScene&&Math.abs(b.left-b.expectedL)<=1&&Math.abs(b.right-b.expectedR)<=1,
+      'clip must span the real visible viewport or board edges, not the snow or card insets');
+    assert(b.scL>=b.left-.5&&b.scR<=b.right+.5,'do not shorten the existing visual scene');
+    assert(['hidden','clip'].includes(b.overflowX)&&b.scrollW<=b.pageW+1,'clip actual viewport and do not increase page width');
+    assert(proof.aria==='true'&&proof.emptyAlt&&proof.pointerRest==='none'&&b.pointer.every(v=>v==='none'),'sleigh and clip stay decorative and inert');
+    assert(proof.shadow.w>5&&proof.shadow.h>0&&proof.shadow.bg.includes('gradient'),'verify the shipped shadow, not a missing or degenerate element');
+    const at=f=>s.find(x=>x.f===f);
+    const outsideLeft=x=>x.r<=-.75&&x.visible<.02;
+    const outsideRight=x=>x.l>=b.w+.75&&x.visible<.02;
+    assert(outsideLeft(at(0))&&outsideLeft(at(1+1/d)),'entire loaded sleigh and shadow must start off the actual left edge each cycle');
+    assert([.92,.94,.975,.997].every(f=>outsideRight(at(f))),'entire loaded sleigh and shadow must leave and remain off the actual right edge before reset');
+    assert(s.every(x=>x.shown&&x.opacity>=.99&&x.heroOpacity>=.99&&x.top>=Math.max(0,b.top)-1&&x.bottom<=b.bottom+1),
+      'must not fade, disappear, or use vertical clipping to fake edge exit');
+    assert(hitL?.inside&&hitR?.inside&&!hitL.outside&&!hitR.outside,'actual browser hit geometry must show entry and exit through the exact clip');
+    const motion=s.filter(x=>x.f<=.92);
+    assert(motion.every((x,i)=>i===0||x.l>motion[i-1].l+.1),'monotonic forward motion before the offscreen reset');
+    assert(motion.some(x=>x.l>2&&x.r<b.w-2&&x.visible>x.r-x.l-.05),'must fully appear in the scene between entry and exit');
+    const slope1=(at(.32).l-at(.16).l)/.16, slope2=(at(.72).l-at(.56).l)/.16;
+    const pxPerSec=1000*(slope1+slope2)/2/d;
+    assert(slope1>0&&slope2>0&&pxPerSec<=75&&Math.abs(slope1-slope2)/Math.max(slope1,slope2)<.12,'calm, near-even forward speed');
+    assert(Math.abs(at(.1).l-at(1.1).l)<.3&&Math.abs(at(.5).l-at(1.5).l)<.3&&Math.abs(at(.75).l-at(1.75).l)<.3,'real infinite animation repeats same path');
+    assert(live.length>=3&&live[0].t<d&&live[live.length-1].t>=d+230,'browser clock must cross the loop naturally');
+    const rightFrame=live.findLastIndex(x=>x.t<d);
+    assert(rightFrame>=0&&outsideRight(live[rightFrame]),'last natural pre-wrap frame is fully outside right edge');
+    const post=live.slice(rightFrame+1);
+    assert(post.length>1&&post.every(x=>x.l<b.w*.12&&x.opacity>=.99&&x.shown),'natural wrap goes only to the left boundary and never flashes mid-screen');
+    assert(post.every((x,i)=>i===0||x.l>=post[i-1].l-.3),'no reverse travel in new visible pass');
+    assert(post.some(x=>x.visible>1),'natural next pass really enters from left');
+    console.log('HARK_SLEIGH_LOOP engine='+which+' width='+width+' duration='+d+' clipWidth='+b.w.toFixed(2)+
+      ' speed='+pxPerSec.toFixed(2)+' bounds='+b.expectedL.toFixed(2)+':'+b.expectedR.toFixed(2)+' leftClearance='+(-at(0).r).toFixed(2)+' rightClearance='+(at(.94).l-b.w).toFixed(2)+
+      ' outsideHitsObserved='+(Number(hitL.outsideObservable)+Number(hitR.outsideObservable))+
+      ' edgeEnter=clip edgeExit=clip wrap=offscreen-natural reduced=static result=pass');
+   }finally{await ctx.close();}
+  }
+  const [ctx,p]=await open(browser,site.base,{fixtureEntrySearch:'christmas=0',fixtureInitialTheme:'light',
+    viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'no-preference'},true);
+  try{
+   await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible',timeout:10000});
+   assert.equal(new URL(p.url()).searchParams.get('christmas'),'0');
+   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.equal(await p.locator(viewportSelector+', .winter-paper-sleigh-track').count(),0);
+   console.log('HARK_SLEIGH_LOOP engine='+which+' mode=ordinary no_christmas_loop=1 result=pass');
+  }finally{await ctx.close();}
+ }finally{await browser.close();await site.close();}
+})().catch(e=>{console.error('HARK_SLEIGH_LOOP result=fail reason='+String(e?.message||'').split('\n')[0]);process.exitCode=1;});
