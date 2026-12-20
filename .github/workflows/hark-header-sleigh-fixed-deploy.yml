@@ -419,10 +419,12 @@ jobs:
           manifest_sha = hashlib.sha256(json.dumps([
               [rel, hashlib.sha256(data).hexdigest(), sz] for rel, data, _, sz in entries
           ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+          assert len(entries)==409 and manifest_sha=='36f4489bc81b4283cf24561e6637fe6c42d9c1f9d38cf8e72769dc6f58dd22bf', "Fixed host upload scope or bytes changed"
           release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
           blocked_prior_key = os.environ["BLOCKED_PRIOR_RELEASE_KEY"].strip()
+          failed_release_receipt = "9fca70aeeff8e30f8520c751cc817a63e0440b582cbb2528c2203f4ddc995bd2"
           legacy_failed_receipt = "6fd2c02b347fcf28b6adfefa317dd717c04e6040061b19e235d332c2cc6f6837"
-          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and release_key not in (blocked_prior_key, legacy_failed_receipt), "Fresh recovery may not reuse a previous transaction"
+          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and release_key not in (blocked_prior_key, legacy_failed_receipt, failed_release_receipt), "Fresh recovery may not reuse a previous transaction"
           reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
           assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
           release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
@@ -688,10 +690,10 @@ jobs:
               assert current.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
               expected = {
                   "ezHarkRelease": blocked_prior_key,
-                  "ezHarkSource": "6218baaf2326050b1d136f911d308fc84d4073e6",
-                  "ezHarkDist": "21ee04dca0ed4b222d2f2102b96ced5a9f95c01d",
-                  "ezHarkManifest": "f02edd7ca1ddfdd08474c5524daea003724b1882e7278296fe091684400df3fd"}
-              assert all((current.get("meta") or {}).get(k)==v for k,v in expected.items()), "Current R9 provenance mismatch"
+                  "ezHarkSource": "badf95133ef8003c10396c4da36592aaf2a38b36",
+                  "ezHarkDist": "ec2ca1f17f005e9efc0bd9a0ac248cb3109c8bcf",
+                  "ezHarkManifest": "83c7c5babc5d7474d17f48a538e99ff535f920be5c95089ee8d76baca4a58c45"}
+              assert all((current.get("meta") or {}).get(k)==v for k,v in expected.items()), "Current verified V2 provenance mismatch"
 
           check_anchor()
           by_sha = {}
