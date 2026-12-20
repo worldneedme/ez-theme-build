@@ -1,0 +1,122 @@
+name: Hark header and sleigh full hosted source build plus browser (NO DEPLOY)
+on:
+  workflow_call:
+    inputs:
+      engine: { type: string, required: true }
+      gate_start: { type: string, required: true }
+      gate_end: { type: string, required: true }
+    secrets:
+      SOURCE_READ_KEY: { required: true }
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions: { contents: read }
+    outputs:
+      proof: ${{ steps.run.outputs.proof }}
+    env:
+      HARK_PARITY_ENGINE: ${{ inputs.engine }}
+      GATE_START: ${{ inputs.gate_start }}
+      GATE_END: ${{ inputs.gate_end }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Recheck exact approval independently before any secret step
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_HEADER_SLEIGH_FULL_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_HEADER_SLEIGH_FULL_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          case "$HARK_PARITY_ENGINE" in chromium|webkit) ;; *) exit 78;; esac
+          bash ci/hark-admit-header-sleigh-full.sh
+          bash ci/hark-parity-budget.sh >/dev/null
+      - name: Validate existing read-only key identity without printing it
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          bash ci/hark-parity-fingerprint.sh
+      - name: Checkout only the immutable DIST input, not parent source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          fetch-depth: 1
+          path: .ez-parity-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify LOCAL QA provenance and all 413 artifact files
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if git -C .ez-parity-private config --local --get core.sshCommand >/dev/null 2>&1 ||
+             git -C .ez-parity-private config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          bash ci/hark-verify-parity-bundle.sh
+      - name: Checkout only pinned historical fixture bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          fetch-depth: 1
+          path: .ez-full-historic-fixture
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout pinned candidate for runner-only build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: baff41316a854d0709434330bd19e5daac0cb8b9
+          fetch-depth: 3
+          path: .ez-full-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build exact source on Actions and verify all compiled bytes
+        run: bash ci/hark-header-sleigh-build.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision exact engine inside shared time
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/ez-faq-playwright"
+          mkdir -m 700 -- "$d"
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$RUNNER_TEMP/ez-npm-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=node-browser-package result=fail\n'; exit 1; }
+          node - "$d" <<'JS'
+          const assert=require('node:assert/strict');
+          const base=process.argv[2]+'/node_modules/';
+          assert.equal(require(base+'playwright/package.json').version,'1.56.1');
+          const browsers=require(base+'playwright-core/browsers.json').browsers;
+          assert.equal(browsers.find(x=>x.name==='chromium').revision,'1194');
+          assert.equal(browsers.find(x=>x.name==='webkit').revision,'2215');
+          JS
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" "$d/node_modules/.bin/playwright" install --with-deps "$HARK_PARITY_ENGINE" >"$RUNNER_TEMP/ez-browser-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=browser-install result=fail\n'; exit 1; }
+      - name: Validate trusted input and real notices on exact compiled bytes, no deployment
+        id: run
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          bash ci/hark-run-header-sleigh-full.sh
