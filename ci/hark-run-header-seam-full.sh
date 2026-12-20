@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+case "$HARK_PARITY_ENGINE" in chromium|webkit) ;; *) exit 78;; esac
+began="$(date -u +%s)"
+ctl="$GITHUB_WORKSPACE/ci"
+p="$RUNNER_TEMP/ez-micro-v2-parity"
+h="$GITHUB_WORKSPACE/.ez-parity-private/harness"
+export NOTICE_DEPLOY_WORKFLOW="$h/fixture-codec.yml"
+export NOTICE_PLAYWRIGHT="$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+export NODE_OPTIONS="--require=$h/stock-loopback-proxy.cjs"
+export ENGINE="$HARK_PARITY_ENGINE" HARK_MORE_ENGINE="$HARK_PARITY_ENGINE"
+unset NOTICE_BASELINE NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_MORE_BASELINE HARK_MORE_ONLY_GATES HARK_PARTICLE_DIST HARK_PARTICLE_OVERRIDE HARK_ROUTE_LATENCY_ONLY WINTER_MATRIX_CAPTURES WINTER_MATRIX_VERSION WINTER_TAP_CAPTURE POPUP_SHOTS
+harness_failed=0
+cd "$p"
+run(){
+  local stage="$1" cap="$2" name="$3"; shift 3
+  local sec start end rc project=1
+  if ! sec="$(bash "$ctl/hark-parity-budget.sh")"; then
+    printf 'HARK_PARITY_PHASE engine=%s phase=%s status=deadline-not-run\n' "$HARK_PARITY_ENGINE" "$stage"
+    harness_failed=1; return 0
+  fi
+  ((sec<=cap)) || sec="$cap"
+  start="$(date -u +%s)"
+  local log="$p/$stage.raw" script="$h/$name"
+  [[ "$stage" != micro ]] || script="$ctl/$name"
+  set +e
+  timeout --signal=KILL "$sec" env "$@" node "$script" >"$log" 2>&1
+  rc=$?
+  if [[ "$stage" == micro ]]; then
+    expected=0
+    for view in 1440x900 390x844; do
+      if grep -Fxq "DEMO_MICRO_BROWSER engine=$HARK_PARITY_ENGINE viewport=$view copy=pending-success-idle+failure-no-success toast=expired theme=changed pass" "$log"; then
+        expected=$((expected+1))
+      fi
+    done
+    if (( expected==2 )); then project=0; fi
+    printf 'HARK_FULL_MICRO engine=%s cases=%s\n' "$HARK_PARITY_ENGINE" "$expected"
+  else
+    python3 "$ctl/hark-parity-project.py" "$stage" "$HARK_PARITY_ENGINE" "$log"
+    project=$?
+  fi
+  case "$stage" in latency|route|notices) python3 "$h/hark-emit-recovery4-proof.py" "$log" 2>/dev/null || true;; esac
+  case "$stage" in eight_width) if ((rc!=0)); then node "$h/hark-winter-diagnostics.cjs" "$p/winter.diag" 2>/dev/null || true; fi;; esac
+  set -e
+  end="$(date -u +%s)"
+  printf 'HARK_PARITY_PHASE engine=%s phase=%s seconds=%s exit=%s receipt=%s\n' "$HARK_PARITY_ENGINE" "$stage" "$((end-start))" "$rc" "$project"
+  ((rc==0 && project==0 && end<=10#$GATE_END)) || harness_failed=1
+}
+run latency 240 smoke-hark-notice-route.cjs HARK_ROUTE_LATENCY_ONLY=1
+run route 1140 smoke-hark-notice-route.cjs
+run notices 1140 smoke-hark-real-announcement-recovery4.cjs
+run eight_width 1140 smoke-hark-winter-composition.cjs HARK_WINTER_DIAGNOSTIC_FILE="$p/winter.diag"
+run calendar 1140 smoke-demo-oldlayout-calendar.cjs
+run micro 1140 hark-full-micro.cjs
+left="$(bash "$ctl/hark-parity-budget.sh")"
+((left<=48)) || left=48
+timeout --signal=KILL "$left" env -u NODE_OPTIONS node "$ctl/hark-header-seam.cjs" >"$p/header-seam.raw" 2>&1 || {
+  grep '^HARK_SEAM engine=' "$p/header-seam.raw" || true
+  printf 'HARK_SEAM result=fail\n'
+  exit 1
+}
+test "$(grep -c '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw")" = 4
+grep '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw"
+ended="$(date -u +%s)"
+((harness_failed==0 && ended<=10#$GATE_END)) || exit 1
+python3 - "$began" "$ended" "$(cat "$p/candidate-manifest.sha")" <<'PY'
+import os,json,sys
+env=os.environ
+p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
+   'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
+   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'84b5d896e26bbb177c1fa28dadcd54fa1c723804',
+   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam'],'build_manifest':sys.argv[3]}
+assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
+with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
+PY
