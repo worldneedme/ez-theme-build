@@ -1,0 +1,60 @@
+{
+  "candidate": "c41f409b8063bf94eeba313bdee44f09edebe913",
+  "expected_parent": "dca3c11be4f29ef2c7da47241ea0d51ef2468a9a",
+  "paths": {
+    "src/assets/styles/components/_ez1122-polish.scss": {
+      "after_git_blob": "7049ecdc72dc43aafc1392e5ef90cafec2d56e43",
+      "after_sha256": "5a59c03827c5eb5cb08885b21acd38d24217a52d201b54c39af8f78d207f3f0b",
+      "before_git_blob": "8427e4ed34eaedbe9b1f76c2dac406c97b9bc01e",
+      "before_sha256": "f4d272608a022630bd45276f780591b13a2baaae4c1862968ea3c94befb0f7f3"
+    },
+    "src/views/docs/DocDetail.vue": {
+      "after_git_blob": "cac9da67fd10b11ecea295a364eecb310ebeb3df",
+      "after_sha256": "81eb5b0873bf148265cad7af132c0dbc824a7a53682491bf5afba0130baf94ba",
+      "before_git_blob": "f6594c02c8a746179978c67038f7a6d83aa4998a",
+      "before_sha256": "b39e072198b141b77a795798e6963c7490907ca63d90b1fa13d700f1eeae0251"
+    },
+    "src/views/docs/DocsPage.vue": {
+      "after_git_blob": "898da2e368962f127b177db011c2b49b4949db82",
+      "after_sha256": "9ff985cf23da3ad7d040b328a257f924a76bc84d1df3f8a9a4b4141863e7d30f",
+      "before_git_blob": "4d1ae940f2693345c298309e51db54a08ff7c007",
+      "before_sha256": "ca4122578d496f6fe401576366379b8251d1aa92f123bfbe7a990c7e1ed501b7"
+    },
+    "src/views/iosAccount/IosAccount.vue": {
+      "after_git_blob": "1633daf305ed6c7c379ed39b9ec038a94936710f",
+      "after_sha256": "462531a7fd5a12cfed878180e1fd9cfdf075683112cc204fb215a2dcc77ec371",
+      "before_git_blob": "e595506d87ce83a8253869c3eb3223db4a53a336",
+      "before_sha256": "52be0fb22df3d9eeea886ca72d68858575354f2e83ddcba204d802826177848e"
+    },
+    "src/views/orders/OrderList.vue": {
+      "after_git_blob": "002b95ee99a3d7f0a75897d62881ffcf7de27398",
+      "after_sha256": "39585da7fecc7df81539f9c56cac1c338de446f36cf229935132bd1cc57270e7",
+      "before_git_blob": "0f5a90a2c05940204204795a55f90613045dde9d",
+      "before_sha256": "f448ebc5662ab58f22268ac5704ff3be2ca5a59b2cc0ab498d5f876a9924d41c"
+    },
+    "src/views/profile/UserProfile.vue": {
+      "after_git_blob": "044220233e2ce9b7d6ee0b6f318c35e21e648634",
+      "after_sha256": "a757ca7b82f6eee3c25616f8e54c27233154267d013c48fa6707d4607b03328b",
+      "before_git_blob": "4683fe63bd151e666c0c8d6a39c6abd9a70ae3e2",
+      "before_sha256": "f4964e32be04b82a6c4457d479714a055457791e79103189b0a90030732bc6f3"
+    },
+    "src/views/servers/NodeList.vue": {
+      "after_git_blob": "cfd0a7afcb2ad841254bb7a02b741f1e4629e5a9",
+      "after_sha256": "7cef2ba7faadf6fe647e879e1676efa96198087778dac9b1de59697dec851e2b",
+      "before_git_blob": "218a99747c4312db4a2e5da7dc41fc2719f4afd9",
+      "before_sha256": "d16efa8d7bedca60af460e0d6aa1c2596e4019c36b6229fbd8833e8d7a3e986d"
+    },
+    "src/views/ticket/MobileTicketList.vue": {
+      "after_git_blob": "025a3160c0781cbe6ce3afb8ad0cb68dca38cd92",
+      "after_sha256": "d420571200394fd387b3fe813afd32fef023e0107ffabb7a929861a852db9597",
+      "before_git_blob": "45228a770e8dfe89aa8700bae188a5c33824f382",
+      "before_sha256": "2da5b04a5a9cec48a630fd3c8db2df09931c10c351cb6157c2f3ad3b7d66355a"
+    },
+    "src/views/ticket/TicketList.vue": {
+      "after_git_blob": "e896dd407584aca8d0c56300494aa00fc9f2097b",
+      "after_sha256": "07a755e0f48a32a4965f50d3fcc5833cb076ef1eff38bac41117a519b0f06dda",
+      "before_git_blob": "00e61efd71ede54fdf940256ee124b2aa50b47b3",
+      "before_sha256": "31283b92eed7207c633044adfa80cda2004b2a3fd60fc2bd55269902b539ae27"
+    }
+  }
+}
