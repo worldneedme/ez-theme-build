@@ -1,0 +1,7 @@
+spec=hark-width-cascade-retry-release-20261221
+mode=publish-fixed-hark-demo
+candidate=c41f409b8063bf94eeba313bdee44f09edebe913
+full_run=50821510813
+full_trigger=71d3197b74403e81a2699292abcc51e22def2412
+artifact_manifest=a28579700f1deb80a9c9d421fdcadb80e6e725b799a7f7aa2f579e380b44ecca
+artifact_index=19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7
