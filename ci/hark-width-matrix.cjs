@@ -200,6 +200,12 @@ const mode=process.env.HARK_WIDTH_ONLINE==='1'?'online':'prepost';
 const output=path.join(runner,'hark-width-visual');
 const safeName=id=>id.split('?')[0].replaceAll('/','-');
 
+const progressStarted=performance.now();
+function widthProgress(identity,stage,width=0,height=0,theme='light',route='-'){
+ console.log('HARK_WIDTH_PROGRESS side='+identity+' stage='+stage+' view='+width+'/'+height+'/'+theme+
+  ' route='+route+' elapsed_ms='+Math.round(performance.now()-progressStarted));
+}
+
 async function capture(browser,base,index,identity){
  const rows=new Map();
  for(const [width,height,theme] of cases){
@@ -214,16 +220,21 @@ async function capture(browser,base,index,identity){
      }};
   let ctx,p,errors;
   try{
+   widthProgress(identity,'view_start',width,height,theme);
    [ctx,p,errors]=await open(browser,base,options,true);
+   widthProgress(identity,'login_ok',width,height,theme);
    for(const [key,sha] of [['index',index],['seam',CSS_DIGEST]]){
       assert(responses[key]&&digest(await responses[key].body())===sha,'artifact');
    }
+   widthProgress(identity,'assets_ok',width,height,theme);
    await p.evaluate(()=>document.fonts.ready);
    await p.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),null,{timeout:12000});
+   widthProgress(identity,'ready',width,height,theme);
    const targets=routes.filter(x=>x[0]!==(width<905?'tickets':'mobile/tickets'));
    const samples=Object.create(null);
    for(const [route,rq,wq,cq] of targets){
     try{
+     widthProgress(identity,'route_start',width,height,theme,safeName(route));
      const expected=base+'/?christmas=1#/'+route;
      if(p.url()!==expected)await p.evaluate(hash=>{location.hash=hash}, '#/'+route);
      await p.waitForURL(expected,{timeout:6000});
@@ -240,14 +251,23 @@ async function capture(browser,base,index,identity){
      }
      assert(settled,'no stable route measurements');
      samples[route]=last;
+     widthProgress(identity,'route_ok',width,height,theme,safeName(route));
      if([390,1024,1440].includes(width)&&theme==='light'&&['dashboard','profile'].includes(route)){
+       widthProgress(identity,'shot_start',width,height,theme,safeName(route));
        await p.screenshot({path:path.join(output,[identity,width,safeName(route)].join('-')+'.png'),timeout:6000});
+       widthProgress(identity,'shot_ok',width,height,theme,safeName(route));
      }
     }catch{ throw new Error('route '+width+' '+theme+' '+safeName(route)); }
    }
    assert.deepEqual(errors,[]); assert.equal(Object.keys(samples).length,16);
    rows.set([width,height,theme].join('/'),samples);
-  } finally { if(ctx) await ctx.close(); }
+  } finally {
+   if(ctx){
+     widthProgress(identity,'ctx_close',width,height,theme);
+     await ctx.close();
+     widthProgress(identity,'ctx_closed',width,height,theme);
+   }
+  }
  }
  return rows;
 }
@@ -282,7 +302,9 @@ function compare(pre,post){
  assert.match(process.env.HARK_WIDTH_EXPECTED_INDEX||'',/^[a-f0-9]{64}$/);
  assert(!fs.existsSync(output));
  fs.mkdirSync(output,{mode:0o700}); assert.equal(fs.realpathSync(output),output);
+ widthProgress('driver','browser_launch');
  const browser=await ({chromium,webkit}[engine]).launch();
+ widthProgress('driver','browser_ready');
  let local;
  try{
   let pre,post;
@@ -294,6 +316,7 @@ function compare(pre,post){
   }else{
    post=await capture(browser,demourl,process.env.HARK_WIDTH_EXPECTED_INDEX,'online');
   }
+  widthProgress('driver','compare_start');
   const {rows,fixes,geometry}=compare(pre,post);
   const summary={engine,mode,rows,fixes,widths:11,baseline:mode==='prepost'?BASELINE:null,index:process.env.HARK_WIDTH_EXPECTED_INDEX};
   const files=fs.readdirSync(output).sort();
@@ -308,5 +331,14 @@ function compare(pre,post){
   }
   for(const row of geometry) console.log('HARK_WIDTH_RECT '+JSON.stringify(row));
   console.log('HARK_WIDTH_RESULT '+JSON.stringify(summary));
- }finally{await browser.close();if(local)await local.close();}
+ }finally{
+  widthProgress('driver','browser_close');
+  await browser.close();
+  widthProgress('driver','browser_closed');
+  if(local){
+   widthProgress('driver','server_close');
+   await local.close();
+   widthProgress('driver','server_closed');
+  }
+ }
 })().catch(e=>{if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});

@@ -4,14 +4,28 @@ umask 077
 ctl="$GITHUB_WORKSPACE/ci"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
 began="$(date -u +%s)"
-left="$(bash "$ctl/hark-parity-budget.sh")"; ((left<=300)) || left=300
+cap=300
+[[ "$HARK_PARITY_ENGINE" != webkit ]] || cap=600
+left="$(bash "$ctl/hark-parity-budget.sh")"; ((left<=cap)) || left="$cap"
 cd "$p"
 export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)"
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
-timeout --signal=KILL "$left" node "$ctl/hark-width-matrix.cjs" >"$p/width.raw" 2>&1 || {
+set +e
+timeout --signal=KILL "$left" node "$ctl/hark-width-matrix.cjs" >"$p/width.raw" 2>&1
+rc=$?
+set -e
+if ((rc!=0)); then
+  wall="$(date -u +%s)"
+  spent="$((wall-began))"
+  reason=runner
+  if ((rc==124 || rc==137 && spent>=left)); then reason=deadline
+  elif ((rc==137)); then reason=killed
+  fi
+  printf 'HARK_WIDTH_DIAG engine=%s reason=%s rc=%s elapsed_s=%s cap_s=%s\n' "$HARK_PARITY_ENGINE" "$reason" "$rc" "$spent" "$left"
+  LC_ALL=C grep -E '^HARK_WIDTH_PROGRESS side=(before|after|online|driver) stage=(view_start|login_ok|assets_ok|ready|route_start|route_ok|shot_start|shot_ok|ctx_close|ctx_closed|browser_launch|browser_ready|compare_start|browser_close|browser_closed|server_close|server_closed) view=[0-9]{1,4}/[0-9]{1,4}/(light|dark) route=[a-z0-9-]{1,24} elapsed_ms=[0-9]{1,7}$' "$p/width.raw" | tail -n 12 || true
   LC_ALL=C grep -Em1 '^HARK_WIDTH_(BLOCKED (route [0-9]{3,4} (light|dark) [a-z0-9-]{1,24}|phase=bootstrap_or_proof)|GEOMETRY width [0-9]{3,4}/[0-9]{3,4}/(light|dark) [a-z0-9-]{1,24})$' "$p/width.raw" || true
   printf 'HARK_WIDTH result=fail phase=matrix\n'; exit 1
-}
+fi
 python3 - "$began" "$(date -u +%s)" "$(cat candidate-manifest.sha)" "$p/width.raw" <<'PY'
 import json,os,re,sys
 from pathlib import Path

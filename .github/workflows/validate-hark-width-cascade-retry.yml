@@ -1,0 +1,97 @@
+name: Hark width matrix and classic gates (NO DEPLOY)
+on:
+  push:
+    branches: [ci/hark-width-cascade-retry-20261221]
+    paths: [ci/hark-width-cascade-retry.request]
+permissions: {}
+jobs:
+  admission:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_WIDTH_CASCADE_RETRY_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_WIDTH_CASCADE_RETRY_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-width-cascade-retry.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  chromium:
+    needs: admission
+    uses: ./.github/workflows/hark-width-cascade-retry-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit:
+    needs: admission
+    uses: ./.github/workflows/hark-width-cascade-retry-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  chromium_width:
+    needs: admission
+    uses: ./.github/workflows/hark-width-cascade-retry-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_width:
+    needs: admission
+    uses: ./.github/workflows/hark-width-cascade-retry-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  verdict:
+    if: ${{ always() }}
+    needs: [admission, chromium, webkit, chromium_width, webkit_width]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - env:
+          ADMIT_RESULT: ${{ needs.admission.result }}
+          CHROMIUM_RESULT: ${{ needs.chromium.result }}
+          WEBKIT_RESULT: ${{ needs.webkit.result }}
+          CHROMIUM_PROOF: ${{ needs.chromium.outputs.proof }}
+          WEBKIT_PROOF: ${{ needs.webkit.outputs.proof }}
+          CHROMIUM_WIDTH_RESULT: ${{ needs.chromium_width.result }}
+          WEBKIT_WIDTH_RESULT: ${{ needs.webkit_width.result }}
+          CHROMIUM_WIDTH_PROOF: ${{ needs.chromium_width.outputs.proof }}
+          WEBKIT_WIDTH_PROOF: ${{ needs.webkit_width.outputs.proof }}
+          GATE_START: ${{ needs.admission.outputs.start }}
+          GATE_END: ${{ needs.admission.outputs.end }}
+        run: |
+          set -euo pipefail
+          python3 ci/hark-width-aggregate.py
