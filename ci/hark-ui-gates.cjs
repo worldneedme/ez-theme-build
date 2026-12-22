@@ -43,6 +43,18 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    if(await pos()<0)await p.keyboard.press('Tab');const first=await pos();A(first>=0);
    await p.keyboard.press('Tab');A(await pos()>=0&&await pos()!==first);if(theme==='light')await shot(p,w,h,'account-menu');
    await p.keyboard.press('Escape');A.equal(await av.getAttribute('aria-expanded'),'false');A(await av.evaluate(e=>e===document.activeElement));
+   stage='shop';await p.evaluate(()=>location.hash='/shop');
+   const shop=p.locator('.shop-container button.period-tag:not(:disabled)');
+   await shop.first().waitFor({state:'visible'});A(await shop.count()>=2);
+   const shopSizes=[];for(const l of await shop.all())shopSizes.push(await dimension(l,64,44));
+   await focusByTab(p,'.shop-container button.period-tag:not(:disabled)');
+   A(await p.evaluate(()=>document.activeElement instanceof HTMLButtonElement));
+   await p.keyboard.press('Enter');
+   A(await p.evaluate(()=>document.activeElement.classList.contains('active')));
+   const other=shop.locator('xpath=self::*[not(contains(concat(" ",normalize-space(@class)," ")," active "))]').first();
+   await other.click({position:{x:4,y:20}});
+   A(await shop.locator('xpath=self::*[contains(concat(" ",normalize-space(@class)," ")," active ")]').count()>=1);
+   if(theme==='light')await shot(p,w,h,'shop');
    stage='billing';await p.evaluate(()=>location.hash='/order-confirm?id=7&period=year_price');
    const g=p.locator('fieldset.period-selection');await g.waitFor({state:'visible'});const checked=g.locator(radios+':checked'), labels=g.locator('label.period-card'), active=g.locator('label.period-card.active');
    A.equal(await checked.count(),1);A.equal(await checked.getAttribute('value'),'year_price');const sizes=[];for(const l of await labels.all())sizes.push(await dimension(l,64,44));A(sizes.length>=2);
@@ -64,7 +76,7 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    stage='contrast';const inv=p.locator('.card-badge.stock-plenty span').first(),coupon=p.locator('.coupon-field').first(),discount=p.locator('.summary-value.discount').first(),label=p.locator('.summary-label .coupon-name').first();
    await inv.waitFor({state:'visible'});await coupon.waitFor({state:'visible'});const ratios=await Promise.all([ratio(inv),ratio(coupon,'::placeholder')]);
    await coupon.fill('UIFIXTURE');await p.locator('.coupon-input .btn-verify').click();await discount.waitFor({state:'visible'});await label.waitFor({state:'visible'});ratios.push(...await Promise.all([ratio(discount),ratio(label)]));A(ratios.every(n=>n>=4.5));
-   A.equal(await overflow(p),false);A.deepEqual(errors,[]);if(theme==='light')await shot(p,w,h,'checkout');rows.push({w,h,theme,hits,cycles:[Math.min(...sizes.map(x=>x[0])),Math.min(...sizes.map(x=>x[1]))],focus:outline.slice(1,3),ratios});
+   A.equal(await overflow(p),false);A.deepEqual(errors,[]);if(theme==='light')await shot(p,w,h,'checkout');rows.push({w,h,theme,hits,cycles:[Math.min(...sizes.map(x=>x[0])),Math.min(...sizes.map(x=>x[1]))],shopCycles:[Math.min(...shopSizes.map(x=>x[0])),Math.min(...shopSizes.map(x=>x[1]))],focus:outline.slice(1,3),ratios});
   }finally{await ctx.close()}
   for(const found of [false,true]){
    stage=found?'register-opt-in':'register-missing';const ev=seen(),t='/__hark-ui-test-terms';
@@ -83,8 +95,8 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
   }
  }
  A.equal(rows.length,4);A.equal(registration,8);A.equal(otherAuth,4);
- const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','checkout','register'].map(x=>[engine,v,x].join('-')+'.png')).sort();
+ const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','shop','checkout','register'].map(x=>[engine,v,x].join('-')+'.png')).sort();
  A.deepEqual(F.readdirSync(out).sort(),expected);
- console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:6}));
+ console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:8}));
  }catch(e){throw Error('HARK_UI_BLOCKED '+stage)}
 };

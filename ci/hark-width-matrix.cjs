@@ -117,6 +117,8 @@ async function open(browser, base, opts, imports = false) {
     if (endpoint === '/user/plan/fetch') data = {
       id:7,name:'Width Fixture Plan',month_price:1000,year_price:9600,transfer_enable:1000,device_limit:5,content:'Width fixture only'
     };
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')
+      data=[{...data,capacity_limit:30}];
     if (endpoint === '/user/order/detail') data = {
       trade_no:'width-render-only',status:0,type:1,period:'month_price',total_amount:1000,created_at:1797552000,
       plan:{id:7,name:'Width Fixture Plan',transfer_enable:1000}

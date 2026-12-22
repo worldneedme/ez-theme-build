@@ -20,5 +20,5 @@ jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --
 [[ "$(git rev-list --parents -n1 "$APPROVED_TRIGGER")" == "$APPROVED_TRIGGER $APPROVED_CONTROL" ]] || die ancestry
 [[ "$(git diff-tree --no-commit-id --name-status --no-renames -r "$APPROVED_CONTROL" "$APPROVED_TRIGGER")" == "A"$'\t'"$marker" ]] || die diff
 [[ "$(git cat-file -s "$APPROVED_TRIGGER:$marker")" == 115 ]] || die marker
-cmp -s "$marker" <(printf '%s\n' 'spec=hark-ui-accessibility-20261222' 'mode=hosted-build-no-deploy' 'candidate=e076fd90cfd9289b31339a3b82fb1a83fb71c46f') || die marker
+cmp -s "$marker" <(printf '%s\n' 'spec=hark-ui-accessibility-20261222' 'mode=hosted-build-no-deploy' 'candidate=5fa7730b97e755170ced4c0e3bff0ab675c9afe3') || die marker
 printf 'HARK_PARITY_ADMISSION result=pass\n'

@@ -80,7 +80,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: worldneedme/EZ-Theme-Private
-          ref: e076fd90cfd9289b31339a3b82fb1a83fb71c46f
+          ref: 5fa7730b97e755170ced4c0e3bff0ab675c9afe3
           fetch-depth: 4
           path: .ez-full-source
           ssh-key: ${{ secrets.SOURCE_READ_KEY }}

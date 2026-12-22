@@ -22,7 +22,7 @@ def verdict(e):
         require(type(began) is int and type(ended) is int and s<=began<=ended<=t)
         require(type(d.get('run')) is int and type(d.get('attempt')) is int and type(d.get('start')) is int and type(d.get('end')) is int)
         require(d=={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':1,'sha':e['GITHUB_SHA'],
-          'start':s,'end':t,'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'e076fd90cfd9289b31339a3b82fb1a83fb71c46f',
+          'start':s,'end':t,'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'5fa7730b97e755170ced4c0e3bff0ab675c9afe3',
           'engine':engine,'mode':'paired_width_no_deploy' if suite=='width' else 'compiled_no_deploy','phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'] if suite=='width' else ['latency','route','notices','eight_width','calendar','micro','header_seam','screen_edge_loop'],'build_manifest':digest})
     require(len(set(digests))==len(set(indices))==1)
     print('HARK_WIDTH_ARTIFACT manifest='+digests[0]+' index='+indices[0]+' outputs=413 arms=4 scope=verified')
