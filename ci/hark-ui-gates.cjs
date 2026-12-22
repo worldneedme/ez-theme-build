@@ -1,0 +1,90 @@
+'use strict';
+const A=require('node:assert/strict'),F=require('node:fs'),P=require('node:path');
+const account='button.avatar-wrapper[aria-expanded]', items='.dropdown-menu .menu-item', radios='.period-radio', eyes='button.password-toggle[type=button]';
+async function focusByTab(page,selector){
+ for(let i=0;i<60;i++){
+  await page.keyboard.press('Tab');
+  if(await page.evaluate(s=>document.activeElement?.matches(s),selector))return;
+ }
+ throw new Error('not in keyboard sequence');
+}
+async function dimension(l,w,h){const b=await l.boundingBox();A(b&&b.width>=w-.15&&b.height>=h-.15);return [b.width,b.height].map(x=>+x.toFixed(2))}
+async function eye(page){
+ const v=page.locator(eyes).first();await v.waitFor({state:'visible'});await dimension(v,44,44);
+ const id=await v.getAttribute('aria-controls');A(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(id??''));
+ const field=page.locator('#'+id);A.equal(await field.getAttribute('type'),'password');
+ await focusByTab(page,eyes);await page.keyboard.press('Space');await field.evaluate(e=>e.type==='text').then(A);
+ A.equal(await v.getAttribute('aria-pressed'),'true');await page.keyboard.press('Enter');A.equal(await field.getAttribute('type'),'password');
+}
+async function ratio(locator,pseudo=null){return locator.evaluate((e,pseudo)=>{
+ const rgba=s=>{const m=s.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s\/]+([\d.]+))?\s*\)$/);if(!m)throw Error('unknown CSS colour');return m.slice(1,4).map(Number).concat(m[4]===undefined?1:Number(m[4]))};
+ const over=(f,b)=>{const a=f[3]+b[3]*(1-f[3]);return a?[0,1,2].map(i=>(f[i]*f[3]+b[i]*b[3]*(1-f[3]))/a).concat(a):[0,0,0,0]};
+ let b=[0,0,0,0];for(let el=e;el&&b[3]<.999;el=el.parentElement){const s=getComputedStyle(el);if(s.backgroundImage!=='none')throw Error('unmeasured gradient');b=over(b,rgba(s.backgroundColor))}
+ if(b[3]<.999)throw Error('unmeasured surface');
+ const L=x=>x.slice(0,3).map(t=>t/255).map(t=>t<=.04045?t/12.92:((t+.055)/1.055)**2.4).reduce((s,t,i)=>s+t*[.2126,.7152,.0722][i],0);
+ const x=L(over(rgba(getComputedStyle(e,pseudo).color),b)),y=L(b);return +((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(3);
+ },pseudo)}
+module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
+ A.equal(process.env.GITHUB_ACTIONS,'true');A(['chromium','webkit'].includes(engine));A(/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(base)||base==='https://ez1105-hark-demo.vercel.app');
+ A(/^[0-9a-f]{64}$/.test(index)&&/^[0-9a-f]{64}$/.test(seam));
+ const out=P.join(runTemp,'hark-ui-evidence');F.mkdirSync(out,{mode:0o700});A.equal(F.realpathSync(out),out);const rows=[];let stage='init', registration=0,otherAuth=0;
+ const seen=()=>{const rs={};return {rs,onResponse:r=>{const u=new URL(r.url());if(r.status()!==200||u.origin!==base)return;if(u.pathname==='/'&&r.request().resourceType()==='document')rs.index??=r;if(u.pathname==='/css/hark-ios-fade.css')rs.seam??=r}}};
+ async function verify(p,v,glass=false){await p.evaluate(()=>document.fonts.ready);A(v.rs.index);A.equal(digest(await v.rs.index.body()),index);if(glass){A(v.rs.seam);A.equal(digest(await v.rs.seam.body()),seam);}}
+ async function shot(p,w,h,where){const f=P.join(out,engine+'-'+w+'x'+h+'-'+where+'.png');await p.screenshot({path:f,timeout:12000,animations:'disabled',caret:'hide',scale:'css'});const st=F.lstatSync(f),b=F.readFileSync(f);A(st.isFile()&&!st.isSymbolicLink()&&b.length>500&&b.length<=8388608);A.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');A.deepEqual([b.readUInt32BE(16),b.readUInt32BE(20)],[w,h]);}
+ const overflow=p=>p.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ try{for(const [w,h] of [[1440,900],[390,1000]])for(const theme of ['light','dark']){
+  const opts={viewport:{width:w,height:h},colorScheme:theme,fixtureInitialTheme:theme,hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block'};
+  const ev=seen();stage='dashboard';const [ctx,p,errors]=await open(browser,base,{...opts,fixtureEntrySearch:'christmas=1',onResponse:ev.onResponse},true);p.setDefaultTimeout(7500);
+  try{
+   const av=p.locator(account).first();await av.waitFor({state:'visible'});await verify(p,ev,true);
+   const hits=[];for(const l of await p.locator('.top-toolbar :is(.avatar-wrapper,.gift-btn,.theme-toggle,.language-btn)').all())if(await l.isVisible())hits.push(await dimension(l,44,44));A(hits.length>=3);
+   stage='menu';await focusByTab(p,account);A(await av.evaluate(e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}));await p.keyboard.press('Enter');await p.locator(items).first().waitFor({state:'visible'});
+   const pos=()=>p.evaluate(s=>Array.from(document.querySelectorAll(s)).indexOf(document.activeElement),items);
+   if(await pos()<0)await p.keyboard.press('Tab');const first=await pos();A(first>=0);
+   await p.keyboard.press('Tab');A(await pos()>=0&&await pos()!==first);if(theme==='light')await shot(p,w,h,'account-menu');
+   await p.keyboard.press('Escape');A.equal(await av.getAttribute('aria-expanded'),'false');A(await av.evaluate(e=>e===document.activeElement));
+   stage='billing';await p.evaluate(()=>location.hash='/order-confirm?id=7&period=year_price');
+   const g=p.locator('fieldset.period-selection');await g.waitFor({state:'visible'});const checked=g.locator(radios+':checked'), labels=g.locator('label.period-card'), active=g.locator('label.period-card.active');
+   A.equal(await checked.count(),1);A.equal(await checked.getAttribute('value'),'year_price');const sizes=[];for(const l of await labels.all())sizes.push(await dimension(l,64,44));A(sizes.length>=2);
+   A.equal(await active.locator('svg,.period-selected-mark,.selection-dot,.selected-badge,.period-check').count(),0);
+   A(await checked.evaluate(e=>{const b=e.getBoundingClientRect(),s=getComputedStyle(e);return (b.width<=1&&b.height<=1)||s.opacity==='0'||s.clipPath!=='none'}));
+   const colors=await g.evaluate(e=>{
+    const a=e.querySelector('.period-card.active'),n=e.querySelector('.period-card:not(.active)'),probe=document.createElement('span');
+    a.append(probe);probe.style.color='var(--theme-color)';probe.style.backgroundColor='rgba(var(--theme-color-rgb),.1)';
+    const want=[getComputedStyle(probe).color,getComputedStyle(probe).backgroundColor];probe.remove();
+    n.append(probe);probe.style.backgroundColor='var(--card-bg-color)';want.push(getComputedStyle(probe).backgroundColor);probe.remove();
+    return {want,got:[getComputedStyle(a).borderTopColor,getComputedStyle(a.querySelector('.period-card-inner')).backgroundColor,getComputedStyle(n.querySelector('.period-card-inner')).backgroundColor]};
+   });A.deepEqual(colors.got,colors.want);A.notEqual(colors.got[1],colors.got[2]);
+   await focusByTab(p,radios+':checked');
+   const outline=await active.evaluate(x=>{const s=getComputedStyle(x);return [s.outlineStyle,parseFloat(s.outlineWidth),parseFloat(s.outlineOffset),s.outlineColor]});
+   A(outline[0]!=='none'&&outline[1]>=2&&outline[2]>0&&outline[3]!==colors.got[0]);
+   await p.keyboard.press('ArrowLeft');A.notEqual(await checked.getAttribute('value'),'year_price');await p.keyboard.press('ArrowRight');A.equal(await checked.getAttribute('value'),'year_price');
+   await g.locator('label.period-card:not(.active)').first().click({position:{x:4,y:20}});A.notEqual(await checked.getAttribute('value'),'year_price');
+   await g.locator('label.period-card:has(input[value=year_price])').click();A.equal(await active.locator(radios+':checked').getAttribute('value'),'year_price');
+   stage='contrast';const inv=p.locator('.card-badge.stock-plenty span').first(),coupon=p.locator('.coupon-field').first(),discount=p.locator('.summary-value.discount').first(),label=p.locator('.summary-label .coupon-name').first();
+   await inv.waitFor({state:'visible'});await coupon.waitFor({state:'visible'});const ratios=await Promise.all([ratio(inv),ratio(coupon,'::placeholder')]);
+   await coupon.fill('UIFIXTURE');await p.locator('.coupon-input .btn-verify').click();await discount.waitFor({state:'visible'});await label.waitFor({state:'visible'});ratios.push(...await Promise.all([ratio(discount),ratio(label)]));A(ratios.every(n=>n>=4.5));
+   A.equal(await overflow(p),false);A.deepEqual(errors,[]);if(theme==='light')await shot(p,w,h,'checkout');rows.push({w,h,theme,hits,cycles:[Math.min(...sizes.map(x=>x[0])),Math.min(...sizes.map(x=>x[1]))],focus:outline.slice(1,3),ratios});
+  }finally{await ctx.close()}
+  for(const found of [false,true]){
+   stage=found?'register-opt-in':'register-missing';const ev=seen(),t='/__hark-ui-test-terms';
+   const [c,g,logs]=await open(browser,base,{...opts,fixtureGuestRoute:'/register',fixtureUiAuth:true,fixtureTosUrl:found?t:'',onResponse:ev.onResponse});g.setDefaultTimeout(7500);
+   try{
+    const code=g.locator('#verificationCode');await code.waitFor({state:'visible'});await verify(g,ev);A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');await eye(g);
+    const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),status=g.locator('.terms-unavailable[role=status]');A(await g.locator('button[type=submit]').isDisabled());
+    if(found){A.equal(await check.isChecked(),false);A.equal(new URL(await link.getAttribute('href'),base).href,base+t);A.equal(await link.getAttribute('target'),'_blank');A.match(await link.getAttribute('rel'),/\bnoopener\b/);A.equal(await status.count(),0);}
+    else{A.match(await status.textContent(),/服务条款暂不可用/);A.equal(await check.count(),0);A.equal(await link.count(),0);if(theme==='light')await shot(g,w,h,'register');}
+    A.equal(await overflow(g),false);A.deepEqual(logs,[]);registration++;
+   }finally{await c.close()}
+  }
+  if(theme==='light')for(const route of ['/login','/forgot-password']){
+   stage='auth-eye';const ev=seen(),[c,g,logs]=await open(browser,base,{...opts,fixtureGuestRoute:route,fixtureUiAuth:true,onResponse:ev.onResponse});g.setDefaultTimeout(7500);
+   try{await eye(g);await verify(g,ev);A.deepEqual(logs,[]);otherAuth++;}finally{await c.close()}
+  }
+ }
+ A.equal(rows.length,4);A.equal(registration,8);A.equal(otherAuth,4);
+ const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','checkout','register'].map(x=>[engine,v,x].join('-')+'.png')).sort();
+ A.deepEqual(F.readdirSync(out).sort(),expected);
+ console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:6}));
+ }catch(e){throw Error('HARK_UI_BLOCKED '+stage)}
+};

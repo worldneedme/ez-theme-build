@@ -37,8 +37,8 @@ assert re.fullmatch('[a-f0-9]{64}',manifest)
 rows=[s[18:] for s in Path(raw).read_text().splitlines() if s.startswith('HARK_WIDTH_RESULT ')]
 assert len(rows)==1 and len(rows[0])<700
 r=json.loads(rows[0]); fixes=r.pop('fixes')
-assert type(fixes) is int and 10<=fixes<=208
-assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'b671cd74736f71d0b63ed4463993a10274bc9aa09083a7168cd345ba1126ad16','index':e['HARK_WIDTH_EXPECTED_INDEX']}
+assert type(fixes) is int and fixes==0
+assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7','index':e['HARK_WIDTH_EXPECTED_INDEX']}
 data=[line[16:] for line in Path(raw).read_text().splitlines() if line.startswith('HARK_WIDTH_RECT ')]
 assert len(data)==208
 seen=set()
@@ -54,7 +54,7 @@ for line in data:
 print('HARK_WIDTH_RESULT '+json.dumps(dict(r,fixes=fixes),separators=(',',':')))
 p={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':int(e['GITHUB_RUN_ATTEMPT']),'sha':e['GITHUB_SHA'],
    'start':s,'end':t,'began':int(start),'ended':int(end),'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997',
-   'source':'c41f409b8063bf94eeba313bdee44f09edebe913','engine':r['engine'],'mode':'paired_width_no_deploy',
+   'source':'e076fd90cfd9289b31339a3b82fb1a83fb71c46f','engine':r['engine'],'mode':'paired_width_no_deploy',
    'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'rows':208}
 with open(e['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

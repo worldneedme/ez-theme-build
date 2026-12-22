@@ -1,60 +1,90 @@
 {
-  "candidate": "c41f409b8063bf94eeba313bdee44f09edebe913",
-  "expected_parent": "dca3c11be4f29ef2c7da47241ea0d51ef2468a9a",
+  "parent": "c41f409b8063bf94eeba313bdee44f09edebe913",
+  "candidate": "e076fd90cfd9289b31339a3b82fb1a83fb71c46f",
   "paths": {
-    "src/assets/styles/components/_ez1122-polish.scss": {
-      "after_git_blob": "7049ecdc72dc43aafc1392e5ef90cafec2d56e43",
-      "after_sha256": "5a59c03827c5eb5cb08885b21acd38d24217a52d201b54c39af8f78d207f3f0b",
-      "before_git_blob": "8427e4ed34eaedbe9b1f76c2dac406c97b9bc01e",
-      "before_sha256": "f4d272608a022630bd45276f780591b13a2baaae4c1862968ea3c94befb0f7f3"
+    "src/components/auth/PasswordEye.vue": {
+      "status": "A",
+      "before_git_blob": "0000000000000000000000000000000000000000",
+      "after_git_blob": "6c0d0f52a78608cb0fa2b20249dbeabf93d02e7b",
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_sha256": "904472568d2cfbf4cdb97fe1419cdd6db83e701ffb5a16de490d67c294130135"
     },
-    "src/views/docs/DocDetail.vue": {
-      "after_git_blob": "cac9da67fd10b11ecea295a364eecb310ebeb3df",
-      "after_sha256": "81eb5b0873bf148265cad7af132c0dbc824a7a53682491bf5afba0130baf94ba",
-      "before_git_blob": "f6594c02c8a746179978c67038f7a6d83aa4998a",
-      "before_sha256": "b39e072198b141b77a795798e6963c7490907ca63d90b1fa13d700f1eeae0251"
+    "src/utils/registrationPresentation.js": {
+      "status": "A",
+      "before_git_blob": "0000000000000000000000000000000000000000",
+      "after_git_blob": "a5a125254f148e3e8ea0fc7d455b340640499e13",
+      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_sha256": "a9656d663525dede00c7de765d288765f206d84087050354b4f6e787c33b5d0d"
     },
-    "src/views/docs/DocsPage.vue": {
-      "after_git_blob": "898da2e368962f127b177db011c2b49b4949db82",
-      "after_sha256": "9ff985cf23da3ad7d040b328a257f924a76bc84d1df3f8a9a4b4141863e7d30f",
-      "before_git_blob": "4d1ae940f2693345c298309e51db54a08ff7c007",
-      "before_sha256": "ca4122578d496f6fe401576366379b8251d1aa92f123bfbe7a990c7e1ed501b7"
+    "src/views/auth/center/ForgotPassword.vue": {
+      "status": "M",
+      "before_git_blob": "9f6274b5edc267873acd5e4b9df6111763da19e0",
+      "after_git_blob": "0b3be05ba97ccd56289f44ccc46a4c9112453903",
+      "before_sha256": "bb142fe8fbb08d5a044c2ded658a6c7ed5b1de42a60454e36d12e640b6780ee8",
+      "after_sha256": "91a058d4eb85b50ecf485f20d6eea940b993c5a643e2d7e2472eb56eb1a37dda"
     },
-    "src/views/iosAccount/IosAccount.vue": {
-      "after_git_blob": "1633daf305ed6c7c379ed39b9ec038a94936710f",
-      "after_sha256": "462531a7fd5a12cfed878180e1fd9cfdf075683112cc204fb215a2dcc77ec371",
-      "before_git_blob": "e595506d87ce83a8253869c3eb3223db4a53a336",
-      "before_sha256": "52be0fb22df3d9eeea886ca72d68858575354f2e83ddcba204d802826177848e"
+    "src/views/auth/center/Login.vue": {
+      "status": "M",
+      "before_git_blob": "4f2155f11642c3d6ed285fc652ddf4c5b67e74e8",
+      "after_git_blob": "86aa58c4c03afe3ae8d8f5cb541d582b56d8e4db",
+      "before_sha256": "44b184b27fead0e5fceffea030285fa30703ce1ddca1394831ee701e0f261c38",
+      "after_sha256": "e78a263796789dd711b759011fd65d7adff87f55c2ec79ccc768fb93356485c8"
     },
-    "src/views/orders/OrderList.vue": {
-      "after_git_blob": "002b95ee99a3d7f0a75897d62881ffcf7de27398",
-      "after_sha256": "39585da7fecc7df81539f9c56cac1c338de446f36cf229935132bd1cc57270e7",
-      "before_git_blob": "0f5a90a2c05940204204795a55f90613045dde9d",
-      "before_sha256": "f448ebc5662ab58f22268ac5704ff3be2ca5a59b2cc0ab498d5f876a9924d41c"
+    "src/views/auth/center/Register.vue": {
+      "status": "M",
+      "before_git_blob": "1966331b64c5f04cc37dc532f879669869700859",
+      "after_git_blob": "3f779de3afe0b3f33b14260b109d5463a6ab3b0a",
+      "before_sha256": "7e0f29fb44b7c88837eb0c23b09e0b5f94c05b48c224252b81503d263129e881",
+      "after_sha256": "d83c525730d80acd2a331aa932bf570cc9b20cb68a4f74a48b9aa00c470ccc18"
     },
-    "src/views/profile/UserProfile.vue": {
-      "after_git_blob": "044220233e2ce9b7d6ee0b6f318c35e21e648634",
-      "after_sha256": "a757ca7b82f6eee3c25616f8e54c27233154267d013c48fa6707d4607b03328b",
-      "before_git_blob": "4683fe63bd151e666c0c8d6a39c6abd9a70ae3e2",
-      "before_sha256": "f4964e32be04b82a6c4457d479714a055457791e79103189b0a90030732bc6f3"
+    "src/views/auth/split/ForgotPassword.vue": {
+      "status": "M",
+      "before_git_blob": "05faa5a64ae9a940175e1d5c6cd13dbe707cbe15",
+      "after_git_blob": "2cedb2af01eda9d12edd0648ddbd049c46e20b16",
+      "before_sha256": "a0ad2f0db77ae33c474d10a8bfd0d4c6be42d54b8ff4662b6d6e599d79368239",
+      "after_sha256": "7666f142e100cc1d5e09d8568e5d6fc21a6cf5d860e3eb3e696add198f058a97"
     },
-    "src/views/servers/NodeList.vue": {
-      "after_git_blob": "cfd0a7afcb2ad841254bb7a02b741f1e4629e5a9",
-      "after_sha256": "7cef2ba7faadf6fe647e879e1676efa96198087778dac9b1de59697dec851e2b",
-      "before_git_blob": "218a99747c4312db4a2e5da7dc41fc2719f4afd9",
-      "before_sha256": "d16efa8d7bedca60af460e0d6aa1c2596e4019c36b6229fbd8833e8d7a3e986d"
+    "src/views/auth/split/Login.vue": {
+      "status": "M",
+      "before_git_blob": "5e5b6cf92069a46c3686069475cbfb78a1fc5108",
+      "after_git_blob": "be551143a8d173ff46b5c363ad862200675155b6",
+      "before_sha256": "1c0fc5d3db313acbacae9dd399b7b6dbb0258920be0a680cdd2514e979f20571",
+      "after_sha256": "2cd179509c6c6b3629d29f694ce1ba3dd776d1ea46626d2671c2b72e3a31d329"
     },
-    "src/views/ticket/MobileTicketList.vue": {
-      "after_git_blob": "025a3160c0781cbe6ce3afb8ad0cb68dca38cd92",
-      "after_sha256": "d420571200394fd387b3fe813afd32fef023e0107ffabb7a929861a852db9597",
-      "before_git_blob": "45228a770e8dfe89aa8700bae188a5c33824f382",
-      "before_sha256": "2da5b04a5a9cec48a630fd3c8db2df09931c10c351cb6157c2f3ad3b7d66355a"
+    "src/views/auth/split/Register.vue": {
+      "status": "M",
+      "before_git_blob": "4990e4f077a0fc8bc99f567c55888f447bcdc745",
+      "after_git_blob": "367e85e828bc9f333d86f336ad54c1e7a5a55e86",
+      "before_sha256": "345c2d275da0d0dd1022c587f702f928e03d900b254ce1b0d4c43387a3dd3b3c",
+      "after_sha256": "0e41ba44d78026ebad31cc019d9f1f94ed21bf0a1d1dfec3ccd3bda0a41cee94"
     },
-    "src/views/ticket/TicketList.vue": {
-      "after_git_blob": "e896dd407584aca8d0c56300494aa00fc9f2097b",
-      "after_sha256": "07a755e0f48a32a4965f50d3fcc5833cb076ef1eff38bac41117a519b0f06dda",
-      "before_git_blob": "00e61efd71ede54fdf940256ee124b2aa50b47b3",
-      "before_sha256": "31283b92eed7207c633044adfa80cda2004b2a3fd60fc2bd55269902b539ae27"
+    "src/assets/styles/components/_r35-ux.scss": {
+      "status": "M",
+      "before_git_blob": "ae3d362e881b9076f16d0150f6c1fb05c2e5315e",
+      "after_git_blob": "35c3883827bb5ff35a658559628116e32bff3e96",
+      "before_sha256": "c306485cb00c0903c6d7e35886ae83ff7c2f46537c4c33efe6c8973892329b80",
+      "after_sha256": "91d8d81064406f8c186bc6a8b7ab0905659e926ce3c6659e889caff0c918e669"
+    },
+    "src/components/common/UserAvatar.vue": {
+      "status": "M",
+      "before_git_blob": "db1e6b7aef1b2b8f7a3e5d93a4f3a822bbbf4b52",
+      "after_git_blob": "bcf9341d37c5914c9c047a1fc68240124b55e1fa",
+      "before_sha256": "3fe7b22216864e2308ff69b3b51fa527a232c6c701a72d0c43643ea6badd24d7",
+      "after_sha256": "7ff5c3825d782dda4590efd3149727c0927c650747a95dc94973e336930591ca"
+    },
+    "src/views/shop/OrderConfirm.vue": {
+      "status": "M",
+      "before_git_blob": "5329c0154b730eccb6a79d3e94e26b5268ba042a",
+      "after_git_blob": "26734759029c319add3637df76263f34824bcf37",
+      "before_sha256": "84f763ba5d259a6bd4ef6d6e288fda718c0f3b855bd704954ea2f979474512a9",
+      "after_sha256": "dca6e74d80ca9698d5810acb58d884de4d8d5469aa18d7afc0822ef2ef395de0"
+    },
+    "src/views/shop/Shop.vue": {
+      "status": "M",
+      "before_git_blob": "2b0a73887fa2ab022b5313c65a05a3c9a5c57016",
+      "after_git_blob": "4f0d1435c2402118ab94b403be66b133e5e52009",
+      "before_sha256": "d9b3f1538723a068ac6bea02d29df6f3252cdf5ed43d8f7422d254f24ead660b",
+      "after_sha256": "82dd048272cdfb57e7f13a5b37f43149cd81c6c488ab39a97a69afff8ae31573"
     }
   }
 }

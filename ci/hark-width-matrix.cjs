@@ -68,7 +68,7 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, onResponse, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
   let servedNotices = 0;
@@ -101,6 +101,11 @@ async function open(browser, base, opts, imports = false) {
       'content-type':'application/json' };
     if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
     let data = [];
+    if (process.env.HARK_UI_ONLY==='1' && /^\/passport\/(?:auth\/register|comm\/sendEmailVerify)(?:\/|$)/.test(endpoint)) {
+      errors.push('fixture prohibited auth mutation'); return route.abort();
+    }
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/coupon/check' && req.method()==='POST')
+      data={type:1,value:80,name:'UI fixture discount'};
     // No request below escapes the synthetic handler. Never exercise mutations.
     if (/^\/user\/(?:order\/(?:save|checkout|cancel)|traffic-reset\/use)(?:\/|$)/.test(endpoint)) {
       errors.push('fixture prohibited mutation'); return route.abort();
@@ -124,8 +129,8 @@ async function open(browser, base, opts, imports = false) {
     if (endpoint === '/user/getStat') data = [0,0,0];
     if (endpoint === '/user/checkLogin') data = { is_login:true,is_admin:false };
     if (endpoint === '/guest/comm/config' || endpoint === '/user/comm/config') data = {
-      currency: 'CNY', currency_symbol: '¥', is_email_verify: 0, is_invite_force: 0,
-      email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: ''
+      currency: 'CNY', currency_symbol: '¥', is_email_verify: fixtureUiAuth?1:0, is_invite_force: 0,
+      email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: fixtureTosUrl??''
     };
     if (endpoint === '/user/notice/fetch') {
       data = imports ? [] : [A,B].map(n => fixtureDetailsArticle ? { ...n, content: fixtureDetailsArticle } : n);
@@ -135,6 +140,13 @@ async function open(browser, base, opts, imports = false) {
   });
   const page = await ctx.newPage();
   try {
+    if(fixtureGuestRoute){
+      assert.equal(process.env.HARK_UI_ONLY,'1');
+      assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
+      await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
+      assert.deepEqual(errors,[]);
+      return [ctx,page,errors];
+    }
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
     if (fixtureEntrySearch) {
       await page.waitForURL(/#\/login(?:\?|$)/);
@@ -181,7 +193,7 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='b671cd74736f71d0b63ed4463993a10274bc9aa09083a7168cd345ba1126ad16';
+const BASELINE='19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7';
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 function reader([rq,wq,cq]){
   const root=document.querySelector(rq),wrap=root?.matches(wq)?root:root?.querySelector(wq),card=root?.querySelector(cq);
@@ -293,7 +305,7 @@ function compare(pre,post){
   }
  }
  assert.equal(rows,cases.length*16);
- if(pre)assert(fixes>=10,'baseline positive controls');
+ if(pre)assert.equal(fixes,0,'published c41 width regression');
  return {rows,fixes,geometry};
 }
 (async()=>{
@@ -307,6 +319,16 @@ function compare(pre,post){
  widthProgress('driver','browser_ready');
  let local;
  try{
+  if(process.env.HARK_UI_ONLY==='1'){
+   assert.equal(process.env.GITHUB_ACTIONS,'true');
+   assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
+   local=await serve();
+   await require('./hark-ui-gates.cjs')({
+    browser,base:local.base,open,engine,index:process.env.HARK_WIDTH_EXPECTED_INDEX,
+    seam:CSS_DIGEST,digest,runTemp:runner
+   });
+   return;
+  }
   let pre,post;
   if(mode==='prepost'){
    assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);

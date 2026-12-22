@@ -1,20 +1,34 @@
-import hashlib,json,subprocess,sys
+import hashlib,json,re,subprocess,sys
 from pathlib import Path
-source,pin=map(Path,sys.argv[1:])
-def git(*args): return subprocess.check_output(['git','-C',source,*args])
-d=json.loads(pin.read_bytes()); before=d['expected_parent']; after=d['candidate']
+srcfile,pinfile=map(Path,sys.argv[1:])
+def git(*args):
+    return subprocess.check_output(['git','-C',srcfile,*args])
+def digest(b):
+    return hashlib.sha256(b).hexdigest()
+pin=json.loads(pinfile.read_bytes())
+before=pin['parent']; after=pin['candidate']
+assert before=='c41f409b8063bf94eeba313bdee44f09edebe913'
+assert re.fullmatch('[a-f0-9]{40}',after) and before!=after
 assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {before}'
 assert not git('status','--porcelain=v1','--untracked-files=all')
-delta=git('diff-tree','--no-commit-id','--raw','--no-abbrev','--no-renames','-r',before,after).decode().splitlines()
-assert len(delta)==len(d['paths'])==9
+rows=git('diff-tree','--no-commit-id','--raw','--no-abbrev','--no-renames','-r','-z',before,after).split(b'\x00')
+assert rows[-1]==b'' and len(rows[:-1])==2*len(pin['paths'])
 seen=set()
-for row in delta:
- header,p=row.split('\t')
- mode0,mode1,blob0,blob1,status=header.split()
- assert (mode0,mode1,status)==(':100644','100644','M') and p not in seen
- seen.add(p); pins=d['paths'][p]
- assert (blob0,blob1)==(pins['before_git_blob'],pins['after_git_blob'])
- b=(source/p).read_bytes()
- assert hashlib.sha256(git('show',f'{before}:{p}')).hexdigest()==pins['before_sha256']
- assert b==git('show',f'{after}:{p}') and hashlib.sha256(b).hexdigest()==pins['after_sha256']
-assert seen==set(d['paths'])
+for meta,pathbytes in zip(rows[:-1:2],rows[1:-1:2]):
+    path=pathbytes.decode('utf-8')
+    mode0,mode1,blob0,blob1,status=meta.decode().split()
+    assert (mode0,mode1,status) in ((':100644','100644','M'),(':000000','100644','A'))
+    assert path not in seen and path.startswith('src/') and not Path(path).is_absolute() and '..' not in Path(path).parts
+    seen.add(path)
+    expected=pin['paths'][path]
+    assert (blob0,blob1)==(expected['before_git_blob'],expected['after_git_blob'])
+    assert status==expected['status']
+    prev=git('show',f'{before}:{path}') if status=='M' else b''
+    curr=git('show',f'{after}:{path}')
+    assert (srcfile/path).read_bytes()==curr
+    assert (digest(prev),digest(curr))==(expected['before_sha256'],expected['after_sha256'])
+assert seen==set(pin['paths'])
+for fixed in ('public/css/hark-ios-fade.css','index.html','.env.production','src/config/index.js','theme','server-only','vite.config.js','package.json','package-lock.json','.github'):
+    assert git('rev-parse',f'{before}:{fixed}')==git('rev-parse',f'{after}:{fixed}')
+assert digest((srcfile/'public/css/hark-ios-fade.css').read_bytes())=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
+print(f'HARK_UI_SOURCE scope=verified paths={len(seen)}')

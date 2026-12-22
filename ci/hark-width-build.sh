@@ -6,6 +6,8 @@ w="$GITHUB_WORKSPACE"
 src="$w/.ez-full-source"
 f="$w/.ez-full-historic-fixture"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
+sha_actual="$(sha256sum "$w/ci/hark-width-source.json" | cut -d' ' -f1)"
+[[ "$sha_actual" == "974dbfb722d800e828311fc63705dead857229ebc1c4f1fd897995d0d1e4f584" ]] || fail source_manifest_sha
 python3 "$w/ci/hark-verify-width-source.py" "$src" "$w/ci/hark-width-source.json" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail width_only_source
 test "$(git -C "$f" rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 || fail historic_ref
 printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c "$src/public/css/hark-ios-fade.css" | sha256sum --strict --status -c || fail patched_css_sha
@@ -66,4 +68,4 @@ lines=[digest+'  ./'+key+'\n' for key,digest in sorted(actual.items())]
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=c41f409b8063bf94eeba313bdee44f09edebe913 exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=e076fd90cfd9289b31339a3b82fb1a83fb71c46f exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
