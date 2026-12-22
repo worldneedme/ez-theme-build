@@ -8,7 +8,7 @@ export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)" 
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
 left="$(bash "$ctl/hark-parity-budget.sh")"; if ((left>270)); then left=270; fi
 bash "$ctl/hark-playwright-oci-run.sh" "$left" "$ctl/hark-width-matrix.cjs" >"$p/ui.raw" 2>&1 || {
-  grep -E '^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-targets|shop-tab|shop-activate|shop-edge|shop-price|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$' "$p/ui.raw" | head -1 || true
+  grep -E '^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$' "$p/ui.raw" | head -1 || true
   printf 'HARK_UI result=fail engine=%s\n' "$HARK_PARITY_ENGINE"; exit 1
 }
 python3 - "$p/ui.raw" "$p/candidate-manifest.sha" <<'VERIFY_UI'
