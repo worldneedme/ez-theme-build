@@ -27,7 +27,7 @@ run(){
   [[ "$stage" != micro ]] || script="$ctl/$name"
   case "$stage" in route|eight_width|calendar|notices) script="$route_h/$name";; esac
   set +e
-  timeout --signal=KILL "$sec" env "$@" node "$script" >"$log" 2>&1
+  env "$@" bash "$ctl/hark-playwright-oci-run.sh" "$sec" "$script" >"$log" 2>&1
   rc=$?
   if [[ "$stage" == micro ]]; then
     expected=0
@@ -74,7 +74,7 @@ run calendar 1140 smoke-demo-oldlayout-calendar.cjs
 run micro 1140 hark-full-micro.cjs
 left="$(bash "$ctl/hark-parity-budget.sh")"
 ((left<=48)) || left=48
-timeout --signal=KILL "$left" env -u NODE_OPTIONS node "$ctl/hark-header-seam.cjs" >"$p/header-seam.raw" 2>&1 || {
+env -u NODE_OPTIONS bash "$ctl/hark-playwright-oci-run.sh" "$left" "$ctl/hark-header-seam.cjs" >"$p/header-seam.raw" 2>&1 || {
   grep '^HARK_SEAM engine=' "$p/header-seam.raw" || true
   printf 'HARK_SEAM result=fail\n'
   exit 1
@@ -89,7 +89,7 @@ printf '%s  %s\n' 68e1e687d5ba1cc3ccacc9f129f51f79c55e5d97cf8c266cee173cfe6057d3
 sed '/^const microMain=/,$d' "$ctl/hark-full-micro.cjs" > "$RUNNER_TEMP/hark-sleigh-composed.cjs"
 printf '%s  %s\n' cfa6385db5e0d6bb4fb59ce69105297345f267d94d732d59c68a120c294ce794 "$ctl/hark-screen-edge-cycle-wrap-witness-body.cjs" | sha256sum --strict --status -c
 cat "$ctl/hark-screen-edge-cycle-wrap-witness-body.cjs" >> "$RUNNER_TEMP/hark-sleigh-composed.cjs"
-timeout --signal=KILL "$left" node "$RUNNER_TEMP/hark-sleigh-composed.cjs" >"$p/sleigh-loop.raw" 2>&1 || {
+bash "$ctl/hark-playwright-oci-run.sh" "$left" "$RUNNER_TEMP/hark-sleigh-composed.cjs" >"$p/sleigh-loop.raw" 2>&1 || {
   grep '^HARK_SLEIGH_LOOP ' "$p/sleigh-loop.raw" || true
   exit 1
 }

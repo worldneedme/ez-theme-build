@@ -11,7 +11,7 @@ cd "$p"
 export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)"
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
 set +e
-timeout --signal=KILL "$left" node "$ctl/hark-width-matrix.cjs" >"$p/width.raw" 2>&1
+bash "$ctl/hark-playwright-oci-run.sh" "$left" "$ctl/hark-width-matrix.cjs" >"$p/width.raw" 2>&1
 rc=$?
 set -e
 if ((rc!=0)); then
