@@ -1,6 +1,6 @@
 {
   "parent": "c41f409b8063bf94eeba313bdee44f09edebe913",
-  "candidate": "5fa7730b97e755170ced4c0e3bff0ab675c9afe3",
+  "candidate": "edce17b3f47c90520374f8aff574c27da4b962ac",
   "paths": {
     "src/components/auth/PasswordEye.vue": {
       "status": "A",
@@ -68,16 +68,16 @@
     "src/components/common/UserAvatar.vue": {
       "status": "M",
       "before_git_blob": "db1e6b7aef1b2b8f7a3e5d93a4f3a822bbbf4b52",
-      "after_git_blob": "bcf9341d37c5914c9c047a1fc68240124b55e1fa",
+      "after_git_blob": "19a3974aed8c807fd1a532ef9900238c2adcdae8",
       "before_sha256": "3fe7b22216864e2308ff69b3b51fa527a232c6c701a72d0c43643ea6badd24d7",
-      "after_sha256": "7ff5c3825d782dda4590efd3149727c0927c650747a95dc94973e336930591ca"
+      "after_sha256": "832baf8bf2952bc370d6799c4fcb5c9d747a5f1a92d0dc7d57796dbbbcf6a308"
     },
     "src/views/shop/OrderConfirm.vue": {
       "status": "M",
       "before_git_blob": "5329c0154b730eccb6a79d3e94e26b5268ba042a",
-      "after_git_blob": "26734759029c319add3637df76263f34824bcf37",
+      "after_git_blob": "fbab50bda08386f7ef91dcf6355215339bc95c09",
       "before_sha256": "84f763ba5d259a6bd4ef6d6e288fda718c0f3b855bd704954ea2f979474512a9",
-      "after_sha256": "dca6e74d80ca9698d5810acb58d884de4d8d5469aa18d7afc0822ef2ef395de0"
+      "after_sha256": "e8aad3415c103ddaca4f1ec2c7450ae970903922f5a6328bc240994e449e33bd"
     },
     "src/views/shop/Shop.vue": {
       "status": "M",

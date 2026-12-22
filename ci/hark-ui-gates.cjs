@@ -38,11 +38,11 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
   try{
    const av=p.locator(account).first();await av.waitFor({state:'visible'});await verify(p,ev,true);
    const hits=[];for(const l of await p.locator('.top-toolbar :is(.avatar-wrapper,.gift-btn,.theme-toggle,.language-btn)').all())if(await l.isVisible())hits.push(await dimension(l,44,44));A(hits.length>=3);
-   stage='menu';await focusByTab(p,account);A(await av.evaluate(e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}));await p.keyboard.press('Enter');await p.locator(items).first().waitFor({state:'visible'});
-   const pos=()=>p.evaluate(s=>Array.from(document.querySelectorAll(s)).indexOf(document.activeElement),items);
+   stage='menu-focus';await focusByTab(p,account);A(await av.evaluate(e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}));stage='menu-open';await p.keyboard.press('Enter');await p.locator(items).first().waitFor({state:'visible'});
+   A.equal(await av.getAttribute('aria-expanded'),'true');stage='menu-tab-first';const pos=()=>p.evaluate(s=>Array.from(document.querySelectorAll(s)).indexOf(document.activeElement),items);
    if(await pos()<0)await p.keyboard.press('Tab');const first=await pos();A(first>=0);
-   await p.keyboard.press('Tab');A(await pos()>=0&&await pos()!==first);if(theme==='light')await shot(p,w,h,'account-menu');
-   await p.keyboard.press('Escape');A.equal(await av.getAttribute('aria-expanded'),'false');A(await av.evaluate(e=>e===document.activeElement));
+   stage='menu-tab-next';await p.keyboard.press('Tab');A(await pos()>=0&&await pos()!==first);if(theme==='light')await shot(p,w,h,'account-menu');
+   stage='menu-esc';await p.keyboard.press('Escape');await p.waitForFunction(s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',account);stage='menu-restore';A(await av.evaluate(e=>e===document.activeElement));
    stage='shop';await p.evaluate(()=>location.hash='/shop');
    const shop=p.locator('.shop-container button.period-tag:not(:disabled)');
    await shop.first().waitFor({state:'visible'});A(await shop.count()>=2);

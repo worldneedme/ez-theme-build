@@ -1,0 +1,162 @@
+name: Hark UI stored candidate and old motion/geometry gates, no deploy
+on:
+  workflow_call:
+    inputs:
+      engine: { type: string, required: true }
+      suite: { type: string, required: true }
+      gate_start: { type: string, required: true }
+      gate_end: { type: string, required: true }
+    secrets:
+      SOURCE_READ_KEY: { required: true }
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions: { contents: read }
+    outputs:
+      proof: ${{ steps.run.outputs.proof }}
+    env:
+      HARK_PARITY_ENGINE: ${{ inputs.engine }}
+      HARK_WIDTH_SUITE: ${{ inputs.suite }}
+      GATE_START: ${{ inputs.gate_start }}
+      GATE_END: ${{ inputs.gate_end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Recheck exact approval independently before any secret step
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_UI_A11Y_FOCUS_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_UI_A11Y_FOCUS_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          case "$HARK_PARITY_ENGINE/$HARK_WIDTH_SUITE" in chromium/classic|webkit/classic|chromium/width|webkit/width|chromium/ui|webkit/ui) ;; *) exit 78;; esac
+          bash ci/hark-admit-hark-ui-accessibility-focus.sh
+          bash ci/hark-parity-budget.sh >/dev/null
+      - name: Validate existing read-only key identity without printing it
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          bash ci/hark-parity-fingerprint.sh
+      - name: Checkout only the immutable DIST input, not parent source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          fetch-depth: 1
+          path: .ez-parity-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify LOCAL QA provenance and all 413 artifact files
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if git -C .ez-parity-private config --local --get core.sshCommand >/dev/null 2>&1 ||
+             git -C .ez-parity-private config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          bash ci/hark-verify-parity-bundle.sh
+      - name: Checkout only pinned historical fixture bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          fetch-depth: 1
+          path: .ez-full-historic-fixture
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout pinned candidate for runner-only build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: edce17b3f47c90520374f8aff574c27da4b962ac
+          fetch-depth: 4
+          path: .ez-full-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build exact source on Actions and verify all compiled bytes
+        run: bash ci/hark-width-build.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision exact engine inside shared time
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/ez-faq-playwright"
+          mkdir -m 700 -- "$d"
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$RUNNER_TEMP/ez-npm-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=node-browser-package result=fail\n'; exit 1; }
+          node - "$d" <<'JS'
+          const assert=require('node:assert/strict');
+          const base=process.argv[2]+'/node_modules/';
+          assert.equal(require(base+'playwright/package.json').version,'1.56.1');
+          const browsers=require(base+'playwright-core/browsers.json').browsers;
+          assert.equal(browsers.find(x=>x.name==='chromium').revision,'1194');
+          assert.equal(browsers.find(x=>x.name==='webkit').revision,'2215');
+          JS
+          pw="$d/node_modules/.bin/playwright"
+          install_bounded(){
+            local phase="$1" limit="$2" verb="$3" log="$4" remain rc started
+            remain=$(bash ci/hark-parity-budget.sh)
+            if ((remain>limit)); then remain="$limit"; fi
+            started=$(date -u +%s)
+            rc=0
+            timeout --signal=TERM --kill-after=8s "$remain" "$pw" "$verb" "$HARK_PARITY_ENGINE" >"$log" 2>&1 || rc=$?
+            printf 'HARK_PARITY_SETUP engine=%s phase=%s rc=%d elapsed_s=%d\n' "$HARK_PARITY_ENGINE" "$phase" "$rc" "$(( $(date -u +%s)-started ))"
+            return "$rc"
+          }
+          export PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=40000
+          install_bounded browser-deps 150 install-deps "$RUNNER_TEMP/ez-browser-deps-private.log" ||
+            { printf 'HARK_PARITY_SETUP phase=browser-deps result=fail\n'; exit 1; }
+          install_bounded browser-download 180 install "$RUNNER_TEMP/ez-browser-download-private.log" ||
+            install_bounded browser-download-retry 150 install "$RUNNER_TEMP/ez-browser-download-retry-private.log" ||
+            { printf 'HARK_PARITY_SETUP phase=browser-download result=fail\n'; exit 1; }
+      - name: Validate trusted input and real notices on exact compiled bytes, no deployment
+        id: run
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if [[ "$HARK_WIDTH_SUITE" == classic ]]; then
+            bash ci/hark-run-width-classic.sh
+          elif [[ "$HARK_WIDTH_SUITE" == width ]]; then
+            bash ci/hark-run-width-matrix.sh
+          else
+            bash ci/hark-ui-run.sh
+          fi
+      - name: Archive only allowlisted inert PNG evidence
+        if: ${{ inputs.suite == 'width' && success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-width-synthetic-${{ inputs.engine }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/hark-width-visual/*.png
+          if-no-files-found: error
+          retention-days: 1
+      - name: Archive only authorized synthetic UI PNG evidence
+        if: ${{ inputs.suite == 'ui' && success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-ui-synthetic-${{ inputs.engine }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/hark-ui-evidence/*.png
+          if-no-files-found: error
+          retention-days: 1

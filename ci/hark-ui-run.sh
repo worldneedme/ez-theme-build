@@ -8,7 +8,7 @@ export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)" 
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
 left="$(bash "$ctl/hark-parity-budget.sh")"; if ((left>270)); then left=270; fi
 timeout --signal=KILL "$left" node "$ctl/hark-width-matrix.cjs" >"$p/ui.raw" 2>&1 || {
-  grep -E '^HARK_UI_BLOCKED (init|dashboard|menu|shop|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$' "$p/ui.raw" | head -1 || true
+  grep -E '^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$' "$p/ui.raw" | head -1 || true
   printf 'HARK_UI result=fail engine=%s\n' "$HARK_PARITY_ENGINE"; exit 1
 }
 python3 - "$p/ui.raw" "$p/candidate-manifest.sha" <<'VERIFY_UI'
@@ -31,7 +31,7 @@ for row in rows:
 print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 manifest=pathlib.Path(sys.argv[2]).read_text().strip()
 assert re.fullmatch('[a-f0-9]{64}',manifest)
-rec=dict(r,source='5fa7730b97e755170ced4c0e3bff0ab675c9afe3',sha=os.environ['GITHUB_SHA'],
+rec=dict(r,source='edce17b3f47c90520374f8aff574c27da4b962ac',sha=os.environ['GITHUB_SHA'],
  run=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
  build_manifest=manifest,core=len(rows))
 assert rec['attempt']==1
