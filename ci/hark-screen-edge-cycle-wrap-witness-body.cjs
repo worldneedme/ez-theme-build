@@ -6,12 +6,12 @@
 function checkSleighNativeWrap(arms,viewportWidth){
  const outsideRight=q=>q.l>=viewportWidth+.75&&q.visible<.02;
  const outsideLeft=q=>q.r<=0&&q.visible<.02;
- const results=arms.map(({frames,iterations,expectedBoundary,otherIterations})=>{
+ const results=arms.map(({frames,iterations,expectedBoundary,otherIterations,cadence,lead})=>{
   const n=frames.findIndex(q=>!outsideRight(q));
   const post=n>0?frames.slice(n):[];
   const hold=frames[n-1],left=post[0];
   const diagnostic={
-   n:frames.length, iterations, expectedBoundary, otherIterations, hold:hold&&[hold.before,hold.after,+hold.l.toFixed(2),+hold.r.toFixed(2)],
+   n:frames.length, iterations, expectedBoundary, otherIterations, cadence, lead, frameGap:hold&&left?+(left.stamp-hold.stamp).toFixed(2):null, hold:hold&&[hold.before,hold.after,+hold.l.toFixed(2),+hold.r.toFixed(2)],
    left:left&&[left.before,left.after,+left.l.toFixed(2),+left.r.toFixed(2)],
   };
   const clock=frames.length>=3&&frames.at(-1).after-frames[0].before>=360;
@@ -176,7 +176,7 @@ async function proveColdReducedSleigh(browser,base,options,moving,width){
      const e=document.querySelector(moving);
      return !!e&&e.getAnimations().some(a=>a.animationName===name&&a.playState==='running');
     },{moving,name},{timeout:4500});
-    const proof=await track.evaluate(async (e,{name,viewportSelector})=>{
+    const proof=await track.evaluate(async (e,{name,viewportSelector,adaptive})=>{
      const a=e.getAnimations().find(a=>a.animationName===name), clip=e.closest(viewportSelector);
      const hero=e.querySelector('img.winter-scene-sleigh'), shadow=e.querySelector('.winter-paper-shadow');
      const origin=e.closest('.winter-snow-origin'), scenery=e.closest('.winter-snow-scenery');
@@ -251,14 +251,30 @@ async function proveColdReducedSleigh(browser,base,options,moving,width){
      // then let the native CSS animation run on real rAF with no seeking.
      // Each arm advances within the current iteration; rewinding across a
      // completed boundary itself queues a trusted WebKit iteration event.
-     // Fixed leads dither refresh alignment when a busy runner does not sample
-     // the sub-33ms off-left interval. A trial never waives unsafe geometry.
+     // Only adapt the affected WebKit/1440 sampling arm. Cadence estimates
+     // are never proof; native frames and trusted CSS iteration are required.
      const live=[];
-     const frame=()=>{
+     const rafSample=fn=>new Promise((resolve,reject)=>requestAnimationFrame(stamp=>{
+      try{resolve(fn(stamp));}catch(err){reject(err);}
+     }));
+     const frame=stamp=>{
+      if(a.playState!=='running'||a.pending)throw Error('native wrap frame was not running');
       const before=Number(a.currentTime), q=point(), after=Number(a.currentTime);
-      return {before,after,...q};
+      return {stamp,before,after,...q};
      };
-     for(const lead of [220,237,263]){
+     let leads=[220,237,263], cadence=null;
+     if(adaptive){
+      const ticks=[], end=performance.now()+850;
+      do{ticks.push(await rafSample(stamp=>stamp));}
+      while(ticks.length<9&&performance.now()<end);
+      const gaps=ticks.slice(1).map((v,i)=>v-ticks[i]).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
+      if(gaps.length<3)throw Error('native wrap cadence unavailable');
+      const step=gaps[Math.floor(gaps.length/2)], count=Math.max(2,Math.round(300/step));
+      leads=[6,14,22].map(offset=>count*step-offset);
+      if(!leads.every(v=>v>0&&v<d*.06))throw Error('native wrap cadence outside proven right hold '+JSON.stringify({step,count,d}));
+      cadence={step:+step.toFixed(2),min:+gaps[0].toFixed(2),max:+gaps.at(-1).toFixed(2),visibility:document.visibilityState};
+     }
+     for(const lead of leads){
       if(a.playState!=='paused'){a.pause();await a.ready;}
       const at=Number(a.currentTime), expectedBoundary=(Math.floor(at/d)+1)*d;
       const target=expectedBoundary-lead;
@@ -283,18 +299,17 @@ async function proveColdReducedSleigh(browser,base,options,moving,width){
        a.play();await a.ready;
        const deadline=performance.now()+1800;
        do{
-        await next();
-        frames.push(frame());
+        frames.push(await rafSample(frame));
        }while(frames.at(-1).after<expectedBoundary+250&&performance.now()<deadline);
       }finally{e.removeEventListener('animationiteration',iteration);}
-      live.push({frames,iterations,expectedBoundary,otherIterations});
+      live.push({frames,iterations,expectedBoundary,otherIterations,cadence,lead:+lead.toFixed(2)});
      }
      const tm=a.effect.getTiming();
      return {d,boundary,samples,live,hitL,hitR,
        infinite:tm.iterations===Infinity,normal:tm.direction==='normal',
        pointerRest:getComputedStyle(hero).pointerEvents,emptyAlt:hero.alt==='',aria:origin.getAttribute('aria-hidden'),
        shadow:{w:shadow.getBoundingClientRect().width,h:shadow.getBoundingClientRect().height,bg:shadowCss.backgroundImage}};
-    },{name,viewportSelector});
+    },{name,viewportSelector,adaptive:which==='webkit'&&width===1440});
     const {d,boundary:b,samples:s,live,hitL,hitR}=proof;
     if(touch)assert(Math.abs(b.pageW-width)<=1,'mobile rendering must use the requested viewport width');
     assert(proof.infinite&&proof.normal&&d>=7600,'infinite calm forward loop timing');
@@ -320,6 +335,12 @@ async function proveColdReducedSleigh(browser,base,options,moving,width){
     assert(slope1>0&&slope2>0&&pxPerSec<=75&&Math.abs(slope1-slope2)/Math.max(slope1,slope2)<.12,'calm, near-even forward speed');
     assert(Math.abs(at(.1).l-at(1.1).l)<.3&&Math.abs(at(.5).l-at(1.5).l)<.3&&Math.abs(at(.75).l-at(1.75).l)<.3,'real infinite animation repeats same path');
     const nativeTrial=checkSleighNativeWrap(live,b.w);
+    if(which==='webkit'&&width===1440){
+     const tr=live[nativeTrial-1];
+     const out=tr.frames.find(q=>q.before>=tr.expectedBoundary&&q.r<=0&&q.visible<.02);
+     if(out) console.log('HARK_SLEIGH_NATIVE_WITNESS '+JSON.stringify({engine:which,width,trial:nativeTrial,
+       iterations:tr.iterations,stepMs:tr.cadence.step,postMs:+(out.before-tr.expectedBoundary).toFixed(2),leftRight:+out.r.toFixed(3)}));
+    }
     console.log('HARK_SLEIGH_LOOP engine='+which+' width='+width+' duration='+d+' clipWidth='+b.w.toFixed(2)+
       ' speed='+pxPerSec.toFixed(2)+' bounds='+b.expectedL.toFixed(2)+':'+b.expectedR.toFixed(2)+' leftClearance='+(-at(0).r).toFixed(2)+' rightClearance='+(at(.94).l-b.w).toFixed(2)+
       ' outsideHitsObserved='+(Number(hitL.outsideObservable)+Number(hitR.outsideObservable))+
