@@ -144,13 +144,17 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    A.equal(await overflow(p),false);A.deepEqual(errors,[]);if(theme==='light')await shot(p,w,h,'checkout');rows.push({w,h,theme,hits,cycles:[Math.min(...sizes.map(x=>x[0])),Math.min(...sizes.map(x=>x[1]))],shopCycles:[Math.min(...shopSizes.map(x=>x[0])),Math.min(...shopSizes.map(x=>x[1]))],focus:outline.slice(1,3),ratios});
   }finally{await ctx.close()}
   for(const found of [false,true]){
-   stage=found?'register-opt-in':'register-missing';const ev=seen(),t='/__hark-ui-test-terms';
-   const [c,g,logs]=await open(browser,base,{...opts,fixtureGuestRoute:'/register',fixtureUiAuth:true,fixtureTosUrl:found?t:'',onResponse:ev.onResponse});g.setDefaultTimeout(7500);
+   const reg=found?'register-opt-in':'register-missing',ev=seen(),t='/__hark-ui-test-terms';
+   stage=reg+'-open';
+   const [c,g,logs,guestConfig]=await open(browser,base,{...opts,fixtureGuestRoute:'/register',fixtureUiAuth:true,fixtureTosUrl:found?t:'',onResponse:ev.onResponse});g.setDefaultTimeout(7500);
    try{
-    const code=g.locator('#verificationCode');await code.waitFor({state:'visible'});await verify(g,ev);A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');await eye(g);
-    const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),status=g.locator('.terms-unavailable[role=status]');A(await g.locator('button[type=submit]').isDisabled());
+    stage=reg+'-ready';const code=g.locator('#verificationCode');await code.waitFor({state:'visible'});
+    stage=reg+'-config';A(guestConfig()>0);
+    stage=reg+'-hash';await verify(g,ev);A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');
+    stage=reg+'-eye';await eye(g);
+    stage=reg+'-terms';const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),status=g.locator('.terms-unavailable[role=status]');A(await g.locator('button[type=submit]').isDisabled());
     if(found){A.equal(await check.isChecked(),false);A.equal(new URL(await link.getAttribute('href'),base).href,base+t);A.equal(await link.getAttribute('target'),'_blank');A.match(await link.getAttribute('rel'),/\bnoopener\b/);A.equal(await status.count(),0);}
-    else{A.match(await status.textContent(),/服务条款暂不可用/);A.equal(await check.count(),0);A.equal(await link.count(),0);if(theme==='light')await shot(g,w,h,'register');}
+    else{A.match(await status.textContent(),/服务条款暂不可用/);A.equal(await check.count(),0);A.equal(await link.count(),0);if(theme==='light'){stage=reg+'-photo';await shot(g,w,h,'register');}}
     A.equal(await overflow(g),false);A.deepEqual(logs,[]);registration++;
    }finally{await c.close()}
   }

@@ -5,7 +5,7 @@ umask 077
 [[ ${HARK_WIDTH_EXPECTED_INDEX:-} == 8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034 && $(node --version) == v22.24.0 ]]
 ctl=$(realpath -- "$GITHUB_WORKSPACE/v2-control/ci")
 [[ $ctl == "$GITHUB_WORKSPACE/v2-control/ci" ]]
-printf '%s  %s\n' d2e579f8eb6a311dc721c8259879366266cc502d5ae2824dda79fa41ae0cb080 "$ctl/hark-width-matrix.cjs" 62a5186661d6e6ab1e6b334283d458528091b0c6f03629c10525dad2f77cf791 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
+printf '%s  %s\n' 1563adb264da7a44b3898e1f4a34bd3321ed916c8ddc284def57b63301a6f347 "$ctl/hark-width-matrix.cjs" a6e15d02615c47058e8e818809d584fe200c9385bb08bcd55e445e1666c15566 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
 node - "$RUNNER_TEMP/ez-faq-playwright/node_modules" <<'NODE'
 const a=require('node:assert/strict'),d=process.argv[2];a.equal(require(d+'/playwright/package.json').version,'1.56.1');
 const b=require(d+'/playwright-core/browsers.json').browsers;

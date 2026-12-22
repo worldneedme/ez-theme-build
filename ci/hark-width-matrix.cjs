@@ -71,7 +71,7 @@ async function open(browser, base, opts, imports = false) {
   const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
-  let servedNotices = 0;
+  let servedNotices = 0, servedGuestConfig = 0;
   const errors = [];
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   await ctx.addInitScript(() => {
@@ -138,6 +138,11 @@ async function open(browser, base, opts, imports = false) {
       data = imports ? [] : [A,B].map(n => fixtureDetailsArticle ? { ...n, content: fixtureDetailsArticle } : n);
       servedNotices++;
     }
+    if (fixtureGuestRoute==='/register' && endpoint==='/guest/comm/config' && req.method()==='GET') {
+      await route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
+      ++servedGuestConfig;
+      return;
+    }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -145,9 +150,12 @@ async function open(browser, base, opts, imports = false) {
     if(fixtureGuestRoute){
       assert.equal(process.env.HARK_UI_ONLY,'1');
       assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
-      await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
+      const route=base+'/#'+fixtureGuestRoute;
+      const hosted=base==='https://ez1105-hark-demo.vercel.app';
+      const doc=await page.goto(route,{waitUntil:hosted?'commit':'domcontentloaded',timeout:30000});
+      if(hosted){assert(doc&&doc.status()===200);assert.equal(new URL(doc.url()).origin,base);assert.equal(new URL(doc.url()).pathname,'/');}
       assert.deepEqual(errors,[]);
-      return [ctx,page,errors];
+      return [ctx,page,errors,()=>servedGuestConfig];
     }
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
     if (fixtureEntrySearch) {
