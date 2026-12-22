@@ -51,6 +51,15 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    stage='shop-notice-dismiss';const dismiss=modal.locator('.popup-action-btn');
    await dismiss.click({timeout:7500});
    await p.waitForFunction(()=>!document.querySelector('dialog.shop-popup-layer[open],dialog.shop-popup-layer:modal'),undefined,{timeout:7500});
+   stage='shop-notice-settle';
+   const waitShopExit=()=>p.waitForFunction(()=>{
+    const dialogs=[...document.querySelectorAll('dialog.shop-popup-layer')];
+    return dialogs.every(e=>{
+     const style=getComputedStyle(e),overlay=style.getPropertyValue('overlay').trim();
+     return !e.open&&!e.matches(':modal')&&style.display==='none'&&(!overlay||overlay==='none');
+    });
+   },undefined,{timeout:1500,polling:'raf'});
+   await waitShopExit();
    stage='shop-targets';const shopSizes=[];for(const l of await shop.all())shopSizes.push(await dimension(l,64,44));
    stage='shop-tab';const current=pick.locator('.price-display .amount').first();
    await focusByTab(p,'.shop-container '+sel);
@@ -67,19 +76,43 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    A(keysBefore&&keysAfter&&keysBefore!=='--'&&keysAfter!=='--'&&keysBefore!==keysAfter);
    const idx=await shop.evaluateAll(ns=>ns.findIndex(e=>!e.classList.contains('active')));
    A(idx>=0);const other=shop.nth(idx);
-   stage='shop-scroll';await other.evaluate(e=>e.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
-   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-   stage='shop-hit';const point=await other.evaluate(e=>{
-    const r=e.getBoundingClientRect(),x=r.left+4,y=r.top+r.height/2;
-    if(!(x>=0&&y>=0&&x<innerWidth&&y<innerHeight&&e.contains(document.elementFromPoint(x,y))))return null;
-    window.__harkUiTrusted={down:0,click:0};
-    const seen=k=>a=>{if(a.isTrusted&&e.contains(a.target))window.__harkUiTrusted[k]++};
-    e.addEventListener('pointerdown',seen('down'),{passive:true});e.addEventListener('touchstart',seen('down'),{passive:true});
-    e.addEventListener('click',seen('click'),{passive:true});
-    return {x,y};
-   });A(point);
+   stage='shop-scroll';await waitShopExit();await other.evaluate(e=>e.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+   stage='shop-hit';
+   const probe=await other.evaluate(e=>new Promise(resolve=>{
+    let last=null, stable=0, code='unstable';const start=performance.now();
+    function scan(){
+     if(!e.isConnected){resolve({code:'absent'});return;}
+     const b=e.getBoundingClientRect(),x=b.left+4,y=b.top+b.height/2,v=window.visualViewport;
+     const next=[x,y,b.width,b.height,v?.offsetLeft??0,v?.offsetTop??0];
+     stable=last&&next.every((n,i)=>Math.abs(n-last[i])<=.5)?stable+1:0;last=next;
+     const h=document.elementFromPoint(x,y);
+     if(x<0||y<0||x>=innerWidth||y>=innerHeight)code='outside-layout';
+     else if(v&&(x<v.offsetLeft||y<v.offsetTop||x>=v.offsetLeft+v.width||y>=v.offsetTop+v.height))code='outside-visual';
+     else if(h&&e.contains(h)){
+      code='unstable';
+      if(stable>=2){
+       const controller=new AbortController(),n={down:0,click:0,wrong:0};
+       for(const [type,key] of [['pointerdown','down'],['touchstart','down'],['click','click']]){
+        document.addEventListener(type,ev=>{
+         if(ev.isTrusted&&ev.target instanceof Element&&e.contains(ev.target))n[key]++;else n.wrong++;
+        },{capture:true,passive:true,signal:controller.signal});
+       }
+       window.__harkUiTrusted={n,stop:()=>controller.abort()};resolve({code:'hit',x,y});return;
+      }
+     }else if(h?.closest('dialog.shop-popup-layer'))code='dialog';
+     else if(h?.closest('nav,.top-toolbar,.mobile-tabbar,[role=navigation]'))code='fixed-nav';
+     else if(h?.closest('.period-tag'))code='other-period';else code='other';
+     if(performance.now()-start>1500)resolve({code});else requestAnimationFrame(scan);
+    }
+    requestAnimationFrame(scan);
+   }));
+   if(probe.code!=='hit')console.log('HARK_SHOP_HIT engine='+engine+' viewport='+w+'x'+h+' theme='+theme+' result='+probe.code);
+   A.equal(probe.code,'hit');const point=probe;
    stage='shop-input';if(w===390)await p.touchscreen.tap(point.x,point.y);else await p.mouse.click(point.x,point.y);
-   stage='shop-events';await p.waitForFunction(()=>window.__harkUiTrusted?.down>=1&&window.__harkUiTrusted?.click===1,undefined,{timeout:5500});
+   stage='shop-events';
+   try{await p.waitForFunction(()=>window.__harkUiTrusted?.n.down>=1&&window.__harkUiTrusted?.n.click===1,undefined,{timeout:5500});
+    A.equal(await p.evaluate(()=>window.__harkUiTrusted?.n.wrong),0);
+   }finally{await p.evaluate(()=>{window.__harkUiTrusted?.stop();delete window.__harkUiTrusted;});}
    stage='shop-state';
    await p.waitForFunction(([sel,idx])=>document.querySelector('.shop-container .plan-card')?.querySelectorAll(sel)[idx]?.getAttribute('aria-pressed')==='true',[sel,idx],{timeout:5500});
    A.equal(await other.getAttribute('aria-pressed'),'true');
