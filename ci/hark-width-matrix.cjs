@@ -118,7 +118,7 @@ async function open(browser, base, opts, imports = false) {
       id:7,name:'Width Fixture Plan',month_price:1000,year_price:9600,transfer_enable:1000,device_limit:5,content:'Width fixture only'
     };
     if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')
-      data=[{...data,capacity_limit:30}];
+      data=[{...data,capacity_limit:30,quarter_price:2700,half_year_price:5300,two_year_price:18000,three_year_price:25000,onetime_price:null}];
     if (endpoint === '/user/order/detail') data = {
       trade_no:'width-render-only',status:0,type:1,period:'month_price',total_amount:1000,created_at:1797552000,
       plan:{id:7,name:'Width Fixture Plan',transfer_enable:1000}
@@ -314,8 +314,10 @@ function compare(pre,post){
  assert(['chromium','webkit'].includes(engine)&&!online&&!process.env.NOTICE_BASE_URL);
  assert.equal(process.env.HARK_WIDTH_ONLINE==='1'||process.env.HARK_WIDTH_ONLINE===undefined,true);
  assert.match(process.env.HARK_WIDTH_EXPECTED_INDEX||'',/^[a-f0-9]{64}$/);
- assert(!fs.existsSync(output));
- fs.mkdirSync(output,{mode:0o700}); assert.equal(fs.realpathSync(output),output);
+ if(process.env.HARK_UI_ONLY!=='1'){
+  assert(!fs.existsSync(output));
+  fs.mkdirSync(output,{mode:0o700}); assert.equal(fs.realpathSync(output),output);
+ }
  widthProgress('driver','browser_launch');
  const browser=await ({chromium,webkit}[engine]).launch();
  widthProgress('driver','browser_ready');
@@ -365,4 +367,4 @@ function compare(pre,post){
    widthProgress('driver','server_closed');
   }
  }
-})().catch(e=>{if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});
+})().catch(e=>{if(/^HARK_UI_BLOCKED (init|dashboard|menu|shop|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$/.test(e.message))console.error(e.message);else if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});

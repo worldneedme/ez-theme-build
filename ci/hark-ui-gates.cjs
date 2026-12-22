@@ -98,5 +98,5 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
  const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','shop','checkout','register'].map(x=>[engine,v,x].join('-')+'.png')).sort();
  A.deepEqual(F.readdirSync(out).sort(),expected);
  console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:8}));
- }catch(e){throw Error('HARK_UI_BLOCKED '+stage)}
+ }catch(e){const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';throw Error('HARK_UI_BLOCKED '+stage+' '+kind)}
 };
