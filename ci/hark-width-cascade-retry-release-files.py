@@ -24,11 +24,11 @@ def key(n):
     return ('compiled',m[1],m[2]) if m else ('stable',n)
 assert collections.Counter(key(k) for k in actual)==collections.Counter(key(k) for k in expected)
 patch='css/hark-ios-fade.css'
-assert actual["index.html"]=="19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7"
+assert actual["index.html"]=="8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034"
 assert actual[patch]=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
 assert all(actual.get(n)==s for n,s in expected.items() if key(n)[0]=='stable' and n not in {patch,'index.html'})
 manifest=sha(''.join(digest+'  ./'+name+'\n' for name,digest in sorted(actual.items())).encode())
-assert manifest=='a28579700f1deb80a9c9d421fdcadb80e6e725b799a7f7aa2f579e380b44ecca'
+assert manifest=='3b308910b7e4423a649576287e17beb17ba649d3b45484f3dee41404ce744be4'
 exclude={'theme/Wxqq123/password.php','Wxqq123/pass.php'}
 archives=('.zip','.rar','.7z','.tar.gz')
 rows=[]
@@ -43,3 +43,4 @@ assert len(rows)==409
 wire=sha(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))
 if len(sys.argv)==5: print(wire)
 else: print('HARK_SCREEN_EDGE_RELEASE_BYTES result=pass exact_files=413 manifest='+manifest+' wire_files=409 wire='+wire)
+

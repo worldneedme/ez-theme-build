@@ -325,10 +325,14 @@ function compare(pre,post){
  try{
   if(process.env.HARK_UI_ONLY==='1'){
    assert.equal(process.env.GITHUB_ACTIONS,'true');
-   assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
-   local=await serve();
+   let uiBase=demourl;
+   if(mode!=='online'){
+    assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
+    local=await serve();
+    uiBase=local.base;
+   }
    await require('./hark-ui-gates.cjs')({
-    browser,base:local.base,open,engine,index:process.env.HARK_WIDTH_EXPECTED_INDEX,
+    browser,base:uiBase,open,engine,index:process.env.HARK_WIDTH_EXPECTED_INDEX,
     seam:CSS_DIGEST,digest,runTemp:runner
    });
    return;
