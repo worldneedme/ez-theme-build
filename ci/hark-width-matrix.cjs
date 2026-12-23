@@ -77,7 +77,19 @@ async function open(browser, base, opts, imports = false) {
   if(fixtureProdRegistration!==undefined){
     assert.equal(process.env.HARK_UI_ONLY,'1');assert.equal(fixtureGuestRoute,'/register');assert(/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(base));
     assert(['center','split'].includes(fixtureProdRegistration.layout)&&typeof fixtureProdRegistration.autoAgree==='boolean');
-    if(fixtureProdRegistration.inject!==false)await ctx.addInitScript(x=>{window.EZ_CONFIG={...(window.EZ_CONFIG||{}),AUTH_LAYOUT_CONFIG:{layoutType:x.layout},AUTH_CONFIG:{autoAgreeTerms:x.autoAgree}}},fixtureProdRegistration);
+    if(fixtureProdRegistration.inject!==false)await ctx.addInitScript(x=>{
+      let current, assignments=0;
+      Object.defineProperty(window,'EZ_CONFIG',{configurable:true,enumerable:true,
+        get(){return current},
+        set(value){
+          if(!value||typeof value!=='object')throw Error('expected genuine configuration');
+          assignments++;
+          current={...value,AUTH_LAYOUT_CONFIG:{...value.AUTH_LAYOUT_CONFIG,layoutType:x.layout},
+            AUTH_CONFIG:{...value.AUTH_CONFIG,autoAgreeTerms:x.autoAgree}};
+        }
+      });
+      Object.defineProperty(window,'__harkRegistrationConfigAssignments',{configurable:false,get(){return assignments}});
+    },fixtureProdRegistration);
     else assert(fixtureProdRegistration.layout==='split'&&fixtureProdRegistration.autoAgree===true);
   }
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
@@ -396,4 +408,4 @@ function compare(pre,post){
    widthProgress('driver','server_closed');
   }
  }
-})().catch(e=>{if(/^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-notice-settle|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$/.test(e.message))console.error(e.message);else if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});
+})().catch(e=>{if(/^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-notice-settle|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|max-direct|max-ornament|contrast|register-prod-(?:center|split)-(?:present|missing)-(?:mount|config|placeholder|eye|layout|consent|link|size|toggle|fields|submit|receipt)|auth-eye) (stage|timeout|assert|type|other)$/.test(e.message))console.error(e.message);else if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});

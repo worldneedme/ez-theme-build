@@ -162,33 +162,33 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    // The current production configuration enables autoAgree, while its
    // compiled default remains false. Test the authoritative override.
    const layout=w===390?'split':'center',autoAgree=theme==='light',inject=!(layout==='split'&&autoAgree);
-   stage='register-prod-'+layout+'-'+(found?'present':'missing');
+   const regStage='register-prod-'+layout+'-'+(found?'present':'missing');stage=regStage+'-mount';
    const ev=seen(),t='/__hark-ui-test-terms';
    const [c,g,logs,receipt]=await open(browser,base,{...opts,fixtureGuestRoute:'/register',fixtureUiAuth:true,fixtureTosUrl:found?t:'',fixtureProdRegistration:{layout,autoAgree,inject},onResponse:ev.onResponse});g.setDefaultTimeout(7500);
    try{
     const code=g.locator('#verificationCode');await code.waitFor({state:'visible'});await verify(g,ev);
-    A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');await eye(g);
-    A.equal(await g.locator('.register-view-container').count(),layout==='split'?1:0);
+    stage=regStage+'-config';const observed=await g.evaluate(()=>({layout:window.EZ_CONFIG?.AUTH_LAYOUT_CONFIG?.layoutType,autoAgree:window.EZ_CONFIG?.AUTH_CONFIG?.autoAgreeTerms,assignments:window.__harkRegistrationConfigAssignments??0}));A.equal(observed.layout,layout);A.equal(observed.autoAgree,autoAgree);A(inject?observed.assignments>=1:observed.assignments===0);stage=regStage+'-placeholder';A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');stage=regStage+'-eye';await eye(g);
+    stage=regStage+'-layout';A.equal(await g.locator('.register-view-container').count(),layout==='split'?1:0);
     const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),submit=g.locator('button[type=submit]');
-    A.equal(await check.count(),1);A.equal(await link.count(),1);
+    stage=regStage+'-consent';A.equal(await check.count(),1);A.equal(await link.count(),1);
     A.equal(await check.isChecked(),autoAgree);
     A.equal(await submit.isDisabled(),!autoAgree);
-    A.equal(await link.getAttribute('href'),found?t:'#');
+    stage=regStage+'-link';A.equal(await link.getAttribute('href'),found?t:'#');
     A.equal(await link.getAttribute('target'),'_blank');A.match(await link.getAttribute('rel'),/\bnoopener\b/);
     A.equal(await g.locator('.terms-unavailable').count(),0);
-    await dimension(g.locator('.checkbox-consent'),44,44);await dimension(link,44,44);
+    stage=regStage+'-size';await dimension(g.locator('.checkbox-consent'),44,44);await dimension(link,44,44);
     if(theme==='light'&&!found)await shot(g,w,h,'register');
     // Explicit unchecked state still blocks the same old submit gate.
-    if(await check.isChecked())await g.locator('.checkbox-consent').click();
+    stage=regStage+'-toggle';if(await check.isChecked())await g.locator('.checkbox-consent').click();
     A.equal(await check.isChecked(),false);A(await submit.isDisabled());
     await g.locator('.checkbox-consent').click();A.equal(await check.isChecked(),true);A.equal(await submit.isDisabled(),false);
     A.equal(receipt.posts,0);A.equal(receipt.fixtureOnly,true);
-    await g.locator('#email').fill('registration-fixture@example.test');
+    stage=regStage+'-fields';await g.locator('#email').fill('registration-fixture@example.test');
     await code.fill('123456');await g.locator('#password').fill('FixtureOnlySyntheticPass!27');
     await g.locator('#confirmPassword').fill('FixtureOnlySyntheticPass!27');
-    const response=g.waitForResponse(r=>r.status()===422&&r.request().method()==='POST',{timeout:8000});
+    stage=regStage+'-submit';const response=g.waitForResponse(r=>r.status()===422&&r.request().method()==='POST',{timeout:8000});
     await submit.click();await response;
-    A.equal(receipt.posts,1);A.deepEqual(logs,[]);A.equal(await overflow(g),false);
+    stage=regStage+'-receipt';A.equal(receipt.posts,1);A.deepEqual(logs,[]);A.equal(await overflow(g),false);
     console.log('HARK_SG_REGISTRATION '+JSON.stringify({engine,layout,autoAgree,termsPresent:found,legacyLink:!found,usedActualConfig:!inject,syntheticPosts:1,accountCreated:0,upstreamWrites:0}));
     registration++;
    }finally{await c.close()}

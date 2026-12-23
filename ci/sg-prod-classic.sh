@@ -67,6 +67,10 @@ python3 "$ctl/adapt-hark-notice-touch.py" "$route_h"
 printf '%s  %s\n' 45b1bd4fc6efaf5e3d3b3a10b2a442ccb978f441ac564229716712512485541c "$route_h/smoke-hark-real-announcement-recovery4.cjs" | sha256sum --strict --status -c
 run notices 1140 smoke-hark-real-announcement-recovery4.cjs
 run eight_width 1140 smoke-hark-winter-composition.cjs HARK_WINTER_DIAGNOSTIC_FILE="$p/winter.diag"
+# This SG production entry deliberately restores the historical SG pointer basename.
+# Both original exact single-script assertions remain, changing only their target.
+python3 "$ctl/sg-calendar-production-pointer.py" "$route_h/smoke-demo-oldlayout-calendar.cjs"
+printf '%s  %s\n' 62a110954106e00db295ddecb331720b75216b18c5e0262bc6d8fdf755bb56af "$route_h/smoke-demo-oldlayout-calendar.cjs" | sha256sum --strict --status -c
 run calendar 1140 smoke-demo-oldlayout-calendar.cjs
 run micro 1140 hark-full-micro.cjs
 left="$(bash "$ctl/hark-parity-budget.sh")"
@@ -91,19 +95,7 @@ bash "$ctl/hark-playwright-oci-run.sh" "$left" "$RUNNER_TEMP/hark-sleigh-compose
   exit 1
 }
 test "$(grep -c '^HARK_SLEIGH_STATIC engine=.* result=pass$' "$p/sleigh-loop.raw")" = 6
-grep '^HARK_SLEIGH_STATIC engine=.* result=pass"$(date -u +%s)"
-((harness_failed==0 && ended<=10#$GATE_END)) || exit 1
-python3 - "$began" "$ended" "$(cat "$p/candidate-manifest.sha")" "$(sha256sum "$p/dist/index.html" | cut -d' ' -f1)" <<'PY'
-import os,json,sys
-env=os.environ
-p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
-   'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
-   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'304eed04dfa6ab646cf27b639011cab85539c996',
-   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':sys.argv[3],'index':sys.argv[4]}
-assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
-with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
-PY
- "$p/sleigh-loop.raw"
+grep '^HARK_SLEIGH_STATIC engine=.* result=pass$' "$p/sleigh-loop.raw"
 python3 - "$p/sleigh-loop.raw" "$HARK_PARITY_ENGINE" <<'READY'
 import json,sys
 from pathlib import Path
