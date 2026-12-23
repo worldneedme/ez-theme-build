@@ -28,9 +28,19 @@ for path,engine in zip(paths,('chromium','webkit')):
   if m[12]=='pass':assert int(m[6])>=1 and int(m[8])==0 and m[9]==m[10]==m[11]=='1'
   if not partial:assert m[12]=='pass'
   print(m[0])
+ opaque=[re.fullmatch(r'HARK_SG_COMPAT_INIT_OPAQUE engine=(chromium|webkit) bare=([0-9]{1,4}) challenge=([0-9]{1,4}) exactMatch=([01]) result=(pass|fail)',l) for l in lines if l.startswith('HARK_SG_COMPAT_INIT_OPAQUE ')]
+ assert len(opaque)<=1 and all(opaque)
+ if not partial:assert len(opaque)==1 and opaque[0][5]=='pass'
+ for o in opaque:
+  assert o[1]==engine
+  if o[5]=='pass':assert int(o[3])==0 or (o[4]=='1' and o[2]==o[3])
+  print(o[0])
  for l in lines:
+  if l.startswith('HARK_SG_COMPAT_INIT_EVENT '):
+   assert re.fullmatch(r'HARK_SG_COMPAT_INIT_EVENT engine=(chromium|webkit) mode=(baseline|bare-opaque|guarded-opaque|guarded) stage=[a-z-]{1,50} kind=(opaque-storage|sandbox-storage|insecure|script-error|other) sha=[0-9a-f]{64} len=[0-9]{1,8} stack=[0-9a-f]{64} stacklen=[0-9]{1,8}',l)
+   print(l)
   if l.startswith('HARK_SG_COMPAT_INIT_CHECK '):
-   assert re.fullmatch(r'HARK_SG_COMPAT_INIT_CHECK engine=(chromium|webkit) mode=(guarded|baseline) stage=(context|page-create|empty-document|top-document|opaque-document|frame-direct-probe|event-drain|top-state) result=fail kind=(timeout|assert|other)',l)
+   assert re.fullmatch(r'HARK_SG_COMPAT_INIT_CHECK engine=(chromium|webkit) mode=(guarded|baseline|bare-opaque|guarded-opaque) stage=(context|page-create|empty-document|top-document|opaque-document|frame-direct-probe|event-drain|top-state) result=fail kind=(timeout|assert|other)',l)
    print(l)
  rs=read('HARK_SG_COMPAT ')
  events=read('HARK_SG_COMPAT_EVENT ')
