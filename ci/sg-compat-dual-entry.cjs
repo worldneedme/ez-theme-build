@@ -157,7 +157,7 @@ async function open(browser, base, opts, imports = false) {
         const badge=variant==='2'
           ? '<div class="synthetic-badge-ornament" style="background-image:linear-gradient(red,red)"><span style="color:white">推荐</span><span class="synthetic-empty-box" style="background-image:linear-gradient(white,white)"></span></div>'
           : '<span style="color:white;font-size:0.9rem;font-weight:bold">推荐</span>';
-        data={id:5,name:'𝑴𝒂𝒙（演示数据）',capacity_limit:30,month_price:9400,quarter_price:28200,half_year_price:56400,year_price:107160,two_year_price:203040,three_year_price:287820,onetime_price:null,transfer_enable:380,device_limit:4,content:'<div style="line-height:1.5">'+badge+'<span style="font-size:1rem">✅ RMB 3.13 /天</span><br><span>💦 流量: 380 GB</span><br><span>📱 同时在线: 4个设备</span><br><span>🌟 尊享线路使用权限</span><br><span>🎮 包含游戏线路，适合上传/下载视频（演示数据）</span></div>'};
+        data={id:5,name:'𝑴𝒂𝒙（演示数据）',capacity_limit:30,month_price:9400,quarter_price:28200,half_year_price:56400,year_price:107160,two_year_price:203040,three_year_price:287820,onetime_price:null,transfer_enable:380,device_limit:4,content:'<div style="line-height:1.5">'+badge+'<span style="font-size:1rem">✅ RMB 3.13 /天</span><br><span>💦 流量: 380 GB</span><br><span>📱 同时在线: 4个设备</span><br><span>🌟 尊享线路使用权限</span><br><span>🎮 包含游戏线路，适合上传/下载视频（演示数据·'+(variant==='1'?'direct':'ornament')+'）</span></div>'};
       }
     }
     if (endpoint === '/user/order/detail') data = {
@@ -286,19 +286,174 @@ async function verifyAll(s,entry){
  assert.equal(s.missing.length,0);
 }
 function watch(s){
- const bad=[],visible=new Set();let sessionLogin=0,pageErrors=0;
+ const bad=[],visible=new Set(),pageKinds=[];let sessionLogin=0,pageErrors=0;
  const isAsset=p=>p==='/'||Object.hasOwn(s.manifest,p.replace(/^\//,''))||/^\/(?:static|assets|theme|images|css)\//.test(p);
- return {bad,visible,get login(){return sessionLogin},get pageErrors(){return pageErrors},
+ return {bad,visible,pageKinds,get login(){return sessionLogin},get pageErrors(){return pageErrors},
   onResponse:r=>{
    const u=new URL(r.url());
    try{if(apiPath(r.request())==='/passport/auth/login'&&r.request().method()==='POST')sessionLogin++;}catch{}
    if(u.origin!==s.base||!isAsset(u.pathname))return;
-   if(r.status()!==200)bad.push('status');else visible.add(u.pathname)
+   if(r.status()!==200)bad.push('http-'+r.status());else visible.add(u.pathname)
   },
   onRequestFailed:r=>{const u=new URL(r.url());if(u.origin===s.base&&isAsset(u.pathname))bad.push('failed')},
-  onPageError:()=>{pageErrors++}
+  onPageError:e=>{pageErrors++;const m=String(e?.message||'');pageKinds.push(/dynamically imported module|Importing a module script failed/i.test(m)?'dynamic-import':/ResizeObserver/i.test(m)?'resize-observer':/Cannot read properties|undefined is not an object/i.test(m)?'undefined-property':/Failed to fetch|NetworkError/i.test(m)?'fetch':(['TypeError','ReferenceError','SyntaxError','RangeError','Error'].includes(e?.name)?e.name:'other'))}
  };
 }
+ const selector='.winter-snow-origin.is-paper-holiday.is-active .winter-paper-scene > img.winter-scene-sleigh';
+ const acceptedProbe=async(p,profile,entryBase)=>{
+   console.log('HARK_STATIC_OPEN '+JSON.stringify({...profile,stage:'atomic-ready-start'}));
+   const result=await p.evaluate(async ({selector,profile,expectedBase})=>{
+   const routeExact=()=>location.origin===expectedBase&&/^#\/dashboard(?:\?|$)/.test(location.hash)&&location.search==='?christmas=1';
+   const nextFrame=deadline=>new Promise((resolve,reject)=>{
+     const remaining=deadline-performance.now();
+     if(remaining<=0){reject(Error('static scene frame deadline'));return;}
+     let timer,id;id=requestAnimationFrame(()=>{clearTimeout(timer);resolve();});
+     timer=setTimeout(()=>{cancelAnimationFrame(id);reject(Error('static scene frame deadline'));},remaining);
+   });
+   const cardState=n=>{
+     const cards=[...document.querySelectorAll('.dashboard-container .welcome-card')],card=cards[0],origin=n?.closest('.winter-snow-origin'),anchor=origin?.querySelector('.winter-snow-anchor');
+     if(cards.length!==1||!card||!card.isConnected)return {loaded:false,fadeDone:false,identity:false,opacity:0,portal:false,aligned:false};
+     const q=getComputedStyle(card),rect=card.getBoundingClientRect();
+     const fadeDone=card.getAnimations().filter(a=>a.animationName==='cardFadeUp').every(a=>a.playState==='finished'&&!a.pending);
+     let identity=q.transform==='none';if(!identity){try{identity=new DOMMatrixReadOnly(q.transform).isIdentity;}catch{}}
+     const mobile=innerWidth<=768&&q.position!=='static',expectedPortal=mobile?card:(card.closest('.main-board')||document.body);
+     const box=anchor?.getBoundingClientRect(),y=rect.top-(mobile&&innerWidth<=360?4:0);
+     const aligned=Boolean(box&&Math.abs(box.width-rect.width)<=.2&&Math.abs(box.left-rect.left)<=.2&&Math.abs(box.top-y)<=.2);
+     return {loaded:card.classList.contains('card-animate'),fadeDone,identity,opacity:Number(q.opacity),portal:origin?.parentElement===expectedPortal,aligned};
+   };
+   const cardOK=x=>x.loaded&&x.fadeDone&&x.identity&&x.opacity>=.99&&x.portal&&x.aligned;
+   const initial=profile.mode==='cold-reduced'||profile.mode==='normal';
+   const readyStart=performance.now(),readyDeadline=readyStart+2500;
+   const ready={initialCount:null,frames:0,zeroFrames:0,nodeChanges:0,readyFrames:0,maxCount:0,readyMs:0,cardUnreadyFrames:0,lastCard:null};
+   let node=null,h=null,bootStable=0,readyPose=null;
+   const readyFail=reason=>{throw Error('static-atomic-ready '+JSON.stringify({profile,reason,...ready,readyMs:performance.now()-readyStart}));};
+   do{
+     const nodes=[...document.querySelectorAll(selector)];const count=nodes.length;
+     if(ready.initialCount===null)ready.initialCount=count;
+     ready.frames++;ready.maxCount=Math.max(ready.maxCount,count);if(!count)ready.zeroFrames++;
+     if(!routeExact())readyFail('route-or-search');
+     if(count>1)readyFail('duplicate-active-sleigh');
+     const n=nodes[0]||null;
+     if(!initial&&(!n||n!==window.__harkStaticWitnessElement))readyFail('live-toggle-node-changed');
+     if(n!==node){if(node)ready.nodeChanges++;node=n;bootStable=0;readyPose=null;}
+     let eligible=false;
+     if(n){
+       const r=n.getBoundingClientRect(),style=getComputedStyle(n);
+       eligible=n.isConnected&&r.width>0&&r.height>0&&style.visibility==='visible'&&Number(style.opacity)>=.99&&n.complete&&n.naturalWidth===220&&n.naturalHeight===114;
+     }
+     const card=cardState(n);ready.lastCard=card;if(!cardOK(card))ready.cardUnreadyFrames++;
+     if(eligible){
+       const scene=n.parentElement,shadow=n.previousElementSibling;
+       if(!shadow?.classList.contains('winter-paper-shadow'))readyFail('missing-original-shadow');
+       const rect=e=>{const q=e.getBoundingClientRect();return [q.x,q.y,q.width,q.height]};
+       const a=rect(n),b=rect(scene),z=rect(shadow),cs=[n,scene,shadow].map(x=>getComputedStyle(x));
+       const pose={image:[a[0]-b[0],a[1]-b[1],a[2],a[3]],shadow:[z[0]-b[0],z[1]-b[1],z[2],z[3]]};
+       const drift=(x,y)=>Math.max(...x.map((v,i)=>Math.abs(v-y[i])));
+       const ph=(a[0]+a[2]/2-b[0])/b[2];
+       const valid=[n,scene,shadow].every(x=>x.isConnected&&x.getAnimations().length===0)&&cs.every(q=>q.animationName==='none'&&q.transitionProperty==='none'&&q.transform==='none'&&(!q.translate||q.translate==='none'))&&n.alt===''&&n.closest('.winter-snow-origin')?.getAttribute('aria-hidden')==='true'&&cs[0].pointerEvents==='none'&&cs[2].pointerEvents==='none'&&cs[2].backgroundImage.includes('gradient')&&z[2]>5&&z[3]>0&&a[0]>=b[0]-.5&&a[0]+a[2]<=b[0]+b[2]+.5&&ph>.49&&ph<.55&&document.querySelectorAll('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').length===0;
+       if(!valid)readyFail('art-violated-static-contract-during-entry');
+       if(cardOK(card)){
+         if(readyPose&&(drift(pose.image,readyPose.image)>=.2||drift(pose.shadow,readyPose.shadow)>=.2))readyFail('art-drift-during-entry');
+         readyPose??=pose;
+       }else readyPose=null;
+     }
+     if(!initial&&(!eligible||!cardOK(card)))readyFail('live-toggle-inactive-or-card-unready');
+     // Rescan is explicitly scheduled at 120/420/900ms. Count all frames
+     // from entry but start the six-frame stable streak after 1000ms
+     // of actual DOM monitoring, not before the last scheduled rescan.
+     const elapsed=performance.now()-readyStart;
+     bootStable=eligible&&cardOK(card)&&(!initial||elapsed>=1000)?bootStable+1:0;ready.readyFrames=bootStable;
+     if(eligible&&cardOK(card)&&(!initial||bootStable>=6)){h=n;break;}
+     if(performance.now()>=readyDeadline)readyFail('deadline');
+     await nextFrame(readyDeadline).catch(()=>readyFail('frame-deadline'));
+   }while(true);
+   ready.readyMs=performance.now()-readyStart;
+   if(initial)window.__harkStaticWitnessElement=h;
+   const scene=h.parentElement,origin=h.closest('.winter-snow-origin'),shadow=h.previousElementSibling;
+   if(!shadow?.classList.contains('winter-paper-shadow'))throw Error('missing original sleigh shadow');
+   const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+   const read=()=>{
+     const a=box(h),b=box(scene),s=box(shadow),c=getComputedStyle(h),d=getComputedStyle(scene),e=getComputedStyle(shadow);
+     const details=[h,scene,shadow].map((node,i)=>{
+       const q=[c,d,e][i],an=node.getAnimations();
+       return {target:['image','scene','shadow'][i],connected:node.isConnected,
+         animationName:q.animationName,transitionProperty:q.transitionProperty,transform:q.transform,translate:q.translate||'none',
+         rotate:q.rotate||'none',scale:q.scale||'none',opacity:Number(q.opacity),
+         visibility:q.visibility,pointerEvents:q.pointerEvents,
+         backgroundGradient:q.backgroundImage.includes('gradient'),
+         animations:an.map(x=>({type:x.constructor.name,name:typeof x.animationName==='string'?x.animationName:null,property:typeof x.transitionProperty==='string'?x.transitionProperty:null,playState:x.playState,pending:x.pending}))};
+     });
+     return {activeCount:document.querySelectorAll(selector).length,sameActive:document.querySelector(selector)===h,routeExact:routeExact(),card:cardState(h),details,mediaReduced:matchMedia('(prefers-reduced-motion: reduce)').matches,paused:origin?.classList.contains('is-paused')??false,ariaHidden:origin?.getAttribute('aria-hidden')==='true',altEmpty:h.alt==='',absolute:a,scene:b,relative:[a[0]-b[0],a[1]-b[1],a[2],a[3]],shadow:[s[0]-b[0],s[1]-b[1],s[2],s[3]],phase:(a[0]+a[2]/2-b[0])/b[2],animation:h.getAnimations().length+scene.getAnimations().length+shadow.getAnimations().length,css:[c,d,e].every(x=>x.animationName==='none'&&x.transform==='none'&&(!x.translate||x.translate==='none')),width:b[2],visible:a[0]>=b[0]-.5&&a[0]+a[2]<=b[0]+b[2]+.5&&a[2]>0&&a[3]>0&&Number(c.opacity)>=.99&&c.visibility==='visible',shadowOk:s[2]>5&&s[3]>0&&e.backgroundImage.includes('gradient'),inert:c.pointerEvents==='none'&&e.pointerEvents==='none'&&h.alt===''&&origin?.getAttribute('aria-hidden')==='true',wrappers:document.querySelectorAll('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').length};
+   };
+   const delta=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+   const flags=r=>({animation:r.animation===0,css:r.css,transition:r.details.every(x=>x.transitionProperty==='none'),visible:r.visible,shadow:r.shadowOk,inert:r.inert,wrappers:r.wrappers===0,center:r.phase>.49&&r.phase<.55,connected:r.details.every(x=>x.connected),active:r.activeCount===1&&r.sameActive&&r.routeExact,card:cardOK(r.card)});
+   const staticOK=r=>Object.values(flags(r)).every(Boolean);
+   const explain=r=>({flags:flags(r),card:r.card,mediaReduced:r.mediaReduced,paused:r.paused,ariaHidden:r.ariaHidden,altEmpty:r.altEmpty,details:r.details});
+   const first=read(),settleStart=performance.now();
+   const settledRows=[first];let prev=first,stable=0;
+   // A card can enter as a whole. During entrance enforce stationary sleigh
+   // relative to its scene, static CSS, no wrappers, and unchanged shadow.
+   // Absolute pose is measured only after six stable scene frames.
+   do{
+     if(performance.now()-settleStart>2500)throw Error('static scene settle deadline');
+     await nextFrame(settleStart+2500);const row=read();settledRows.push(row);
+     if(!staticOK(row)||delta(row.relative,first.relative)>=.2||delta(row.shadow,first.shadow)>=.2)
+       throw Error('static sleigh entrance '+JSON.stringify({diagnostic:explain(row),relative:delta(row.relative,first.relative),shadow:delta(row.shadow,first.shadow)}));
+     stable=delta(row.scene,prev.scene)<.05?stable+1:0;
+     prev=row;
+   }while(stable<6);
+   const settleMs=performance.now()-settleStart;
+   const rows=[prev],start=performance.now();
+   do{
+     await nextFrame(start+1500);rows.push(read());
+   }while(performance.now()-start<180||rows.length<3);
+   const span=(series,key)=>Math.max(...series.map(r=>delta(r[key],series[0][key])));
+   const all=[...settledRows,...rows];
+   return {ready,frames:rows.length,ms:performance.now()-start,settleFrames:settledRows.length,settleMs,settleAbsolute:span(settledRows,'absolute'),settleRelative:span(settledRows,'relative'),settleShadow:span(settledRows,'shadow'),maxAbsolute:span(rows,'absolute'),maxRelative:span(all,'relative'),maxShadow:span(all,'shadow'),minCenter:Math.min(...all.map(r=>r.phase)),maxCenter:Math.max(...all.map(r=>r.phase)),static:all.every(staticOK),failedFrameCount:all.filter(r=>!staticOK(r)).length,firstFailure:all.find(r=>!staticOK(r))?explain(all.find(r=>!staticOK(r))):null,lastFailure:all.some(r=>!staticOK(r))?explain(all.filter(r=>!staticOK(r)).at(-1)):null,wrappers:Math.max(...all.map(r=>r.wrappers))};
+  },{selector,profile,expectedBase:entryBase});
+   console.log('HARK_STATIC_ATOMIC_READY '+JSON.stringify({...profile,...result.ready}));
+   return result;
+ };
+ const acceptedVerify=(q,width,theme,mode)=>assert(q.frames>=3&&q.ms>=180&&q.settleFrames>=7&&q.settleMs<=2500&&q.settleRelative<.2&&q.settleShadow<.2&&q.maxAbsolute<.2&&q.maxRelative<.2&&q.maxShadow<.2&&q.minCenter>.49&&q.maxCenter<.55&&q.static&&q.wrappers===0,'static sleigh pose failed '+JSON.stringify({width,theme,mode,...q}));
+
+
+async function oldSleighProbe(p,entryBase){
+ const q=await p.evaluate(async({selector,entryBase})=>{
+ const readyStart=performance.now(),deadline=readyStart+6500;
+ const frame=()=>new Promise((resolve,reject)=>{let left=deadline-performance.now();if(left<=0){reject(Error('old-static-deadline'));return}let timer,id;id=requestAnimationFrame(()=>{clearTimeout(timer);resolve()});timer=setTimeout(()=>{cancelAnimationFrame(id);reject(Error('old-static-deadline'))},left)});
+ const rect=e=>{const r=e.getBoundingClientRect();return[r.x,r.y,r.width,r.height]};
+ const delta=(x,y)=>Math.max(...x.map((v,i)=>Math.abs(v-y[i])));
+ let prev=null,stable=0,h=null,poses=[];
+ while(performance.now()<deadline){
+  if(location.origin!==entryBase||location.hash.split('?')[0]!=='#/dashboard'||location.search!=='?christmas=1')throw Error('old-static-route');
+  const matches=[...document.querySelectorAll(selector)];if(matches.length>1)throw Error('old-static-duplicate');
+  const n=matches[0],card=document.querySelector('.dashboard-container .welcome-card');
+  if(n&&card&&n.complete&&n.naturalWidth===220&&n.naturalHeight===114){
+   const c=getComputedStyle(n),r=rect(n),scene=rect(n.parentElement),box=[r[0]-scene[0],r[1]-scene[1],r[2],r[3]];
+   if(c.animationName!=='none'||document.querySelectorAll('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').length!==0)throw Error('old-static-motion');
+   const ready=r[2]>0&&r[3]>0&&c.visibility==='visible'&&Number(c.opacity)>=.99&&Number(getComputedStyle(card).opacity)>=.99;
+   if(n===h&&ready&&performance.now()-readyStart>=1000&&prev&&delta(box,prev)<.2){stable++;poses.push(box)}else{stable=0;poses=[]}
+   h=n;prev=box;
+   if(stable>=6){
+    const first=poses[0],start=performance.now();let samples=0,drift=0;
+    while(performance.now()-start<180||samples<3){
+     await frame();const m=[...document.querySelectorAll(selector)];
+     if(m.length!==1||m[0]!==h||!h.isConnected||getComputedStyle(h).animationName!=='none')throw Error('old-static-changed');
+     const a=rect(h),z=rect(h.parentElement),rel=[a[0]-z[0],a[1]-z[1],a[2],a[3]];
+     drift=Math.max(drift,delta(first,rel));samples++;
+     if(drift>=.2||document.querySelectorAll('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').length!==0)throw Error('old-static-drift');
+    }
+    return {samples,drift,ready:performance.now()-readyStart};
+   }
+  }else{stable=0;poses=[];prev=null;h=null}
+  await frame()
+ }
+ throw Error('old-static-deadline');
+ },{selector,entryBase});
+ assert(q.samples>=3&&q.drift<.2&&q.ready>=1000);
+}
+
+function netDiagnostic(o,errors,phase){if(o.bad.length||o.pageErrors||errors.length)console.log('HARK_SG_COMPAT_DIAG engine='+engine+' side='+sideName+' entry='+entryName+' viewport='+sizeName+' phase='+phase+' static_failures='+o.bad.length+' page_errors='+o.pageErrors+' fixture_errors='+errors.length+' kinds='+([...new Set(o.pageKinds)].join(',')||'none')+' http='+([...new Set(o.bad)].join(',')||'none'));}
 const widthOf=(p,s)=>p.locator(s).evaluate(e=>e.getBoundingClientRect().width);
 async function checkRuntime(browser,s,entry,w,h){
  let count=0;const observer=watch(s),opts={viewport:{width:w,height:h},fixtureInitialTheme:'light',fixtureEntrySearch:'christmas=1',colorScheme:'light',hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block',onResponse:observer.onResponse,onRequestFailed:observer.onRequestFailed,onPageError:observer.onPageError};
@@ -308,11 +463,14 @@ async function checkRuntime(browser,s,entry,w,h){
   stage='login';await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});assert.equal(observer.login,1);
   stage='session-reload';await p.reload({waitUntil:'domcontentloaded'});await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});assert.equal(observer.login,1);
   assert.equal(new URL(p.url()).search,'?christmas=1');
-  stage='santa';const sleigh=p.locator('.winter-paper-scene > img.winter-scene-sleigh');
-  await sleigh.waitFor({state:'visible',timeout:12000});assert.equal(await sleigh.count(),1);
-  assert.equal(await p.locator('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').count(),0);
-  assert.equal(await sleigh.evaluate(e=>getComputedStyle(e).animationName),'none');
-  if(entry==='new')assert.equal(await sleigh.evaluate(e=>getComputedStyle(e).transitionProperty),'none');
+  if(entry==='new'){
+   stage='santa-new-atomic-ready';
+   const profile={engine,width:w,theme:'light',mode:'normal'};
+   const result=await acceptedProbe(p,profile,s.base);
+   stage='santa-new-atomic-sample';acceptedVerify(result,w,'light','normal');
+  }else{
+   stage='santa-old-atomic';await oldSleighProbe(p,s.base);
+  }
   let widths={};
   for(const [r,view,inner] of rts){
    stage='route-'+safeRoute(r);
@@ -324,18 +482,25 @@ async function checkRuntime(browser,s,entry,w,h){
   }
   if(entry==='new')assert(Math.abs(widths.dashboard-widths.profile)<=.5);
   for(const v of ['1','2']){
-   stage='max-'+v;await p.evaluate(()=>location.hash='/dashboard');await p.locator('.dashboard-container').waitFor({state:'visible'});
-   await p.evaluate(x=>location.hash='/order-confirm?id=5&period=month_price&order_max_visual_fixture='+x,v);
-   const panel=p.locator('.order-confirm-container .plan-card'),body=panel.locator('.html-content');
-   await body.waitFor({state:'visible'});await panel.locator('.card-title').filter({hasText:'演示数据'}).waitFor({state:'visible'});
-   assert.match(await panel.locator('.card-title').innerText(),/𝑴𝒂𝒙/);const value=await body.innerText();
-   for(const x of ['RMB 3.13 /天','380 GB','4个设备','尊享线路使用权限','包含游戏线路'])assert(value.includes(x));
+   stage='max-'+v+'-exit';await p.evaluate(()=>location.hash='/dashboard');await p.locator('.dashboard-container').waitFor({state:'visible'});
+   await p.locator('.order-confirm-container').waitFor({state:'hidden'});
+   stage='max-'+v+'-route';await p.evaluate(x=>location.hash='/order-confirm?id=5&period=month_price&order_max_visual_fixture='+x,v);
+   const panel=p.locator('.order-confirm-container .plan-card'),body=panel.locator('.html-content'),sentinel='演示数据·'+(v==='1'?'direct':'ornament');
+   stage='max-'+v+'-fixture';await body.filter({hasText:sentinel}).waitFor({state:'visible'});
+   assert.equal(new URLSearchParams(new URL(p.url()).hash.split('?')[1]).get('order_max_visual_fixture'),v);
+   stage='max-'+v+'-title';await panel.locator('.card-title').filter({hasText:'演示数据'}).waitFor({state:'visible'});
+   assert.match(await panel.locator('.card-title').innerText(),/𝑴𝒂𝒙/);
+   const value=await body.innerText();
+   for(const [i,x] of ['RMB 3.13 /天','380 GB','4个设备','尊享线路使用权限','包含游戏线路'].entries()){stage='max-'+v+'-copy-'+i;assert(value.includes(x));}
+   stage='max-'+v+'-price';assert.match(await p.getByTestId('summary-total').innerText(),/94\.00/);
    if(entry==='new'){
-    assert(!value.includes('推荐'));
-    assert.equal(await panel.locator('.synthetic-badge-ornament,.synthetic-empty-box,.shop-recommend-pill,.order-recommend-pill').count(),0);
+    stage='max-'+v+'-period';assert.equal(await p.locator('fieldset.period-selection input:checked').getAttribute('value'),'month_price');
+    stage='max-'+v+'-recommend';assert(!value.includes('推荐'));
+    stage='max-'+v+'-ornament';assert.equal(await panel.locator('.synthetic-badge-ornament,.synthetic-empty-box,.shop-recommend-pill,.order-recommend-pill').count(),0);
+    stage='max-'+v+'-overflow';assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false);
    }
   }
-  assert.deepEqual(errors,[]);assert.deepEqual(observer.bad,[]);assert.equal(observer.pageErrors,0);assert(observer.visible.size>=10);assert.equal(count,17);
+  netDiagnostic(observer,errors,'member');stage='fixture-route-contract';assert.deepEqual(errors,[]);stage='network-responses';assert.deepEqual(observer.bad,[]);stage='browser-page-errors';assert.equal(observer.pageErrors,0);stage='network-asset-count';assert(observer.visible.size>=10);stage='route-count';assert.equal(count,17);
  }finally{await ctx.close()}
  let guest=0;
  for(const route of ['/login','/register','/forgot-password']){
@@ -343,37 +508,51 @@ async function checkRuntime(browser,s,entry,w,h){
   const obs=watch(s),[c,g,errors]=await open(browser,s.base,{...opts,fixtureEntrySearch:undefined,fixtureGuestRoute:route,fixtureUiAuth:true,onResponse:obs.onResponse,onRequestFailed:obs.onRequestFailed,onPageError:obs.onPageError});
   try{
    const field=route==='/register'?'#verificationCode':'#email';
-   await g.locator(field).waitFor({state:'visible'});
-   assert.equal(new URL(g.url()).hash,'#'+route);
-   assert(await g.locator('button[type=submit]').isVisible());
+   stage='guest-'+route.slice(1)+'-mount';await g.locator(field).waitFor({state:'visible'});
+   stage='guest-'+route.slice(1)+'-route';assert.equal(new URL(g.url()).hash,'#'+route);
+   stage='guest-'+route.slice(1)+'-submit-visible';assert(await g.locator('button[type=submit]').isVisible());
    if(route==='/register'){
-    const check=g.locator('input[type=checkbox]').first();assert(await check.isChecked());
-    assert(await g.locator('button[type=submit]').isEnabled());
-    assert.equal(await g.locator('.terms-link').first().getAttribute('href'),'#');
+    stage='guest-register-consent';const check=g.locator('input[type=checkbox]').first();assert(await check.isChecked());
+    stage='guest-register-enabled';assert(await g.locator('button[type=submit]').isEnabled());
+    stage='guest-register-link';assert.equal(await g.locator('.terms-link').first().getAttribute('href'),'#');
    }
-   assert.deepEqual(errors,[]);assert.deepEqual(obs.bad,[]);assert.equal(obs.pageErrors,0);assert.equal(obs.login,0);guest++;
+   netDiagnostic(obs,errors,'guest-'+route.slice(1));stage='guest-'+route.slice(1)+'-fixture';assert.deepEqual(errors,[]);stage='guest-'+route.slice(1)+'-network';assert.deepEqual(obs.bad,[]);stage='guest-'+route.slice(1)+'-page-errors';assert.equal(obs.pageErrors,0);stage='guest-'+route.slice(1)+'-login';assert.equal(obs.login,0);guest++;
   }finally{await c.close()}
  }
- assert.equal(guest,3);
- assert.equal(s.missing.length,0);
+ stage='guest-count';assert.equal(guest,3);
+ stage='server-missing';assert.equal(s.missing.length,0);
  return {routes:count,guest,max:2,sessionReload:1,assets:observer.visible.size,failures:0,upstreamWrites:0};
+}
+
+function fail(e){
+ const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';
+ const text=String(e?.message||'');
+ const known=['route-or-search','duplicate-active-sleigh','live-toggle-node-changed','missing-original-shadow','art-violated-static-contract-during-entry','art-drift-during-entry','live-toggle-inactive-or-card-unready','deadline','frame-deadline','old-static-deadline','old-static-route','old-static-duplicate','old-static-motion','old-static-changed','old-static-drift'];
+ let detail=known.find(k=>text.includes('"reason":"'+k+'"')||text===k)||'none';
+ if(text.startsWith('static sleigh entrance'))detail='entrance-contract';
+ else if(text.startsWith('static sleigh pose failed'))detail='sample-contract';
+ console.error('HARK_SG_COMPAT_FAIL engine='+engine+' side='+sideName+' entry='+entryName+' viewport='+sizeName+' stage='+stage+' kind='+kind+' detail='+detail)
 }
 (async()=>{
  assert(['chromium','webkit'].includes(engine));assert.equal(process.env.HARK_UI_ONLY,'1');
- const browser=await ({chromium,webkit})[engine].launch();
+ const browser=await ({chromium,webkit})[engine].launch();let failures=0;
  try{
   for(const side of ['new','old'])for(const entry of ['new','old']){
-   sideName=side;entryName=entry;sizeName='-';stage='http';
-   const site=await serveCompat(side,entry);
+   sideName=side;entryName=entry;sizeName='-';stage='http';let site;
    try{
-    await verifyAll(site,entry);
+    site=await serveCompat(side,entry);await verifyAll(site,entry);
+    console.log('HARK_SG_COMPAT_HTTP engine='+engine+' side='+side+' entry='+entry+' files=357 result=pass');
     for(const [w,h] of [[1440,900],[390,844]]){
      sizeName=w+'x'+h;
-     const row=await checkRuntime(browser,site,entry,w,h);
-     console.log('HARK_SG_COMPAT '+JSON.stringify({engine,side,entry,viewport:sizeName,httpFiles:357,index:entry==='old'?oldIndex:newIndex,css:side==='old'?cssOld:cssNew,...row}));
+     try{
+      const row=await checkRuntime(browser,site,entry,w,h);
+      console.log('HARK_SG_COMPAT '+JSON.stringify({engine,side,entry,viewport:sizeName,httpFiles:357,index:entry==='old'?oldIndex:newIndex,css:side==='old'?cssOld:cssNew,...row}));
+     }catch(e){fail(e);failures++}
     }
-    assert.equal(site.missing.length,0)
-   }finally{await site.close()}
+    stage='server-missing-final';assert.equal(site.missing.length,0)
+   }catch(e){fail(e);failures++}
+   finally{if(site)await site.close()}
   }
  }finally{await browser.close()}
-})().catch(e=>{const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';console.error('HARK_SG_COMPAT_FAIL engine='+engine+' side='+sideName+' entry='+entryName+' viewport='+sizeName+' stage='+stage+' kind='+kind);process.exitCode=1});
+ if(failures)process.exitCode=1;
+})().catch(e=>{fail(e);process.exitCode=1});
