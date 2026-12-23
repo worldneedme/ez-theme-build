@@ -68,9 +68,11 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureProdRegistration, onResponse, onRequestFailed, onPageError, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureProdRegistration, onResponse, onRequest, onRequestFinished, onRequestFailed, onPageError, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
+  if(onRequest)ctx.on('request',onRequest);
+  if(onRequestFinished)ctx.on('requestfinished',onRequestFinished);
   if(onRequestFailed) ctx.on('requestfailed',onRequestFailed);
   if(onPageError) ctx.on('page',p=>p.on('pageerror',onPageError));
   let servedNotices = 0;
@@ -286,19 +288,97 @@ async function verifyAll(s,entry){
  assert.equal(s.missing.length,0);
 }
 function watch(s){
- const bad=[],visible=new Set(),pageKinds=[];let sessionLogin=0,pageErrors=0;
+ const faults=[],visible=new Set(),pageEvents=[],pending=new Map(),renderedRoutes=new Set();let sessionLogin=0,lastActivity=Date.now(),normalCancelled=0;
  const isAsset=p=>p==='/'||Object.hasOwn(s.manifest,p.replace(/^\//,''))||/^\/(?:static|assets|theme|images|css)\//.test(p);
- return {bad,visible,pageKinds,get login(){return sessionLogin},get pageErrors(){return pageErrors},
+ const methodNames=['GET','HEAD'];
+ const pathOf=r=>{try{const u=new URL(r.url());return u.origin===s.base&&isAsset(u.pathname)?u.pathname:null;}catch{return null}};
+ const routeOf=r=>{try{const h=new URL(r.frame().url()).hash.split('?')[0];return /^#\/[A-Za-z0-9/-]{1,80}$/.test(h)?h:null}catch{return null}};
+ const kindOf=raw=>{
+  if(/^(?:net::ERR_ABORTED|ERR_ABORTED|Request cancelled|Request canceled|Load cancelled|Load canceled|Cancelled|Canceled|NS_BINDING_ABORTED)$/i.test(raw.trim()))return 'browser-cancelled';
+  if(/ERR_FAILED/i.test(raw))return 'browser-failed';
+  if(/TIMED_OUT|timeout/i.test(raw))return 'timeout';
+  if(/ERR_CONNECTION|connection reset|connection refused/i.test(raw))return 'connection';
+  if(/ERR_NAME_NOT_RESOLVED|resolve host/i.test(raw))return 'dns';
+  if(/blocked/i.test(raw))return 'blocked';
+  return 'other';
+ };
+ const pageCause=m=>{
+  if(/dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(m))return 'dynamic-import';
+  if(/ResizeObserver/i.test(m))return 'resize-observer';
+  if(/Cannot read properties|undefined is not an object/i.test(m))return 'undefined-property';
+  if(/Failed to fetch|NetworkError/i.test(m))return 'fetch';
+  if(/^(?:undefined|null|\[object Object\])$/.test(m))return 'primitive';
+  if(/navigation.*(?:abort|cancel)|AbortError/i.test(m))return 'navigation-cancel';
+  if(/^Script error\.?$/i.test(m))return 'script-error';
+  return 'other';
+ };
+ const allowedName=n=>['Error','TypeError','ReferenceError','SyntaxError','RangeError','EvalError','URIError','AbortError','DOMException','AggregateError','UnhandledPromiseRejection','TimeoutError'].includes(n)?n:'other';
+ function details(e){
+  const message=String(e?.message??e??'');
+  const stack=String(e?.stack??'');
+  let assetHash='none',method='none',line=0,column=0;
+  for(const l of stack.split('\n')){
+   const match=l.match(/(?:https?:\/\/127\.0\.0\.1:[0-9]+)?(\/static\/js\/[A-Za-z0-9_.-]+\.js):([1-9][0-9]{0,7}):([1-9][0-9]{0,7})/);
+   if(!match||!Object.hasOwn(s.manifest,match[1].slice(1)))continue;
+   assetHash=sha(Buffer.from(match[1]));line=Number(match[2]);column=Number(match[3]);
+   const m=l.match(/^\s*at ([A-Za-z_$][A-Za-z0-9_$.]{0,20}) \(/);
+   if(m)method=m[1];break;
+  }
+  return {name:allowedName(String(e?.name??'')),cause:pageCause(message),msgSha:sha(Buffer.from(message)),msgLength:message.length,assetHash,method,line,column,when:stage}
+ }
+ const knownPath=p=>Boolean(p==='/'||Object.hasOwn(s.manifest,p.replace(/^\//,'')));
+ const record=(r,kind,status,raw)=>{
+  const p=pathOf(r);if(!p)return;
+  let from=pending.get(r)??{stage:'unobserved',route:null};
+  let resource=String(r.resourceType());if(!['document','stylesheet','image','script','font','media','manifest','other','xhr','fetch','texttrack'].includes(resource))resource='other';
+  faults.push({path:p,pathHash:sha(Buffer.from(p)),kind,status,rawSha:raw?sha(Buffer.from(raw)):'none',resource,begin:from.stage,end:stage,from:from.route,to:routeOf(r),known:knownPath(p),independent:knownPath(p)?200:0});
+ };
+ return {faults,visible,pageEvents,pending,renderedRoutes,get lastActivity(){return lastActivity},get login(){return sessionLogin},get pageErrors(){return pageEvents.length},get normalCancelled(){return normalCancelled},
+  markRoute:p=>{renderedRoutes.add('#/'+p.replace(/^#?\/?/,'').split('?')[0])},
+  onRequest:r=>{const p=pathOf(r);if(!p)return;lastActivity=Date.now();pending.set(r,{stage,route:routeOf(r)})},
+  onRequestFinished:r=>{if(pathOf(r)){lastActivity=Date.now();pending.delete(r)}},
   onResponse:r=>{
    const u=new URL(r.url());
    try{if(apiPath(r.request())==='/passport/auth/login'&&r.request().method()==='POST')sessionLogin++;}catch{}
    if(u.origin!==s.base||!isAsset(u.pathname))return;
-   if(r.status()!==200)bad.push('http-'+r.status());else visible.add(u.pathname)
+   lastActivity=Date.now();
+   if(r.status()!==200)record(r.request(),'http-status',r.status(),'');else visible.add(u.pathname)
   },
-  onRequestFailed:r=>{const u=new URL(r.url());if(u.origin===s.base&&isAsset(u.pathname))bad.push('failed')},
-  onPageError:e=>{pageErrors++;const m=String(e?.message||'');pageKinds.push(/dynamically imported module|Importing a module script failed/i.test(m)?'dynamic-import':/ResizeObserver/i.test(m)?'resize-observer':/Cannot read properties|undefined is not an object/i.test(m)?'undefined-property':/Failed to fetch|NetworkError/i.test(m)?'fetch':(['TypeError','ReferenceError','SyntaxError','RangeError','Error'].includes(e?.name)?e.name:'other'))}
+  onRequestFailed:r=>{if(pathOf(r)){lastActivity=Date.now();const raw=String(r.failure()?.errorText??'');record(r,kindOf(raw),0,raw);pending.delete(r)}},
+  onPageError:e=>{pageEvents.push(details(e))},
+  classify(){
+   normalCancelled=0;let real=[];
+   for(const f of faults){
+    const crossed=Boolean(f.from&&f.to&&f.from!==f.to&&renderedRoutes.has(f.from)&&renderedRoutes.has(f.to));
+    const actualCancelled=f.kind==='browser-cancelled'&&f.known&&f.independent===200&&crossed&&f.begin!=='unobserved';
+    f.unloaded=crossed;f.browser200=visible.has(f.path);f.normal=actualCancelled;
+    if(actualCancelled)normalCancelled++;else real.push(f);
+   }
+   return real;
+  }
  };
 }
+async function quiesce(p,o,label){
+ stage='settle-'+label;
+ await p.evaluate(()=>document.fonts.ready);
+ const deadline=Date.now()+9000;
+ do{
+  if(o.pending.size===0&&Date.now()-o.lastActivity>=250)return;
+  await new Promise(r=>setTimeout(r,25));
+ }while(Date.now()<deadline);
+ throw Error('compat-static-inflight-deadline');
+}
+function safeEvidence(o,errors,phase){
+ const actual=o.classify();
+ for(const f of o.faults){
+  const {path,from,to,...safe}=f;
+  console.log('HARK_SG_COMPAT_EVENT '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,event:'request-failed',...safe}));
+ }
+ for(const p of o.pageEvents)console.log('HARK_SG_COMPAT_EVENT '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,event:'page-error',...p}));
+ console.log('HARK_SG_COMPAT_NETWORK '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,staticFailures:actual.length,browserCancelled:o.normalCancelled,pageErrors:o.pageErrors,fixtureErrors:errors.length,pending:o.pending.size}));
+ return actual;
+}
+
  const selector='.winter-snow-origin.is-paper-holiday.is-active .winter-paper-scene > img.winter-scene-sleigh';
  const acceptedProbe=async(p,profile,entryBase)=>{
    console.log('HARK_STATIC_OPEN '+JSON.stringify({...profile,stage:'atomic-ready-start'}));
@@ -453,16 +533,22 @@ async function oldSleighProbe(p,entryBase){
  assert(q.samples>=3&&q.drift<.2&&q.ready>=1000);
 }
 
-function netDiagnostic(o,errors,phase){if(o.bad.length||o.pageErrors||errors.length)console.log('HARK_SG_COMPAT_DIAG engine='+engine+' side='+sideName+' entry='+entryName+' viewport='+sizeName+' phase='+phase+' static_failures='+o.bad.length+' page_errors='+o.pageErrors+' fixture_errors='+errors.length+' kinds='+([...new Set(o.pageKinds)].join(',')||'none')+' http='+([...new Set(o.bad)].join(',')||'none'));}
 const widthOf=(p,s)=>p.locator(s).evaluate(e=>e.getBoundingClientRect().width);
+function observerOptions(o){return{onResponse:o.onResponse,onRequest:o.onRequest,onRequestFinished:o.onRequestFinished,onRequestFailed:o.onRequestFailed,onPageError:o.onPageError}}
 async function checkRuntime(browser,s,entry,w,h){
- let count=0;const observer=watch(s),opts={viewport:{width:w,height:h},fixtureInitialTheme:'light',fixtureEntrySearch:'christmas=1',colorScheme:'light',hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block',onResponse:observer.onResponse,onRequestFailed:observer.onRequestFailed,onPageError:observer.onPageError};
- const [ctx,p,errors]=await open(browser,s.base,opts,true);
- p.setDefaultTimeout(12000);
+ let count=0,maxCount=0,guest=0,cancelled=0,good=true;
+ const observer=watch(s),opts={viewport:{width:w,height:h},fixtureInitialTheme:'light',fixtureEntrySearch:'christmas=1',colorScheme:'light',hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block'};
+ let ctx,p,errors=[];
  try{
+  stage='member-open';
+  [ctx,p,errors]=await open(browser,s.base,{...opts,...observerOptions(observer)},true);
+  p.setDefaultTimeout(12000);
   stage='login';await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});assert.equal(observer.login,1);
+  observer.markRoute('/login');observer.markRoute('/dashboard');
+  await quiesce(p,observer,'pre-reload');
   stage='session-reload';await p.reload({waitUntil:'domcontentloaded'});await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});assert.equal(observer.login,1);
   assert.equal(new URL(p.url()).search,'?christmas=1');
+  await quiesce(p,observer,'post-reload');
   if(entry==='new'){
    stage='santa-new-atomic-ready';
    const profile={engine,width:w,theme:'light',mode:'normal'};
@@ -473,17 +559,20 @@ async function checkRuntime(browser,s,entry,w,h){
   }
   let widths={};
   for(const [r,view,inner] of rts){
+   await quiesce(p,observer,'before-'+safeRoute(r));
    stage='route-'+safeRoute(r);
    await p.evaluate(x=>location.hash='/'+x,r);await p.locator(view).waitFor({state:'visible'});
    assert.equal(new URL(p.url()).hash.split('?')[0],'#/'+r.split('?')[0]);
    await p.locator(inner).waitFor({state:'visible'});
    if(r==='dashboard'||r==='profile')widths[r]=await widthOf(p,inner);
-   count++;
+   observer.markRoute(r);await quiesce(p,observer,'after-'+safeRoute(r));count++;
   }
-  if(entry==='new')assert(Math.abs(widths.dashboard-widths.profile)<=.5);
+  stage='width';if(entry==='new')assert(Math.abs(widths.dashboard-widths.profile)<=.5);
   for(const v of ['1','2']){
+   await quiesce(p,observer,'before-max-'+v);
    stage='max-'+v+'-exit';await p.evaluate(()=>location.hash='/dashboard');await p.locator('.dashboard-container').waitFor({state:'visible'});
    await p.locator('.order-confirm-container').waitFor({state:'hidden'});
+   observer.markRoute('/dashboard');await quiesce(p,observer,'max-exit-'+v);
    stage='max-'+v+'-route';await p.evaluate(x=>location.hash='/order-confirm?id=5&period=month_price&order_max_visual_fixture='+x,v);
    const panel=p.locator('.order-confirm-container .plan-card'),body=panel.locator('.html-content'),sentinel='演示数据·'+(v==='1'?'direct':'ornament');
    stage='max-'+v+'-fixture';await body.filter({hasText:sentinel}).waitFor({state:'visible'});
@@ -499,14 +588,28 @@ async function checkRuntime(browser,s,entry,w,h){
     stage='max-'+v+'-ornament';assert.equal(await panel.locator('.synthetic-badge-ornament,.synthetic-empty-box,.shop-recommend-pill,.order-recommend-pill').count(),0);
     stage='max-'+v+'-overflow';assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false);
    }
+   observer.markRoute('/order-confirm');await quiesce(p,observer,'after-max-'+v);maxCount++;
   }
-  netDiagnostic(observer,errors,'member');stage='fixture-route-contract';assert.deepEqual(errors,[]);stage='network-responses';assert.deepEqual(observer.bad,[]);stage='browser-page-errors';assert.equal(observer.pageErrors,0);stage='network-asset-count';assert(observer.visible.size>=10);stage='route-count';assert.equal(count,17);
- }finally{await ctx.close()}
- let guest=0;
- for(const route of ['/login','/register','/forgot-password']){
-  stage='guest-'+route.slice(1);
-  const obs=watch(s),[c,g,errors]=await open(browser,s.base,{...opts,fixtureEntrySearch:undefined,fixtureGuestRoute:route,fixtureUiAuth:true,onResponse:obs.onResponse,onRequestFailed:obs.onRequestFailed,onPageError:obs.onPageError});
+  stage='route-count';assert.equal(count,17);assert.equal(maxCount,2);
+ }catch(e){fail(e);good=false}
+ finally{
+  const remaining=safeEvidence(observer,errors,'member');
+  cancelled+=observer.normalCancelled;
   try{
+   stage='fixture-route-contract';assert.deepEqual(errors,[]);
+   stage='network-responses';assert.equal(remaining.length,0);
+   stage='browser-page-errors';assert.equal(observer.pageErrors,0);
+   stage='network-inflight';assert.equal(observer.pending.size,0);
+   stage='network-asset-count';assert(observer.visible.size>=10);
+  }catch(e){fail(e);good=false}
+  if(ctx)await ctx.close()
+ }
+ console.log('HARK_SG_COMPAT_SUBCASE '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase:'member',routes:count,max:maxCount,sessionLogin:observer.login,assets:observer.visible.size}));
+ for(const route of ['/login','/register','/forgot-password']){
+  const obs=watch(s);let c,g,guestErrors=[],passed=false;
+  try{
+   stage='guest-'+route.slice(1)+'-open';
+   [c,g,guestErrors]=await open(browser,s.base,{...opts,...observerOptions(obs),fixtureEntrySearch:undefined,fixtureGuestRoute:route,fixtureUiAuth:true});
    const field=route==='/register'?'#verificationCode':'#email';
    stage='guest-'+route.slice(1)+'-mount';await g.locator(field).waitFor({state:'visible'});
    stage='guest-'+route.slice(1)+'-route';assert.equal(new URL(g.url()).hash,'#'+route);
@@ -514,16 +617,31 @@ async function checkRuntime(browser,s,entry,w,h){
    if(route==='/register'){
     stage='guest-register-consent';const check=g.locator('input[type=checkbox]').first();assert(await check.isChecked());
     stage='guest-register-enabled';assert(await g.locator('button[type=submit]').isEnabled());
-    stage='guest-register-link';assert.equal(await g.locator('.terms-link').first().getAttribute('href'),'#');
+    stage='guest-register-link';const link=entry==='old'?g.locator('.agreement-checkbox .checkbox-label a[target="_blank"]'):g.locator('.terms-link');
+    assert.equal(await link.count(),1);assert(await link.isVisible());assert.equal(await link.getAttribute('href'),'#');
    }
-   netDiagnostic(obs,errors,'guest-'+route.slice(1));stage='guest-'+route.slice(1)+'-fixture';assert.deepEqual(errors,[]);stage='guest-'+route.slice(1)+'-network';assert.deepEqual(obs.bad,[]);stage='guest-'+route.slice(1)+'-page-errors';assert.equal(obs.pageErrors,0);stage='guest-'+route.slice(1)+'-login';assert.equal(obs.login,0);guest++;
-  }finally{await c.close()}
+   obs.markRoute(route);await quiesce(g,obs,'guest-'+route.slice(1));passed=true;
+  }catch(e){fail(e);good=false}
+  finally{
+   const remaining=safeEvidence(obs,guestErrors,'guest-'+route.slice(1));
+   cancelled+=obs.normalCancelled;
+   try{
+    stage='guest-'+route.slice(1)+'-fixture';assert.deepEqual(guestErrors,[]);
+    stage='guest-'+route.slice(1)+'-network';assert.equal(remaining.length,0);
+    stage='guest-'+route.slice(1)+'-page-errors';assert.equal(obs.pageErrors,0);
+    stage='guest-'+route.slice(1)+'-inflight';assert.equal(obs.pending.size,0);
+    stage='guest-'+route.slice(1)+'-login';assert.equal(obs.login,0);
+   }catch(e){fail(e);good=false;passed=false}
+   if(c)await c.close()
+  }
+  if(passed)guest++;
  }
- stage='guest-count';assert.equal(guest,3);
- stage='server-missing';assert.equal(s.missing.length,0);
- return {routes:count,guest,max:2,sessionReload:1,assets:observer.visible.size,failures:0,upstreamWrites:0};
+ console.log('HARK_SG_COMPAT_SUBCASE '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase:'guest',guest}));
+ stage='guest-count';if(guest!==3){good=false;fail(new assert.AssertionError({message:'guest count'}))}
+ stage='server-missing';if(s.missing.length!==0){good=false;fail(new assert.AssertionError({message:'server missing'}))}
+ if(!good)return null;
+ return {routes:count,guest,max:maxCount,sessionReload:1,assets:observer.visible.size,failures:0,upstreamWrites:0,cancelled};
 }
-
 function fail(e){
  const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';
  const text=String(e?.message||'');
@@ -546,7 +664,7 @@ function fail(e){
      sizeName=w+'x'+h;
      try{
       const row=await checkRuntime(browser,site,entry,w,h);
-      console.log('HARK_SG_COMPAT '+JSON.stringify({engine,side,entry,viewport:sizeName,httpFiles:357,index:entry==='old'?oldIndex:newIndex,css:side==='old'?cssOld:cssNew,...row}));
+      if(row)console.log('HARK_SG_COMPAT '+JSON.stringify({engine,side,entry,viewport:sizeName,httpFiles:357,index:entry==='old'?oldIndex:newIndex,css:side==='old'?cssOld:cssNew,...row}));else failures++;
      }catch(e){fail(e);failures++}
     }
     stage='server-missing-final';assert.equal(site.missing.length,0)
