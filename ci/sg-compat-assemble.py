@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys,re,hashlib,json,os,ssl,urllib.request,urllib.error,urllib.parse,shutil
+import sys,re,hashlib,json,os,ssl,urllib.request,urllib.error,urllib.parse,shutil,base64
 from pathlib import Path,PurePosixPath
 from concurrent.futures import ThreadPoolExecutor
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -34,7 +34,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,req,fp,code,msg,hdrs,newurl):return None
 def fetch(fixture):
  require(not fixture.exists());fixture.mkdir(mode=0o700)
- targets=dict(old,**{'index.html':(OLD_ENTRY,OLD_INDEX_SIZE),'css/hark-ios-fade.css':(OLD_CSS,OLD_CSS_SIZE)})
+ # Exact original public document is passed as one-time protected fixture,
+ # because Cloudflare may transform HTML. Never upload or deploy its content.
+ value=os.environ.get('EZ_SG_COMPAT_OLD_INDEX_B64','')
+ require(len(value)==8524 and re.fullmatch(r'[A-Za-z0-9+/]+={0,2}',value))
+ try:entry=base64.b64decode(value,validate=True)
+ except Exception:raise ValueError('old_index_fixture') from None
+ require(len(entry)==6391 and sha(entry)==OLD_ENTRY)
+ (fixture/'index.html').write_bytes(entry);os.chmod(fixture/'index.html',0o600)
+ print('HARK_SG_COMPAT_OLD_INDEX protected_fixture=1 exact_sha=1 bytes=6391 production=0')
+ targets=dict(old,**{'css/hark-ios-fade.css':(OLD_CSS,OLD_CSS_SIZE)})
  run=os.environ['GITHUB_RUN_ID'];require(re.fullmatch('[1-9][0-9]{5,}',run))
  opener=urllib.request.build_opener(NoRedirect,urllib.request.HTTPSHandler(context=ssl.create_default_context()))
  def one(pair):
@@ -56,7 +65,7 @@ def fetch(fixture):
  for n,s in failures[:10]:
   print('HARK_SG_COMPAT_FETCH result=fail status='+s+' path_sha='+sha(n.encode()))
  require(not failures)
- print('HARK_SG_COMPAT_FETCH result=pass old_hashed=91 old_index=1 old_css=1 bytes='+str(sum(v[1] for v in targets.values())))
+ print('HARK_SG_COMPAT_FETCH result=pass old_hashed=91 public_assets=92 protected_old_index=1 old_css=1 bytes='+str(sum(v[1] for v in targets.values())))
 def select_new(dist,tutorial):
  root={'index.html','landing01.html','seasonal-pointer.js','seasonal-pointer-20261210-sg-tilt-r9.js','seasonal-pointer.css','favicon.ico','favicon-32x32.png','apple-touch-icon.png'}
  t={x.split('  ',1)[1] for x in tutorial.read_text().splitlines()}
