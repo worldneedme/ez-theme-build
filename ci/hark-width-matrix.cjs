@@ -68,11 +68,18 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, onResponse, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureProdRegistration, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
   let servedNotices = 0;
   const errors = [];
+  const regReceipt={posts:0,fixtureOnly:true};
+  if(fixtureProdRegistration!==undefined){
+    assert.equal(process.env.HARK_UI_ONLY,'1');assert.equal(fixtureGuestRoute,'/register');assert(/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(base));
+    assert(['center','split'].includes(fixtureProdRegistration.layout)&&typeof fixtureProdRegistration.autoAgree==='boolean');
+    if(fixtureProdRegistration.inject!==false)await ctx.addInitScript(x=>{window.EZ_CONFIG={...(window.EZ_CONFIG||{}),AUTH_LAYOUT_CONFIG:{layoutType:x.layout},AUTH_CONFIG:{autoAgreeTerms:x.autoAgree}}},fixtureProdRegistration);
+    else assert(fixtureProdRegistration.layout==='split'&&fixtureProdRegistration.autoAgree===true);
+  }
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   await ctx.addInitScript(() => {
     window.__noticeWrites = [];
@@ -102,6 +109,13 @@ async function open(browser, base, opts, imports = false) {
     if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
     let data = [];
     if (process.env.HARK_UI_ONLY==='1' && /^\/passport\/(?:auth\/register|comm\/sendEmailVerify)(?:\/|$)/.test(endpoint)) {
+      // Exact isolated registration contract: only the expected synthetic POST
+      // is intercepted locally; never send registration or verification upstream.
+      const u=new URL(req.frame().url());
+      if(fixtureProdRegistration&&fixtureGuestRoute==='/register'&&endpoint==='/passport/auth/register'&&req.method()==='POST'&&u.origin===base&&u.hash==='#/register'&&regReceipt.posts===0){
+        regReceipt.posts++;
+        return route.fulfill({status:422,headers,body:JSON.stringify({message:'Synthetic register request intercepted; no account created.'})});
+      }
       errors.push('fixture prohibited auth mutation'); return route.abort();
     }
     if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/coupon/check' && req.method()==='POST')
@@ -160,7 +174,7 @@ async function open(browser, base, opts, imports = false) {
       assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
       await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
       assert.deepEqual(errors,[]);
-      return [ctx,page,errors];
+      return [ctx,page,errors,regReceipt];
     }
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
     if (fixtureEntrySearch) {
@@ -208,7 +222,7 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034';
+const BASELINE='1a56282ac697fe4ae3b75dea18c47f285ae2bfeda0cbc8a37559f74124306c1e';
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 function reader([rq,wq,cq]){
   const root=document.querySelector(rq),wrap=root?.matches(wq)?root:root?.querySelector(wq),card=root?.querySelector(cq);
