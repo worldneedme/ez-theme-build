@@ -7,7 +7,7 @@ src="$w/.ez-full-source"
 f="$w/.ez-full-historic-fixture"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
 sha_actual="$(sha256sum "$w/ci/hark-width-source.json" | cut -d' ' -f1)"
-[[ "$sha_actual" == "336163f5e4ad62e6e20b158317dcb6a6620a530c24a6a68fb7025cb0c3e3d7f3" ]] || fail source_manifest_sha
+[[ "$sha_actual" == "ded02d4f37882e0935a69beac935dde07c8f33c1bf6b85ab31ae8f3036712817" ]] || fail source_manifest_sha
 python3 "$w/ci/hark-verify-width-source.py" "$src" "$w/ci/hark-width-source.json" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail width_only_source
 test "$(git -C "$f" rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 || fail historic_ref
 printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c "$src/public/css/hark-ios-fade.css" | sha256sum --strict --status -c || fail patched_css_sha
@@ -48,7 +48,14 @@ def logical(k):
  match=pat.fullmatch(k)
  return ('compiled',match.group(1),match.group(2)) if match else ('stable',k)
 if len(expect)!=413 or Counter(logical(k) for k in have)!=Counter(logical(k) for k in expect):
- print('HARK_HEADER_SLEIGH_BUILD files_expected=413 actual='+str(len(have)));raise SystemExit(1)
+ missing=Counter(logical(k) for k in expect)-Counter(logical(k) for k in have)
+ extra=Counter(logical(k) for k in have)-Counter(logical(k) for k in expect)
+ print('HARK_HEADER_SLEIGH_BUILD files_expected=413 actual='+str(len(have)))
+ for label,entries in [('missing',missing),('extra',extra)]:
+  print('HARK_LOGICAL_MISMATCH side='+label+' count='+str(sum(entries.values())))
+  for key,n in sorted(entries.items())[:16]:
+   print('HARK_LOGICAL_DIGEST side='+label+' kind='+key[0]+' count='+str(n)+' sha256='+hashlib.sha256(repr(key).encode()).hexdigest())
+ raise SystemExit(1)
 actual={}
 for key,x in have.items():
  with x.open('rb') as f: actual[key]=hashlib.file_digest(f,'sha256').hexdigest()
@@ -68,4 +75,4 @@ lines=[digest+'  ./'+key+'\n' for key,digest in sorted(actual.items())]
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=0111c5a62f425778a1b9769413e9921cefd74503 exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=ba16c4c0503a5a67134342623399bc721a3fedac exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"

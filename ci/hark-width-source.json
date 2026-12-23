@@ -1,20 +1,20 @@
 {
   "parent": "edce17b3f47c90520374f8aff574c27da4b962ac",
-  "candidate": "0111c5a62f425778a1b9769413e9921cefd74503",
+  "candidate": "ba16c4c0503a5a67134342623399bc721a3fedac",
   "paths": {
-    "src/utils/planTierCard.js": {
+    "src/utils/sanitizePlanHtml.js": {
       "status": "M",
-      "before_git_blob": "bce4307ba6b9aa060d3862117b028c1116dc0b75",
-      "after_git_blob": "95f5c88c4536e5144dcc082fa0819a90bbb33627",
-      "before_sha256": "79d3521ef1ef2d416e28ca46721f2e7d3c7880d2f8bd84804a6222fedf58e6b4",
-      "after_sha256": "780846460fb912ede16d67494301c12cd8789744e08a3ed729fa7546aeef499e"
+      "before_git_blob": "2c8d53621cab581fc7a78aafc794bdeb3f521443",
+      "after_git_blob": "70270a86f0deeb1ca89f79520f66b8327eed4754",
+      "before_sha256": "d929bd756bf99d3a2017032c9068e4280cd23237bba37068b8942e82045b1a4a",
+      "after_sha256": "30d5f71fefda6ee7f47ff9c3e1320c5e21ddfb67ef72b81187e4085041bcb9cc"
     },
     "src/views/shop/OrderConfirm.vue": {
       "status": "M",
       "before_git_blob": "fbab50bda08386f7ef91dcf6355215339bc95c09",
-      "after_git_blob": "5ffecf7e64e8aa89714fe3366f0218970317c0a2",
+      "after_git_blob": "c5a73d45c322dc8eff23b89fc2b93f92b0ad9de2",
       "before_sha256": "e8aad3415c103ddaca4f1ec2c7450ae970903922f5a6328bc240994e449e33bd",
-      "after_sha256": "127c17d62745064095e4892b5e29a82f6e481ca3a7767ccc6986e5444b668a8c"
+      "after_sha256": "77bc7f88229b1dd766b3226b012ea22b386cb13af3db30e5e18c3d1447eba27c"
     }
   }
 }
