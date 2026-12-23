@@ -2,10 +2,10 @@
 set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == 8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034 && $(node --version) == v22.24.0 ]]
+[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == 1a56282ac697fe4ae3b75dea18c47f285ae2bfeda0cbc8a37559f74124306c1e && $(node --version) == v22.24.0 ]]
 ctl=$(realpath -- "$GITHUB_WORKSPACE/v2-control/ci")
 [[ $ctl == "$GITHUB_WORKSPACE/v2-control/ci" ]]
-printf '%s  %s\n' 1563adb264da7a44b3898e1f4a34bd3321ed916c8ddc284def57b63301a6f347 "$ctl/hark-width-matrix.cjs" a6e15d02615c47058e8e818809d584fe200c9385bb08bcd55e445e1666c15566 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
+printf '%s  %s\n' 591a8ab5ed8eb4556fea05748db87aa6f80bf6e877ddda7db11c0af2f5939854 "$ctl/hark-width-matrix.cjs" 211339ab5e6f340a50a266721afafde390d32ea5f76b5ba66546f09cb82e3104 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
 node - "$RUNNER_TEMP/ez-faq-playwright/node_modules" <<'NODE'
 const a=require('node:assert/strict'),d=process.argv[2];a.equal(require(d+'/playwright/package.json').version,'1.56.1');
 const b=require(d+'/playwright-core/browsers.json').browsers;
@@ -30,7 +30,7 @@ lines=[s[15:] for s in text.splitlines() if s.startswith('HARK_UI_RESULT ')]
 assert len(lines)==1 and len(lines[0])<5000
 r=json.loads(lines[0]); rows=r.pop('rows')
 assert r==dict(engine=os.environ['HARK_PARITY_ENGINE'], index=os.environ['HARK_WIDTH_EXPECTED_INDEX'],
-              registration=8,otherAuth=4,screenshots=8)
+              registration=8,otherAuth=4,screenshots=16)
 assert len(rows)==4
 assert {(x['w'],x['h'],x['theme']) for x in rows}=={(w,h,t) for w,h in ((1440,900),(390,1000)) for t in ('light','dark')}
 for row in rows:
@@ -44,5 +44,5 @@ print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 VERIFY_UI
     [[ ! -L "$RUNNER_TEMP/hark-ui-evidence" && -d "$RUNNER_TEMP/hark-ui-evidence" ]]
     mv -T -- "$RUNNER_TEMP/hark-ui-evidence" "$root/$HARK_PARITY_ENGINE"
-    printf 'HARK_UI_FIXED engine=%s result=pass index=%s screenshots=8\n' "$HARK_PARITY_ENGINE" "$HARK_WIDTH_EXPECTED_INDEX"
+    printf 'HARK_UI_FIXED engine=%s result=pass index=%s screenshots=16\n' "$HARK_PARITY_ENGINE" "$HARK_WIDTH_EXPECTED_INDEX"
 done

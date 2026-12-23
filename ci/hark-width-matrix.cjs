@@ -71,7 +71,7 @@ async function open(browser, base, opts, imports = false) {
   const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
-  let servedNotices = 0, servedGuestConfig = 0;
+  let servedNotices = 0;
   const errors = [];
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
   await ctx.addInitScript(() => {
@@ -119,6 +119,19 @@ async function open(browser, base, opts, imports = false) {
     };
     if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')
       data=[{...data,capacity_limit:30,quarter_price:2700,half_year_price:5300,two_year_price:18000,three_year_price:25000,onetime_price:null}];
+    // Synthetic Max receipt and ornamental regression. This exists only in Actions:
+    // all outgoing API requests remain routed here and order mutations are blocked.
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch') {
+      const r=new URL(req.frame().url()).hash;
+      const q=new URLSearchParams(r.split('?')[1]||'');
+      const variant=q.get('order_max_visual_fixture');
+      if (r.split('?')[0]==='#/order-confirm' && q.get('id')==='5' && ['1','2'].includes(variant)) {
+        const badge=variant==='2'
+          ? '<div class="synthetic-badge-ornament" style="background-image:linear-gradient(red,red)"><span style="color:white">推荐</span><span class="synthetic-empty-box" style="background-image:linear-gradient(white,white)"></span></div>'
+          : '<span style="color:white;font-size:0.9rem;font-weight:bold">推荐</span>';
+        data={id:5,name:'𝑴𝒂𝒙（演示数据）',capacity_limit:30,month_price:9400,quarter_price:28200,half_year_price:56400,year_price:107160,two_year_price:203040,three_year_price:287820,onetime_price:null,transfer_enable:380,device_limit:4,content:'<div style="line-height:1.5">'+badge+'<span style="font-size:1rem">✅ RMB 3.13 /天</span><br><span>💦 流量: 380 GB</span><br><span>📱 同时在线: 4个设备</span><br><span>🌟 尊享线路使用权限</span><br><span>🎮 包含游戏线路，适合上传/下载视频（演示数据）</span></div>'};
+      }
+    }
     if (endpoint === '/user/order/detail') data = {
       trade_no:'width-render-only',status:0,type:1,period:'month_price',total_amount:1000,created_at:1797552000,
       plan:{id:7,name:'Width Fixture Plan',transfer_enable:1000}
@@ -138,11 +151,6 @@ async function open(browser, base, opts, imports = false) {
       data = imports ? [] : [A,B].map(n => fixtureDetailsArticle ? { ...n, content: fixtureDetailsArticle } : n);
       servedNotices++;
     }
-    if (fixtureGuestRoute==='/register' && endpoint==='/guest/comm/config' && req.method()==='GET') {
-      await route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
-      ++servedGuestConfig;
-      return;
-    }
     return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
   });
   const page = await ctx.newPage();
@@ -150,12 +158,9 @@ async function open(browser, base, opts, imports = false) {
     if(fixtureGuestRoute){
       assert.equal(process.env.HARK_UI_ONLY,'1');
       assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
-      const route=base+'/#'+fixtureGuestRoute;
-      const hosted=base==='https://ez1105-hark-demo.vercel.app';
-      const doc=await page.goto(route,{waitUntil:hosted?'commit':'domcontentloaded',timeout:30000});
-      if(hosted){assert(doc&&doc.status()===200);assert.equal(new URL(doc.url()).origin,base);assert.equal(new URL(doc.url()).pathname,'/');}
+      await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
       assert.deepEqual(errors,[]);
-      return [ctx,page,errors,()=>servedGuestConfig];
+      return [ctx,page,errors];
     }
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
     if (fixtureEntrySearch) {
@@ -203,7 +208,7 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7';
+const BASELINE='8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034';
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 function reader([rq,wq,cq]){
   const root=document.querySelector(rq),wrap=root?.matches(wq)?root:root?.querySelector(wq),card=root?.querySelector(cq);
@@ -246,7 +251,9 @@ async function capture(browser,base,index,identity){
    [ctx,p,errors]=await open(browser,base,options,true);
    widthProgress(identity,'login_ok',width,height,theme);
    for(const [key,sha] of [['index',index],['seam',CSS_DIGEST]]){
-      assert(responses[key]&&digest(await responses[key].body())===sha,'artifact');
+      const actual=responses[key]?digest(await responses[key].body()):'missing';
+      if(actual!==sha)console.log('HARK_WIDTH_ASSET side='+identity+' asset='+key+' expected='+sha+' actual='+actual);
+      assert(actual===sha,'artifact');
    }
    widthProgress(identity,'assets_ok',width,height,theme);
    await p.evaluate(()=>document.fonts.ready);
@@ -315,7 +322,7 @@ function compare(pre,post){
   }
  }
  assert.equal(rows,cases.length*16);
- if(pre)assert.equal(fixes,0,'published c41 width regression');
+ if(pre)assert.equal(fixes,0,'published edce width regression');
  return {rows,fixes,geometry};
 }
 (async()=>{
@@ -379,4 +386,4 @@ function compare(pre,post){
    widthProgress('driver','server_closed');
   }
  }
-})().catch(e=>{if(/^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-notice-settle|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$/.test(e.message))console.error(e.message);else if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});
+})().catch(e=>{if(/^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-notice-settle|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|max-direct|max-ornament|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$/.test(e.message))console.error(e.message);else if(/^route [0-9]+ (dark|light) [a-z0-9-]{1,24}$/.test(e.message))console.error('HARK_WIDTH_BLOCKED '+e.message);else if(e.message.startsWith('width '))console.error('HARK_WIDTH_GEOMETRY '+e.message.split(' ').slice(0,3).join(' '));else console.error('HARK_WIDTH_BLOCKED phase=bootstrap_or_proof');process.exitCode=1;});

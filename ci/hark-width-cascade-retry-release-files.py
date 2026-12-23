@@ -24,11 +24,11 @@ def key(n):
     return ('compiled',m[1],m[2]) if m else ('stable',n)
 assert collections.Counter(key(k) for k in actual)==collections.Counter(key(k) for k in expected)
 patch='css/hark-ios-fade.css'
-assert actual["index.html"]=="8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034"
+assert actual["index.html"]=="1a56282ac697fe4ae3b75dea18c47f285ae2bfeda0cbc8a37559f74124306c1e"
 assert actual[patch]=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
 assert all(actual.get(n)==s for n,s in expected.items() if key(n)[0]=='stable' and n not in {patch,'index.html'})
 manifest=sha(''.join(digest+'  ./'+name+'\n' for name,digest in sorted(actual.items())).encode())
-assert manifest=='3b308910b7e4423a649576287e17beb17ba649d3b45484f3dee41404ce744be4'
+assert manifest=='b2fb3716a39b7bced3f053c5b43d09ad29602236962386b79463b89952e1f841'
 exclude={'theme/Wxqq123/password.php','Wxqq123/pass.php'}
 archives=('.zip','.rar','.7z','.tar.gz')
 rows=[]
