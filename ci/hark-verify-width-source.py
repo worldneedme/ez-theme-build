@@ -7,7 +7,7 @@ def digest(b):
     return hashlib.sha256(b).hexdigest()
 pin=json.loads(pinfile.read_bytes())
 before=pin['parent']; after=pin['candidate']
-assert before=='c41f409b8063bf94eeba313bdee44f09edebe913'
+assert before=='edce17b3f47c90520374f8aff574c27da4b962ac'
 assert re.fullmatch('[a-f0-9]{40}',after) and before!=after
 assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {before}'
 assert not git('status','--porcelain=v1','--untracked-files=all')

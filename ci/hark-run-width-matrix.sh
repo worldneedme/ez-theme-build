@@ -54,7 +54,7 @@ for line in data:
 print('HARK_WIDTH_RESULT '+json.dumps(dict(r,fixes=fixes),separators=(',',':')))
 p={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':int(e['GITHUB_RUN_ATTEMPT']),'sha':e['GITHUB_SHA'],
    'start':s,'end':t,'began':int(start),'ended':int(end),'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997',
-   'source':'edce17b3f47c90520374f8aff574c27da4b962ac','engine':r['engine'],'mode':'paired_width_no_deploy',
+   'source':'0111c5a62f425778a1b9769413e9921cefd74503','engine':r['engine'],'mode':'paired_width_no_deploy',
    'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'rows':208}
 with open(e['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

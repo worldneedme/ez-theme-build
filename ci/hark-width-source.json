@@ -1,90 +1,20 @@
 {
-  "parent": "c41f409b8063bf94eeba313bdee44f09edebe913",
-  "candidate": "edce17b3f47c90520374f8aff574c27da4b962ac",
+  "parent": "edce17b3f47c90520374f8aff574c27da4b962ac",
+  "candidate": "0111c5a62f425778a1b9769413e9921cefd74503",
   "paths": {
-    "src/components/auth/PasswordEye.vue": {
-      "status": "A",
-      "before_git_blob": "0000000000000000000000000000000000000000",
-      "after_git_blob": "6c0d0f52a78608cb0fa2b20249dbeabf93d02e7b",
-      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_sha256": "904472568d2cfbf4cdb97fe1419cdd6db83e701ffb5a16de490d67c294130135"
-    },
-    "src/utils/registrationPresentation.js": {
-      "status": "A",
-      "before_git_blob": "0000000000000000000000000000000000000000",
-      "after_git_blob": "a5a125254f148e3e8ea0fc7d455b340640499e13",
-      "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_sha256": "a9656d663525dede00c7de765d288765f206d84087050354b4f6e787c33b5d0d"
-    },
-    "src/views/auth/center/ForgotPassword.vue": {
+    "src/utils/planTierCard.js": {
       "status": "M",
-      "before_git_blob": "9f6274b5edc267873acd5e4b9df6111763da19e0",
-      "after_git_blob": "0b3be05ba97ccd56289f44ccc46a4c9112453903",
-      "before_sha256": "bb142fe8fbb08d5a044c2ded658a6c7ed5b1de42a60454e36d12e640b6780ee8",
-      "after_sha256": "91a058d4eb85b50ecf485f20d6eea940b993c5a643e2d7e2472eb56eb1a37dda"
-    },
-    "src/views/auth/center/Login.vue": {
-      "status": "M",
-      "before_git_blob": "4f2155f11642c3d6ed285fc652ddf4c5b67e74e8",
-      "after_git_blob": "86aa58c4c03afe3ae8d8f5cb541d582b56d8e4db",
-      "before_sha256": "44b184b27fead0e5fceffea030285fa30703ce1ddca1394831ee701e0f261c38",
-      "after_sha256": "e78a263796789dd711b759011fd65d7adff87f55c2ec79ccc768fb93356485c8"
-    },
-    "src/views/auth/center/Register.vue": {
-      "status": "M",
-      "before_git_blob": "1966331b64c5f04cc37dc532f879669869700859",
-      "after_git_blob": "3f779de3afe0b3f33b14260b109d5463a6ab3b0a",
-      "before_sha256": "7e0f29fb44b7c88837eb0c23b09e0b5f94c05b48c224252b81503d263129e881",
-      "after_sha256": "d83c525730d80acd2a331aa932bf570cc9b20cb68a4f74a48b9aa00c470ccc18"
-    },
-    "src/views/auth/split/ForgotPassword.vue": {
-      "status": "M",
-      "before_git_blob": "05faa5a64ae9a940175e1d5c6cd13dbe707cbe15",
-      "after_git_blob": "2cedb2af01eda9d12edd0648ddbd049c46e20b16",
-      "before_sha256": "a0ad2f0db77ae33c474d10a8bfd0d4c6be42d54b8ff4662b6d6e599d79368239",
-      "after_sha256": "7666f142e100cc1d5e09d8568e5d6fc21a6cf5d860e3eb3e696add198f058a97"
-    },
-    "src/views/auth/split/Login.vue": {
-      "status": "M",
-      "before_git_blob": "5e5b6cf92069a46c3686069475cbfb78a1fc5108",
-      "after_git_blob": "be551143a8d173ff46b5c363ad862200675155b6",
-      "before_sha256": "1c0fc5d3db313acbacae9dd399b7b6dbb0258920be0a680cdd2514e979f20571",
-      "after_sha256": "2cd179509c6c6b3629d29f694ce1ba3dd776d1ea46626d2671c2b72e3a31d329"
-    },
-    "src/views/auth/split/Register.vue": {
-      "status": "M",
-      "before_git_blob": "4990e4f077a0fc8bc99f567c55888f447bcdc745",
-      "after_git_blob": "367e85e828bc9f333d86f336ad54c1e7a5a55e86",
-      "before_sha256": "345c2d275da0d0dd1022c587f702f928e03d900b254ce1b0d4c43387a3dd3b3c",
-      "after_sha256": "0e41ba44d78026ebad31cc019d9f1f94ed21bf0a1d1dfec3ccd3bda0a41cee94"
-    },
-    "src/assets/styles/components/_r35-ux.scss": {
-      "status": "M",
-      "before_git_blob": "ae3d362e881b9076f16d0150f6c1fb05c2e5315e",
-      "after_git_blob": "35c3883827bb5ff35a658559628116e32bff3e96",
-      "before_sha256": "c306485cb00c0903c6d7e35886ae83ff7c2f46537c4c33efe6c8973892329b80",
-      "after_sha256": "91d8d81064406f8c186bc6a8b7ab0905659e926ce3c6659e889caff0c918e669"
-    },
-    "src/components/common/UserAvatar.vue": {
-      "status": "M",
-      "before_git_blob": "db1e6b7aef1b2b8f7a3e5d93a4f3a822bbbf4b52",
-      "after_git_blob": "19a3974aed8c807fd1a532ef9900238c2adcdae8",
-      "before_sha256": "3fe7b22216864e2308ff69b3b51fa527a232c6c701a72d0c43643ea6badd24d7",
-      "after_sha256": "832baf8bf2952bc370d6799c4fcb5c9d747a5f1a92d0dc7d57796dbbbcf6a308"
+      "before_git_blob": "bce4307ba6b9aa060d3862117b028c1116dc0b75",
+      "after_git_blob": "95f5c88c4536e5144dcc082fa0819a90bbb33627",
+      "before_sha256": "79d3521ef1ef2d416e28ca46721f2e7d3c7880d2f8bd84804a6222fedf58e6b4",
+      "after_sha256": "780846460fb912ede16d67494301c12cd8789744e08a3ed729fa7546aeef499e"
     },
     "src/views/shop/OrderConfirm.vue": {
       "status": "M",
-      "before_git_blob": "5329c0154b730eccb6a79d3e94e26b5268ba042a",
-      "after_git_blob": "fbab50bda08386f7ef91dcf6355215339bc95c09",
-      "before_sha256": "84f763ba5d259a6bd4ef6d6e288fda718c0f3b855bd704954ea2f979474512a9",
-      "after_sha256": "e8aad3415c103ddaca4f1ec2c7450ae970903922f5a6328bc240994e449e33bd"
-    },
-    "src/views/shop/Shop.vue": {
-      "status": "M",
-      "before_git_blob": "2b0a73887fa2ab022b5313c65a05a3c9a5c57016",
-      "after_git_blob": "3f064f1801b0c6bd5478c9069f17f02ec42c9144",
-      "before_sha256": "d9b3f1538723a068ac6bea02d29df6f3252cdf5ed43d8f7422d254f24ead660b",
-      "after_sha256": "7f6d978f6aa6a202d184d71b740d98ebf839f8a575a31454b11d8c723869e7a0"
+      "before_git_blob": "fbab50bda08386f7ef91dcf6355215339bc95c09",
+      "after_git_blob": "5ffecf7e64e8aa89714fe3366f0218970317c0a2",
+      "before_sha256": "e8aad3415c103ddaca4f1ec2c7450ae970903922f5a6328bc240994e449e33bd",
+      "after_sha256": "127c17d62745064095e4892b5e29a82f6e481ca3a7767ccc6986e5444b668a8c"
     }
   }
 }

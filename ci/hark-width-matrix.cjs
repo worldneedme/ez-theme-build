@@ -119,6 +119,19 @@ async function open(browser, base, opts, imports = false) {
     };
     if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')
       data=[{...data,capacity_limit:30,quarter_price:2700,half_year_price:5300,two_year_price:18000,three_year_price:25000,onetime_price:null}];
+    // Synthetic Max receipt and ornamental regression. This exists only in Actions:
+    // all outgoing API requests remain routed here and order mutations are blocked.
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch') {
+      const r=new URL(req.frame().url()).hash;
+      const q=new URLSearchParams(r.split('?')[1]||'');
+      const variant=q.get('order_max_visual_fixture');
+      if (r.split('?')[0]==='#/order-confirm' && q.get('id')==='5' && ['1','2'].includes(variant)) {
+        const badge=variant==='2'
+          ? '<div class="synthetic-badge-ornament" style="background-image:linear-gradient(red,red)"><span style="color:white">推荐</span><span class="synthetic-empty-box" style="background-image:linear-gradient(white,white)"></span></div>'
+          : '<span style="color:white;font-size:0.9rem;font-weight:bold">推荐</span>';
+        data={id:5,name:'𝑴𝒂𝒙（演示数据）',capacity_limit:30,month_price:9400,quarter_price:28200,half_year_price:56400,year_price:107160,two_year_price:203040,three_year_price:287820,onetime_price:null,transfer_enable:380,device_limit:4,content:'<div style="line-height:1.5">'+badge+'<span style="font-size:1rem">✅ RMB 3.13 /天</span><br><span>💦 流量: 380 GB</span><br><span>📱 同时在线: 4个设备</span><br><span>🌟 尊享线路使用权限</span><br><span>🎮 包含游戏线路，适合上传/下载视频（演示数据）</span></div>'};
+      }
+    }
     if (endpoint === '/user/order/detail') data = {
       trade_no:'width-render-only',status:0,type:1,period:'month_price',total_amount:1000,created_at:1797552000,
       plan:{id:7,name:'Width Fixture Plan',transfer_enable:1000}

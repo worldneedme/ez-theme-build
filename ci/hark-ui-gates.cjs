@@ -142,6 +142,20 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    await inv.waitFor({state:'visible'});await coupon.waitFor({state:'visible'});const ratios=await Promise.all([ratio(inv),ratio(coupon,'::placeholder')]);
    await coupon.fill('UIFIXTURE');await p.locator('.coupon-input .btn-verify').click();await discount.waitFor({state:'visible'});await label.waitFor({state:'visible'});ratios.push(...await Promise.all([ratio(discount),ratio(label)]));A(ratios.every(n=>n>=4.5));
    A.equal(await overflow(p),false);A.deepEqual(errors,[]);if(theme==='light')await shot(p,w,h,'checkout');rows.push({w,h,theme,hits,cycles:[Math.min(...sizes.map(x=>x[0])),Math.min(...sizes.map(x=>x[1]))],shopCycles:[Math.min(...shopSizes.map(x=>x[0])),Math.min(...shopSizes.map(x=>x[1]))],focus:outline.slice(1,3),ratios});
+   // Use the exact normal order route with a fully intercepted synthetic Max plan.
+   for(const [variant,label] of [['1','direct'],['2','ornament']]){
+    stage='max-'+label;
+    await p.evaluate(()=>location.hash='/dashboard');await p.locator('.dashboard-container').waitFor({state:'visible'});
+    await p.evaluate(v=>location.hash='/order-confirm?id=5&period=month_price&order_max_visual_fixture='+v,variant);
+    const panel=p.locator('.order-confirm-container .plan-card');const body=panel.locator('.html-content');
+    await body.waitFor({state:'visible'});await panel.locator('.card-title').filter({hasText:'演示数据'}).waitFor({state:'visible'});
+    A.match(await panel.locator('.card-title').innerText(),/𝑴𝒂𝒙/);
+    const txt=await body.innerText();for(const item of ['RMB 3.13 /天','380 GB','4个设备','尊享线路使用权限','包含游戏线路'])A(txt.includes(item));
+    A(!txt.includes('推荐'));A.equal(await panel.locator('.synthetic-badge-ornament,.synthetic-empty-box,.shop-recommend-pill,.order-recommend-pill').count(),0);
+    A.equal(await p.locator('fieldset.period-selection input:checked').getAttribute('value'),'month_price');
+    A.match(await p.getByTestId('summary-total').innerText(),/94\.00/);A.equal(await overflow(p),false);
+    A.deepEqual(errors,[]);await shot(p,w,h,'max-'+label+'-'+theme);
+   }
   }finally{await ctx.close()}
   for(const found of [false,true]){
    stage=found?'register-opt-in':'register-missing';const ev=seen(),t='/__hark-ui-test-terms';
@@ -160,8 +174,8 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
   }
  }
  A.equal(rows.length,4);A.equal(registration,8);A.equal(otherAuth,4);
- const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','shop','checkout','register'].map(x=>[engine,v,x].join('-')+'.png')).sort();
+ const expected=['1440x900','390x1000'].flatMap(v=>['account-menu','shop','checkout','register','max-direct-light','max-direct-dark','max-ornament-light','max-ornament-dark'].map(x=>[engine,v,x].join('-')+'.png')).sort();
  A.deepEqual(F.readdirSync(out).sort(),expected);
- console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:8}));
+ console.log('HARK_UI_RESULT '+JSON.stringify({engine,index,rows,registration,otherAuth,screenshots:16}));
  }catch(e){const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';throw Error('HARK_UI_BLOCKED '+stage+' '+kind)}
 };
