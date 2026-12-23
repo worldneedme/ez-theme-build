@@ -1,7 +1,7 @@
 {
   "parent": "edce17b3f47c90520374f8aff574c27da4b962ac",
   "intermediate": "ba16c4c0503a5a67134342623399bc721a3fedac",
-  "candidate": "865868ee6b37f1ce7fbc1dc69c589c55feaa81de",
+  "candidate": "e576d9ebaa8473ed5166ff199e1a25415aa2b616",
   "paths": {
     "src/utils/sanitizePlanHtml.js": {
       "status": "M",
@@ -20,9 +20,9 @@
     "src/assets/styles/components/_winter-snow.scss": {
       "status": "M",
       "before_git_blob": "e5b51cbd1fa28f9362703cc21b7c3309ba16e3b5",
-      "after_git_blob": "a295c261f78a8f36ffe3841df196784aac65d4c0",
+      "after_git_blob": "7c2b5b9d9b22ef5a6fe4aa4467408685642dadea",
       "before_sha256": "66439dcabef789a52d5df5cb70b8bb5510e351a5aa05d3ea1f060ea162390d40",
-      "after_sha256": "75d8dabc7e28a532642166e07055603a3096933e02d800065fbfdb40397ee71c"
+      "after_sha256": "d96734636a4f78b59341da7b4e2a23adc43fb2f2d9ed7eb6bb21bf16c6702c60"
     },
     "src/components/common/WinterCardSnow.vue": {
       "status": "M",
@@ -38,5 +38,6 @@
       "before_sha256": "7d4f792d6e2e152d78a2576f57e2429cd4d35923fc70a8a0a06a76fd21e5759c",
       "after_sha256": "ee7ec199362a83b3b52604fcb36376c4152acf4498f14f4ba9928cab02d9afac"
     }
-  }
+  },
+  "static_base": "865868ee6b37f1ce7fbc1dc69c589c55feaa81de"
 }

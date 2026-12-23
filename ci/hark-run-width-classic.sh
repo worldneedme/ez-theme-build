@@ -84,7 +84,7 @@ left="$(bash "$ctl/hark-parity-budget.sh")"
 ((left<=75)) || left=75
 printf '%s  %s\n' 68e1e687d5ba1cc3ccacc9f129f51f79c55e5d97cf8c266cee173cfe6057d3d6 "$ctl/hark-full-micro.cjs" | sha256sum --strict --status -c
 sed '/^const microMain=/,$d' "$ctl/hark-full-micro.cjs" > "$RUNNER_TEMP/hark-sleigh-composed.cjs"
-printf '%s  %s\n' 47ccb0c88b5f4c16d448bab39ac286207b4b4a5d09087a9caf21a6bee5a66830 "$ctl/hark-static-sleigh-witness-body.cjs" | sha256sum --strict --status -c
+printf '%s  %s\n' 6c2f41c2ddfb55690749ff3d8866a325745f5e309af4cf2dc442b183c5ae074e "$ctl/hark-static-sleigh-witness-body.cjs" | sha256sum --strict --status -c
 cat "$ctl/hark-static-sleigh-witness-body.cjs" >> "$RUNNER_TEMP/hark-sleigh-composed.cjs"
 bash "$ctl/hark-playwright-oci-run.sh" "$left" "$RUNNER_TEMP/hark-sleigh-composed.cjs" >"$p/sleigh-loop.raw" 2>&1 || {
   grep '^HARK_SLEIGH_STATIC ' "$p/sleigh-loop.raw" || true
@@ -99,7 +99,7 @@ import os,json,sys
 env=os.environ
 p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
    'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
-   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'865868ee6b37f1ce7fbc1dc69c589c55feaa81de',
+   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'e576d9ebaa8473ed5166ff199e1a25415aa2b616',
    'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':sys.argv[3],'index':sys.argv[4]}
 assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
 with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')

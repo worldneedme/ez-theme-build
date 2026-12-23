@@ -11,7 +11,12 @@ assert before=='edce17b3f47c90520374f8aff574c27da4b962ac'
 assert re.fullmatch('[a-f0-9]{40}',after) and before!=after
 middle=pin['intermediate']
 assert middle=='ba16c4c0503a5a67134342623399bc721a3fedac'
-assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {middle}'
+static_base=pin['static_base']
+assert static_base=='865868ee6b37f1ce7fbc1dc69c589c55feaa81de'
+assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {static_base}'
+assert git('rev-list','--parents','-1',static_base).decode().strip()==f'{static_base} {middle}'
+assert git('diff-tree','--no-commit-id','--name-status','--no-renames','-r',static_base,after).decode().strip()=='M\tsrc/assets/styles/components/_winter-snow.scss'
+assert digest(git('show',f'{static_base}:src/assets/styles/components/_winter-snow.scss'))=='75d8dabc7e28a532642166e07055603a3096933e02d800065fbfdb40397ee71c'
 assert git('rev-list','--parents','-1',middle).decode().strip()==f'{middle} {before}'
 assert not git('status','--porcelain=v1','--untracked-files=all')
 rows=git('diff-tree','--no-commit-id','--raw','--no-abbrev','--no-renames','-r','-z',before,after).split(b'\x00')

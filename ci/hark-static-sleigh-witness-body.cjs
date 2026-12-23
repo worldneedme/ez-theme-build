@@ -15,7 +15,7 @@
      const details=[h,scene,shadow].map((node,i)=>{
        const q=[c,d,e][i],an=node.getAnimations();
        return {target:['image','scene','shadow'][i],connected:node.isConnected,
-         animationName:q.animationName,transform:q.transform,translate:q.translate||'none',
+         animationName:q.animationName,transitionProperty:q.transitionProperty,transform:q.transform,translate:q.translate||'none',
          rotate:q.rotate||'none',scale:q.scale||'none',opacity:Number(q.opacity),
          visibility:q.visibility,pointerEvents:q.pointerEvents,
          backgroundGradient:q.backgroundImage.includes('gradient'),
@@ -24,7 +24,7 @@
      return {details,mediaReduced:matchMedia('(prefers-reduced-motion: reduce)').matches,paused:origin?.classList.contains('is-paused')??false,ariaHidden:origin?.getAttribute('aria-hidden')==='true',altEmpty:h.alt==='',absolute:a,scene:b,relative:[a[0]-b[0],a[1]-b[1],a[2],a[3]],shadow:[s[0]-b[0],s[1]-b[1],s[2],s[3]],phase:(a[0]+a[2]/2-b[0])/b[2],animation:h.getAnimations().length+scene.getAnimations().length+shadow.getAnimations().length,css:[c,d,e].every(x=>x.animationName==='none'&&x.transform==='none'&&(!x.translate||x.translate==='none')),width:b[2],visible:a[0]>=b[0]-.5&&a[0]+a[2]<=b[0]+b[2]+.5&&a[2]>0&&a[3]>0&&Number(c.opacity)>=.99&&c.visibility==='visible',shadowOk:s[2]>5&&s[3]>0&&e.backgroundImage.includes('gradient'),inert:c.pointerEvents==='none'&&e.pointerEvents==='none'&&h.alt===''&&origin?.getAttribute('aria-hidden')==='true',wrappers:document.querySelectorAll('.winter-paper-sleigh-track,.winter-paper-sleigh-viewport').length};
    };
    const delta=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
-   const flags=r=>({animation:r.animation===0,css:r.css,visible:r.visible,shadow:r.shadowOk,inert:r.inert,wrappers:r.wrappers===0,center:r.phase>.49&&r.phase<.55,connected:r.details.every(x=>x.connected)});
+   const flags=r=>({animation:r.animation===0,css:r.css,transition:r.details.every(x=>x.transitionProperty==='none'),visible:r.visible,shadow:r.shadowOk,inert:r.inert,wrappers:r.wrappers===0,center:r.phase>.49&&r.phase<.55,connected:r.details.every(x=>x.connected)});
    const staticOK=r=>Object.values(flags(r)).every(Boolean);
    const explain=r=>({flags:flags(r),mediaReduced:r.mediaReduced,paused:r.paused,ariaHidden:r.ariaHidden,altEmpty:r.altEmpty,details:r.details});
    const nextFrame=deadline=>new Promise((resolve,reject)=>{
