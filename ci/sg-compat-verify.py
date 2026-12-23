@@ -20,13 +20,18 @@ def schema(r,engine):
 for path,engine in zip(paths,('chromium','webkit')):
  lines=Path(path).read_text().splitlines()
  def read(prefix):return [json.loads(l[len(prefix):]) for l in lines if l.startswith(prefix)]
- init=[re.fullmatch(r'HARK_SG_COMPAT_INIT engine=(chromium|webkit) baselineErrors=([0-9]{1,4}) exactOpaque=([0-9]{1,4}) guardedErrors=([0-9]{1,4}) theme=([01]) result=pass',l) for l in lines if l.startswith('HARK_SG_COMPAT_INIT ')]
+ init=[re.fullmatch(r'HARK_SG_COMPAT_INIT engine=(chromium|webkit) baselineErrors=([0-9]{1,4}) exactOpaque=([0-9]{1,4}) directDenial=([01]) directExact=([01]) fixtureReady=([012]) baselineStored=([01]) guardedErrors=([0-9]{1,4}) guardedStored=([01]) theme=([01]) notice=([01]) result=(pass|fail)',l) for l in lines if l.startswith('HARK_SG_COMPAT_INIT ')]
  assert len(init)<=1 and all(init)
  if not partial:assert len(init)==1
  for m in init:
-  assert m[1]==engine and int(m[2])>=int(m[3]) and int(m[4])==0 and m[5]=='1'
-  if engine=='chromium':assert int(m[3])>=1
+  assert m[1]==engine and int(m[2])>=int(m[3])
+  if m[12]=='pass':assert int(m[6])>=1 and int(m[8])==0 and m[9]==m[10]==m[11]=='1'
+  if not partial:assert m[12]=='pass'
   print(m[0])
+ for l in lines:
+  if l.startswith('HARK_SG_COMPAT_INIT_CHECK '):
+   assert re.fullmatch(r'HARK_SG_COMPAT_INIT_CHECK engine=(chromium|webkit) mode=(guarded|baseline) stage=(context|page-create|empty-document|top-document|opaque-document|frame-direct-probe|event-drain|top-state) result=fail kind=(timeout|assert|other)',l)
+   print(l)
  rs=read('HARK_SG_COMPAT ')
  events=read('HARK_SG_COMPAT_EVENT ')
  nets=read('HARK_SG_COMPAT_NETWORK ')

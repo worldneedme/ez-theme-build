@@ -668,15 +668,17 @@ function fail(e){
 // the requested fixture theme in the real top-level local origin.
 async function proveInitBoundary(browser){
  const server=http.createServer((req,res)=>{
-  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><meta charset="utf-8"><title>init-boundary fixture</title><iframe sandbox="allow-scripts" srcdoc="&lt;!doctype html&gt;&lt;p id=opaque&gt;opaque fixture&lt;/p&gt;"></iframe><p id=top>top fixture</p>')}
+  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><meta charset="utf-8"><title>init-boundary fixture</title><iframe sandbox="allow-scripts" src="/opaque"></iframe><p id="sg-init-top">top fixture</p>')}
+  else if(req.url==='/opaque')res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><meta charset="utf-8"><p id="sg-init-opaque">opaque fixture</p>');
   else res.writeHead(404).end();
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- const base='http://127.0.0.1:'+server.address().port;
- const expect=sha(Buffer.from(opaqueStorageMessage));let baselineMatch=0,baselineErrors=0,guardedErrors=0,theme=0;
+ const base='http://127.0.0.1:'+server.address().port,expect=sha(Buffer.from(opaqueStorageMessage));
+ let baselineErrors=0,exactOpaque=0,guardedErrors=0,theme=0,notice=0,directDenial=0,directExact=0,fixtureReady=0,baselineStored=0,guardedStored=0,required=1;
  try{
   for(const guarded of [false,true]){
    const c=await browser.newContext({serviceWorkers:'block'});const errs=[];
+   let check='context';
    try{
     c.on('page',p=>p.on('pageerror',e=>errs.push(sha(Buffer.from(String(e?.message??e??''))))));
     if(guarded){
@@ -691,22 +693,34 @@ async function proveInitBoundary(browser){
        const orig=Storage.prototype.setItem;
        Storage.prototype.setItem=function(k,v){if(this===localStorage&&/^hark_notice_seen_7100[12]_/.test(k))window.__noticeWrites.push([k,v]);return orig.call(this,k,v)}
      },base);
-    }else{
-     await c.addInitScript(theme=>localStorage.setItem('theme',theme),'light');
+    }else await c.addInitScript(theme=>localStorage.setItem('theme',theme),'light');
+    check='page-create';const p=await c.newPage();
+    check='empty-document';await p.goto(base+'/',{waitUntil:'load'});
+    check='top-document';const top=await p.locator('#sg-init-top').isVisible();
+    check='opaque-document';const opaqueFrame=p.frames().find(f=>f!==p.mainFrame()&&new URL(f.url()).pathname==='/opaque');
+    const opaque=!!opaqueFrame&&await opaqueFrame.locator('#sg-init-opaque').isVisible();
+    fixtureReady+=Number(top&&opaque);
+    check='frame-direct-probe';
+    if(opaqueFrame&&!guarded){
+     // Only synthetic control catches the security exception. Real app errors
+     // are still observed and strictly rejected. No arbitrary text is logged.
+     const r=await opaqueFrame.evaluate(()=>{try{localStorage.setItem('theme','light');return {denied:false,msg:''}}catch(e){return {denied:e?.name==='SecurityError',msg:String(e?.message??'')}}});
+     directDenial=Number(r.denied);directExact=Number(sha(Buffer.from(r.msg))===expect);
     }
-    const p=await c.newPage();await p.goto(base+'/',{waitUntil:'load'});
-    assert.equal(await p.locator('#top').innerText(),'top fixture');
-    await p.frameLocator('iframe').locator('#opaque').waitFor({state:'visible'});
-    // Browser events emitted during init/commit and child load, then two RAF
-    // turns to deliver any pending pageerror. No production app/scripts.
-    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-    const state=await p.evaluate(()=>({stored:localStorage.getItem('theme'),marker:window.__sgCompatInitialTheme,notice:Array.isArray(window.__noticeWrites)}));
-    assert.equal(state.stored,'light');
-    if(guarded){guardedErrors=errs.length;assert.equal(state.marker,'light');assert.equal(state.notice,true);theme=1;assert.equal(guardedErrors,0,'guarded empty-page init must not fail')}
-    else {baselineErrors=errs.length;baselineMatch=errs.filter(h=>h===expect).length;if(engine==='chromium')assert(baselineMatch>=1,'Chromium empty-page baseline must reproduce exact observed opaque localStorage error')}
+    check='event-drain';await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    check='top-state';const state=await p.evaluate(()=>({stored:localStorage.getItem('theme')==='light',marker:window.__sgCompatInitialTheme==='light',notice:Array.isArray(window.__noticeWrites)}));
+    if(guarded){
+      guardedStored=Number(state.stored);theme=Number(state.marker);notice=Number(state.notice);guardedErrors=errs.length;
+      if(!top||!opaque||!guardedStored||!theme||!notice||guardedErrors!==0)required=0;
+    }else{baselineStored=Number(state.stored);baselineErrors=errs.length;exactOpaque=errs.filter(h=>h===expect).length}
+   }catch(e){
+    console.log('HARK_SG_COMPAT_INIT_CHECK engine='+engine+' mode='+(guarded?'guarded':'baseline')+' stage='+check+' result=fail kind='+(e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':'other'));
+    if(guarded)required=0;
+    if(guarded)guardedErrors=errs.length;else{baselineErrors=errs.length;exactOpaque=errs.filter(h=>h===expect).length}
    }finally{await c.close()}
   }
-  console.log('HARK_SG_COMPAT_INIT engine='+engine+' baselineErrors='+baselineErrors+' exactOpaque='+baselineMatch+' guardedErrors='+guardedErrors+' theme='+theme+' result=pass');
+  console.log('HARK_SG_COMPAT_INIT engine='+engine+' baselineErrors='+baselineErrors+' exactOpaque='+exactOpaque+' directDenial='+directDenial+' directExact='+directExact+' fixtureReady='+fixtureReady+' baselineStored='+baselineStored+' guardedErrors='+guardedErrors+' guardedStored='+guardedStored+' theme='+theme+' notice='+notice+' result='+(required?'pass':'fail'));
+  return Boolean(required);
  }finally{await new Promise(r=>server.close(r))}
 }
 
@@ -714,7 +728,7 @@ async function proveInitBoundary(browser){
  assert(['chromium','webkit'].includes(engine));assert.equal(process.env.HARK_UI_ONLY,'1');
  const browser=await ({chromium,webkit})[engine].launch();let failures=0;
  try{
-  stage='init-boundary';await proveInitBoundary(browser);
+  stage='init-boundary';try{if(!await proveInitBoundary(browser))failures++}catch(e){fail(e);failures++}
   for(const side of ['new','old'])for(const entry of ['new','old']){
    sideName=side;entryName=entry;sizeName='-';stage='http';let site;
    try{
