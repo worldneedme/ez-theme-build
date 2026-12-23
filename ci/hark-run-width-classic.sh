@@ -84,7 +84,7 @@ left="$(bash "$ctl/hark-parity-budget.sh")"
 ((left<=75)) || left=75
 printf '%s  %s\n' 68e1e687d5ba1cc3ccacc9f129f51f79c55e5d97cf8c266cee173cfe6057d3d6 "$ctl/hark-full-micro.cjs" | sha256sum --strict --status -c
 sed '/^const microMain=/,$d' "$ctl/hark-full-micro.cjs" > "$RUNNER_TEMP/hark-sleigh-composed.cjs"
-printf '%s  %s\n' 6ead0d2a1204f391c40edbbdaae1b2e55067b1bcac856b0a384a8223c0c24313 "$ctl/hark-static-sleigh-witness-body.cjs" | sha256sum --strict --status -c
+printf '%s  %s\n' 47ccb0c88b5f4c16d448bab39ac286207b4b4a5d09087a9caf21a6bee5a66830 "$ctl/hark-static-sleigh-witness-body.cjs" | sha256sum --strict --status -c
 cat "$ctl/hark-static-sleigh-witness-body.cjs" >> "$RUNNER_TEMP/hark-sleigh-composed.cjs"
 bash "$ctl/hark-playwright-oci-run.sh" "$left" "$RUNNER_TEMP/hark-sleigh-composed.cjs" >"$p/sleigh-loop.raw" 2>&1 || {
   grep '^HARK_SLEIGH_STATIC ' "$p/sleigh-loop.raw" || true
