@@ -208,7 +208,7 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7';
+const BASELINE='8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034';
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 function reader([rq,wq,cq]){
   const root=document.querySelector(rq),wrap=root?.matches(wq)?root:root?.querySelector(wq),card=root?.querySelector(cq);
@@ -251,7 +251,9 @@ async function capture(browser,base,index,identity){
    [ctx,p,errors]=await open(browser,base,options,true);
    widthProgress(identity,'login_ok',width,height,theme);
    for(const [key,sha] of [['index',index],['seam',CSS_DIGEST]]){
-      assert(responses[key]&&digest(await responses[key].body())===sha,'artifact');
+      const actual=responses[key]?digest(await responses[key].body()):'missing';
+      if(actual!==sha)console.log('HARK_WIDTH_ASSET side='+identity+' asset='+key+' expected='+sha+' actual='+actual);
+      assert(actual===sha,'artifact');
    }
    widthProgress(identity,'assets_ok',width,height,theme);
    await p.evaluate(()=>document.fonts.ready);
@@ -320,7 +322,7 @@ function compare(pre,post){
   }
  }
  assert.equal(rows,cases.length*16);
- if(pre)assert.equal(fixes,0,'published c41 width regression');
+ if(pre)assert.equal(fixes,0,'published edce width regression');
  return {rows,fixes,geometry};
 }
 (async()=>{

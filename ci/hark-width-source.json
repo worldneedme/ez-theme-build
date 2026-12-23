@@ -1,6 +1,7 @@
 {
   "parent": "edce17b3f47c90520374f8aff574c27da4b962ac",
-  "candidate": "ba16c4c0503a5a67134342623399bc721a3fedac",
+  "intermediate": "ba16c4c0503a5a67134342623399bc721a3fedac",
+  "candidate": "865868ee6b37f1ce7fbc1dc69c589c55feaa81de",
   "paths": {
     "src/utils/sanitizePlanHtml.js": {
       "status": "M",
@@ -15,6 +16,27 @@
       "after_git_blob": "c5a73d45c322dc8eff23b89fc2b93f92b0ad9de2",
       "before_sha256": "e8aad3415c103ddaca4f1ec2c7450ae970903922f5a6328bc240994e449e33bd",
       "after_sha256": "77bc7f88229b1dd766b3226b012ea22b386cb13af3db30e5e18c3d1447eba27c"
+    },
+    "src/assets/styles/components/_winter-snow.scss": {
+      "status": "M",
+      "before_git_blob": "e5b51cbd1fa28f9362703cc21b7c3309ba16e3b5",
+      "after_git_blob": "a295c261f78a8f36ffe3841df196784aac65d4c0",
+      "before_sha256": "66439dcabef789a52d5df5cb70b8bb5510e351a5aa05d3ea1f060ea162390d40",
+      "after_sha256": "75d8dabc7e28a532642166e07055603a3096933e02d800065fbfdb40397ee71c"
+    },
+    "src/components/common/WinterCardSnow.vue": {
+      "status": "M",
+      "before_git_blob": "ee71872dcc9457544727508d366828e9680e2026",
+      "after_git_blob": "245b154bbab29f8d81494d1d1b86fc146e399650",
+      "before_sha256": "4a34cfd11b076654a32ce31515057bef9f54ae8c9466d644cfa5ef6affca9131",
+      "after_sha256": "143627b8264f4936f56d85c599285ae7dab75f59f2879e173bc294ec0679bf0e"
+    },
+    "src/components/common/winterPaperScene.js": {
+      "status": "M",
+      "before_git_blob": "0298c4923089e9b8c435d70c62afbf047fe0bf66",
+      "after_git_blob": "bcc84eb0d913c38049c1ecfd7e904d844db376d8",
+      "before_sha256": "7d4f792d6e2e152d78a2576f57e2429cd4d35923fc70a8a0a06a76fd21e5759c",
+      "after_sha256": "ee7ec199362a83b3b52604fcb36376c4152acf4498f14f4ba9928cab02d9afac"
     }
   }
 }

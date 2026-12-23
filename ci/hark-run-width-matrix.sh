@@ -24,6 +24,7 @@ if ((rc!=0)); then
   printf 'HARK_WIDTH_DIAG engine=%s reason=%s rc=%s elapsed_s=%s cap_s=%s\n' "$HARK_PARITY_ENGINE" "$reason" "$rc" "$spent" "$left"
   LC_ALL=C grep -E '^HARK_WIDTH_PROGRESS side=(before|after|online|driver) stage=(view_start|login_ok|assets_ok|ready|route_start|route_ok|shot_start|shot_ok|ctx_close|ctx_closed|browser_launch|browser_ready|compare_start|browser_close|browser_closed|server_close|server_closed) view=[0-9]{1,4}/[0-9]{1,4}/(light|dark) route=[a-z0-9-]{1,24} elapsed_ms=[0-9]{1,7}$' "$p/width.raw" | tail -n 12 || true
   LC_ALL=C grep -Em1 '^HARK_WIDTH_(BLOCKED (route [0-9]{3,4} (light|dark) [a-z0-9-]{1,24}|phase=bootstrap_or_proof)|GEOMETRY width [0-9]{3,4}/[0-9]{3,4}/(light|dark) [a-z0-9-]{1,24})$' "$p/width.raw" || true
+  LC_ALL=C grep -E '^HARK_WIDTH_ASSET side=(before|after|online) asset=(index|seam) expected=[a-f0-9]{64} actual=([a-f0-9]{64}|missing)$' "$p/width.raw" | head -2 || true
   printf 'HARK_WIDTH result=fail phase=matrix\n'; exit 1
 fi
 python3 - "$began" "$(date -u +%s)" "$(cat candidate-manifest.sha)" "$p/width.raw" <<'PY'
@@ -38,7 +39,7 @@ rows=[s[18:] for s in Path(raw).read_text().splitlines() if s.startswith('HARK_W
 assert len(rows)==1 and len(rows[0])<700
 r=json.loads(rows[0]); fixes=r.pop('fixes')
 assert type(fixes) is int and fixes==0
-assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'19b07d674a33e53be94de72aec663c7b0aa94eb4dd9a7cff488a10546daab2d7','index':e['HARK_WIDTH_EXPECTED_INDEX']}
+assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'8dc3f9976c3eb38a2ecbfd3a886a7bda0895a11443070d15c5cb6a9725141034','index':e['HARK_WIDTH_EXPECTED_INDEX']}
 data=[line[16:] for line in Path(raw).read_text().splitlines() if line.startswith('HARK_WIDTH_RECT ')]
 assert len(data)==208
 seen=set()
@@ -54,7 +55,7 @@ for line in data:
 print('HARK_WIDTH_RESULT '+json.dumps(dict(r,fixes=fixes),separators=(',',':')))
 p={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':int(e['GITHUB_RUN_ATTEMPT']),'sha':e['GITHUB_SHA'],
    'start':s,'end':t,'began':int(start),'ended':int(end),'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997',
-   'source':'ba16c4c0503a5a67134342623399bc721a3fedac','engine':r['engine'],'mode':'paired_width_no_deploy',
+   'source':'865868ee6b37f1ce7fbc1dc69c589c55feaa81de','engine':r['engine'],'mode':'paired_width_no_deploy',
    'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'rows':208}
 with open(e['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

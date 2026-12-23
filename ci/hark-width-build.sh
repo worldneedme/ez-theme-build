@@ -7,7 +7,7 @@ src="$w/.ez-full-source"
 f="$w/.ez-full-historic-fixture"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
 sha_actual="$(sha256sum "$w/ci/hark-width-source.json" | cut -d' ' -f1)"
-[[ "$sha_actual" == "ded02d4f37882e0935a69beac935dde07c8f33c1bf6b85ab31ae8f3036712817" ]] || fail source_manifest_sha
+[[ "$sha_actual" == "6efa4fdf4b82281594ec6c5c754c54ec0f0ac490bfb61b1bb77d4ad75fe875f2" ]] || fail source_manifest_sha
 python3 "$w/ci/hark-verify-width-source.py" "$src" "$w/ci/hark-width-source.json" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail width_only_source
 test "$(git -C "$f" rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 || fail historic_ref
 printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c "$src/public/css/hark-ios-fade.css" | sha256sum --strict --status -c || fail patched_css_sha
@@ -66,8 +66,11 @@ copied=[k for k in expect if logical(k)[0]=='stable' and k not in {patch,'index.
 if any(actual.get(k)!=expect[k] for k in copied):
  print('HARK_HEADER_SLEIGH_BUILD unrelated_stable_asset_changed');raise SystemExit(1)
 global_styles=[f for f in have if f.startswith('static/css/appInit.') and f.endswith('.css')]
-if len(global_styles)!=1 or 'wxPaperSleighWestToEast' not in have[global_styles[0]].read_text():
- print('HARK_HEADER_SLEIGH_BUILD missing_global_sleigh_css');raise SystemExit(1)
+if len(global_styles)!=1:
+ print('HARK_HEADER_SLEIGH_BUILD missing_global_styles');raise SystemExit(1)
+styles=have[global_styles[0]].read_text()
+if 'wxPaperSleighWestToEast' in styles or 'winter-paper-scene' not in styles or 'winter-paper-art' not in styles:
+ print('HARK_HEADER_SLEIGH_BUILD static_scene_css_invalid');raise SystemExit(1)
 print('HARK_HEADER_SLEIGH_BUILD unchanged_copied='+str(len(copied)))
 lines=[digest+'  ./'+key+'\n' for key,digest in sorted(actual.items())]
 (p/'candidate-manifest.sha').write_text(hashlib.sha256(''.join(lines).encode()).hexdigest()+'\n')
@@ -75,4 +78,4 @@ lines=[digest+'  ./'+key+'\n' for key,digest in sorted(actual.items())]
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=ba16c4c0503a5a67134342623399bc721a3fedac exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=865868ee6b37f1ce7fbc1dc69c589c55feaa81de exact_files=413 scoped_width_only=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"

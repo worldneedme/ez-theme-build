@@ -59,10 +59,7 @@ install -d -m 700 "$route_h"
 cp -a "$h/." "$route_h/"
 chmod u+w "$route_h"/{paper-winter-inspect,smoke-hark-notice-route,smoke-hark-winter-composition,smoke-demo-oldlayout-calendar}.cjs
 python3 "$ctl/adapt-hark-route.py" "$route_h"
-printf '%s  %s\n' 34254a9157c5e8890185d1e9d9c132ec81a7b5e0a60deda8368b774128d42797 "$ctl/adapt-hark-screen-edge-stationary.py" eda57a182ffe001c33fd89ba9353c717ca206d95c947640aaf11c36f3cad497c "$ctl/adapt-hark-winter-edge-input-v2.py" | sha256sum --strict --status -c
-python3 "$ctl/adapt-hark-screen-edge-stationary.py" "$route_h"
-python3 "$ctl/adapt-hark-winter-edge-input-v2.py" "$route_h"
-printf '%s  %s\n' 1ae4fccf2e2eb5fe6ec5978d1f5131900ff4f027ed1e0031b305df3fca42b7c4 "$route_h/smoke-demo-oldlayout-calendar.cjs" fda4f0b2a9a9a937f9d93bc55bf2069a9aa910c058d93f8b18e9871f90240014 "$route_h/smoke-hark-notice-route.cjs" 2cad54ec0ef5e0ac641e158d768dad05f340b363c2718ee6c3258961c18f21b4 "$route_h/smoke-hark-winter-composition.cjs" | sha256sum --strict --status -c
+printf '%s  %s\n' 5acca8013b13704feeaf890daef7e0f14d26449e1434ddab6061f762ae8ce8df "$route_h/smoke-demo-oldlayout-calendar.cjs" aac6f5479e92a915cf85cf77a77437109fbe1d69a9d6f973944cdd7863d5052f "$route_h/smoke-hark-notice-route.cjs" 4d3cac5712c4de6d99cce3a5c0ac0ef77fc6a62aded2802d05122f804bc07c98 "$route_h/smoke-hark-winter-composition.cjs" | sha256sum --strict --status -c
 run route 1140 smoke-hark-notice-route.cjs
 printf '%s  %s\n' 56731fbe6b33a295771e1644f0d928084f63678b3c96c3f3404b800eea153c86 "$ctl/adapt-hark-notice-touch.py" | sha256sum --strict --status -c
 chmod u+w "$route_h/smoke-hark-real-announcement-recovery4.cjs"
@@ -82,20 +79,19 @@ env -u NODE_OPTIONS bash "$ctl/hark-playwright-oci-run.sh" "$left" "$ctl/hark-he
 test "$(grep -c '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw")" = 4
 grep '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw"
 # Assemble only the immutable demo session fixture prefix, then append the
-# dedicated read-only loop contract. The separate dynamic gate does not share the rest-pose projection.
+# dedicated read-only static contract, superseding traversal at the owner's instruction.
 left="$(bash "$ctl/hark-parity-budget.sh")"
 ((left<=75)) || left=75
 printf '%s  %s\n' 68e1e687d5ba1cc3ccacc9f129f51f79c55e5d97cf8c266cee173cfe6057d3d6 "$ctl/hark-full-micro.cjs" | sha256sum --strict --status -c
 sed '/^const microMain=/,$d' "$ctl/hark-full-micro.cjs" > "$RUNNER_TEMP/hark-sleigh-composed.cjs"
-printf '%s  %s\n' cfa6385db5e0d6bb4fb59ce69105297345f267d94d732d59c68a120c294ce794 "$ctl/hark-screen-edge-cycle-wrap-witness-body.cjs" | sha256sum --strict --status -c
-cat "$ctl/hark-screen-edge-cycle-wrap-witness-body.cjs" >> "$RUNNER_TEMP/hark-sleigh-composed.cjs"
+printf '%s  %s\n' 4782b06edd79a63f3496ead20fa63e8f77cca000d53ce75e0c2038bec1d790a3 "$ctl/hark-static-sleigh-witness-body.cjs" | sha256sum --strict --status -c
+cat "$ctl/hark-static-sleigh-witness-body.cjs" >> "$RUNNER_TEMP/hark-sleigh-composed.cjs"
 bash "$ctl/hark-playwright-oci-run.sh" "$left" "$RUNNER_TEMP/hark-sleigh-composed.cjs" >"$p/sleigh-loop.raw" 2>&1 || {
-  grep '^HARK_SLEIGH_LOOP ' "$p/sleigh-loop.raw" || true
+  grep '^HARK_SLEIGH_STATIC ' "$p/sleigh-loop.raw" || true
   exit 1
 }
-test "$(grep -c '^HARK_SLEIGH_LOOP engine=.* result=pass$' "$p/sleigh-loop.raw")" = 4
-grep '^HARK_SLEIGH_LOOP engine=.* result=pass$' "$p/sleigh-loop.raw"
-grep '^HARK_SLEIGH_LIVE_OBJECTS engine=' "$p/sleigh-loop.raw" || true
+test "$(grep -c '^HARK_SLEIGH_STATIC engine=.* result=pass$' "$p/sleigh-loop.raw")" = 6
+grep '^HARK_SLEIGH_STATIC engine=.* result=pass$' "$p/sleigh-loop.raw"
 ended="$(date -u +%s)"
 ((harness_failed==0 && ended<=10#$GATE_END)) || exit 1
 python3 - "$began" "$ended" "$(cat "$p/candidate-manifest.sha")" "$(sha256sum "$p/dist/index.html" | cut -d' ' -f1)" <<'PY'
@@ -103,8 +99,8 @@ import os,json,sys
 env=os.environ
 p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
    'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
-   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'ba16c4c0503a5a67134342623399bc721a3fedac',
-   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','screen_edge_loop'],'build_manifest':sys.argv[3],'index':sys.argv[4]}
+   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'865868ee6b37f1ce7fbc1dc69c589c55feaa81de',
+   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':sys.argv[3],'index':sys.argv[4]}
 assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
 with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

@@ -9,7 +9,10 @@ pin=json.loads(pinfile.read_bytes())
 before=pin['parent']; after=pin['candidate']
 assert before=='edce17b3f47c90520374f8aff574c27da4b962ac'
 assert re.fullmatch('[a-f0-9]{40}',after) and before!=after
-assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {before}'
+middle=pin['intermediate']
+assert middle=='ba16c4c0503a5a67134342623399bc721a3fedac'
+assert git('rev-list','--parents','-1','HEAD').decode().strip()==f'{after} {middle}'
+assert git('rev-list','--parents','-1',middle).decode().strip()==f'{middle} {before}'
 assert not git('status','--porcelain=v1','--untracked-files=all')
 rows=git('diff-tree','--no-commit-id','--raw','--no-abbrev','--no-renames','-r','-z',before,after).split(b'\x00')
 assert rows[-1]==b'' and len(rows[:-1])==2*len(pin['paths'])
