@@ -20,6 +20,13 @@ def schema(r,engine):
 for path,engine in zip(paths,('chromium','webkit')):
  lines=Path(path).read_text().splitlines()
  def read(prefix):return [json.loads(l[len(prefix):]) for l in lines if l.startswith(prefix)]
+ init=[re.fullmatch(r'HARK_SG_COMPAT_INIT engine=(chromium|webkit) baselineErrors=([0-9]{1,4}) exactOpaque=([0-9]{1,4}) guardedErrors=([0-9]{1,4}) theme=([01]) result=pass',l) for l in lines if l.startswith('HARK_SG_COMPAT_INIT ')]
+ assert len(init)<=1 and all(init)
+ if not partial:assert len(init)==1
+ for m in init:
+  assert m[1]==engine and int(m[2])>=int(m[3]) and int(m[4])==0 and m[5]=='1'
+  if engine=='chromium':assert int(m[3])>=1
+  print(m[0])
  rs=read('HARK_SG_COMPAT ')
  events=read('HARK_SG_COMPAT_EVENT ')
  nets=read('HARK_SG_COMPAT_NETWORK ')
@@ -40,7 +47,7 @@ for path,engine in zip(paths,('chromium','webkit')):
   elif e['event']=='page-error':
    assert set(e)==common|{'name','cause','msgSha','msgLength','assetHash','method','line','column','when'}
    assert e['name'] in {'Error','TypeError','ReferenceError','SyntaxError','RangeError','EvalError','URIError','AbortError','DOMException','AggregateError','UnhandledPromiseRejection','TimeoutError','other'}
-   assert e['cause'] in {'dynamic-import','resize-observer','undefined-property','fetch','primitive','navigation-cancel','script-error','other'}
+   assert e['cause'] in {'dynamic-import','resize-observer','undefined-property','fetch','primitive','navigation-cancel','script-error','opaque-storage-denied','other'}
    assert sha(e['msgSha']) and count(e['msgLength']) and (e['assetHash']=='none' or sha(e['assetHash'])) and re.fullmatch('[A-Za-z_$][A-Za-z0-9_$.]{0,20}',e['method'])
    assert count(e['line']) and count(e['column']) and substage(e['when'])
   else:raise AssertionError('event')

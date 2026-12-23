@@ -96,15 +96,20 @@ async function open(browser, base, opts, imports = false) {
     },fixtureProdRegistration);
     else assert(fixtureProdRegistration.layout==='split'&&fixtureProdRegistration.autoAgree===true);
   }
-  if (fixtureInitialTheme) await ctx.addInitScript(theme=>localStorage.setItem('theme',theme),fixtureInitialTheme);
-  await ctx.addInitScript(() => {
+  if (fixtureInitialTheme) await ctx.addInitScript(({base,theme})=>{
+    if(location.origin!==base || window!==window.top)return;
+    localStorage.setItem('theme',theme);
+    window.__sgCompatInitialTheme=localStorage.getItem('theme');
+  },{base,theme:fixtureInitialTheme});
+  await ctx.addInitScript(base => {
+    if(location.origin!==base || window!==window.top)return;
     window.__noticeWrites = [];
     const orig = Storage.prototype.setItem;
     Storage.prototype.setItem = function(k,v) {
       if (this === localStorage && /^hark_notice_seen_7100[12]_/.test(k)) window.__noticeWrites.push([k,v]);
       return orig.call(this,k,v);
     };
-  });
+  },base);
   await ctx.route('**/*', async route => {
     const req = route.request();
     const u = new URL(req.url());
@@ -189,10 +194,12 @@ async function open(browser, base, opts, imports = false) {
       assert.equal(process.env.HARK_UI_ONLY,'1');
       assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
       await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
+      if(fixtureInitialTheme)assert.equal(await page.evaluate(()=>window.__sgCompatInitialTheme),fixtureInitialTheme,'actual same-origin init theme completed');
       assert.deepEqual(errors,[]);
       return [ctx,page,errors,regReceipt];
     }
     await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
+    if(fixtureInitialTheme)assert.equal(await page.evaluate(()=>window.__sgCompatInitialTheme),fixtureInitialTheme,'actual same-origin init theme completed');
     if (fixtureEntrySearch) {
       await page.waitForURL(/#\/login(?:\?|$)/);
       assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
@@ -220,6 +227,8 @@ const scopeDir=path.resolve('views'),engine=process.env.HARK_PARITY_ENGINE;
 const oldIndex='f65c5abb7bf52a43c84fc8d37d3d478df2eb7731f27982b3b121f4528487e3cf',newIndex='22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6';
 const cssOld='0e583f496c07f2d6af3dcc748738f34918294ad13c9a03b5099bb8b3544a094e',cssNew='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
 const sha=buf=>crypto.createHash('sha256').update(buf).digest('hex');
+const opaqueStorageMessage="Failed to read the 'localStorage' property from 'Window': Access is denied for this document.";
+assert.equal(opaqueStorageMessage.length,93);assert.equal(sha(Buffer.from(opaqueStorageMessage)),'e0ce408de329aa3d76d5933b37b0d30f20a6d6aaf6750af5c5300c579b6464a5');
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.mp4':'video/mp4','.webm':'video/webm','.gif':'image/gif','.avif':'image/avif'};
 const rts=[
  ['dashboard','.dashboard-container','.dashboard-inner'],
@@ -303,6 +312,7 @@ function watch(s){
   return 'other';
  };
  const pageCause=m=>{
+  if(m===opaqueStorageMessage)return 'opaque-storage-denied';
   if(/dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(m))return 'dynamic-import';
   if(/ResizeObserver/i.test(m))return 'resize-observer';
   if(/Cannot read properties|undefined is not an object/i.test(m))return 'undefined-property';
@@ -651,10 +661,60 @@ function fail(e){
  else if(text.startsWith('static sleigh pose failed'))detail='sample-contract';
  console.error('HARK_SG_COMPAT_FAIL engine='+engine+' side='+sideName+' entry='+entryName+' viewport='+sizeName+' stage='+stage+' kind='+kind+' detail='+detail)
 }
+
+// Test the actual init-script failure in a completely empty app-free document.
+// The intentional sandboxed iframe has an opaque origin; baseline is not a
+// compatibility pass. The guarded harness must still be error-free and write
+// the requested fixture theme in the real top-level local origin.
+async function proveInitBoundary(browser){
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><meta charset="utf-8"><title>init-boundary fixture</title><iframe sandbox="allow-scripts" srcdoc="&lt;!doctype html&gt;&lt;p id=opaque&gt;opaque fixture&lt;/p&gt;"></iframe><p id=top>top fixture</p>')}
+  else res.writeHead(404).end();
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const expect=sha(Buffer.from(opaqueStorageMessage));let baselineMatch=0,baselineErrors=0,guardedErrors=0,theme=0;
+ try{
+  for(const guarded of [false,true]){
+   const c=await browser.newContext({serviceWorkers:'block'});const errs=[];
+   try{
+    c.on('page',p=>p.on('pageerror',e=>errs.push(sha(Buffer.from(String(e?.message??e??''))))));
+    if(guarded){
+     await c.addInitScript(({base,theme})=>{
+       if(location.origin!==base || window!==window.top)return;
+       localStorage.setItem('theme',theme);
+       window.__sgCompatInitialTheme=localStorage.getItem('theme');
+     },{base,theme:'light'});
+     await c.addInitScript(base=>{
+       if(location.origin!==base || window!==window.top)return;
+       window.__noticeWrites=[];
+       const orig=Storage.prototype.setItem;
+       Storage.prototype.setItem=function(k,v){if(this===localStorage&&/^hark_notice_seen_7100[12]_/.test(k))window.__noticeWrites.push([k,v]);return orig.call(this,k,v)}
+     },base);
+    }else{
+     await c.addInitScript(theme=>localStorage.setItem('theme',theme),'light');
+    }
+    const p=await c.newPage();await p.goto(base+'/',{waitUntil:'load'});
+    assert.equal(await p.locator('#top').innerText(),'top fixture');
+    await p.frameLocator('iframe').locator('#opaque').waitFor({state:'visible'});
+    // Browser events emitted during init/commit and child load, then two RAF
+    // turns to deliver any pending pageerror. No production app/scripts.
+    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const state=await p.evaluate(()=>({stored:localStorage.getItem('theme'),marker:window.__sgCompatInitialTheme,notice:Array.isArray(window.__noticeWrites)}));
+    assert.equal(state.stored,'light');
+    if(guarded){guardedErrors=errs.length;assert.equal(state.marker,'light');assert.equal(state.notice,true);theme=1;assert.equal(guardedErrors,0,'guarded empty-page init must not fail')}
+    else {baselineErrors=errs.length;baselineMatch=errs.filter(h=>h===expect).length;if(engine==='chromium')assert(baselineMatch>=1,'Chromium empty-page baseline must reproduce exact observed opaque localStorage error')}
+   }finally{await c.close()}
+  }
+  console.log('HARK_SG_COMPAT_INIT engine='+engine+' baselineErrors='+baselineErrors+' exactOpaque='+baselineMatch+' guardedErrors='+guardedErrors+' theme='+theme+' result=pass');
+ }finally{await new Promise(r=>server.close(r))}
+}
+
 (async()=>{
  assert(['chromium','webkit'].includes(engine));assert.equal(process.env.HARK_UI_ONLY,'1');
  const browser=await ({chromium,webkit})[engine].launch();let failures=0;
  try{
+  stage='init-boundary';await proveInitBoundary(browser);
   for(const side of ['new','old'])for(const entry of ['new','old']){
    sideName=side;entryName=entry;sizeName='-';stage='http';let site;
    try{

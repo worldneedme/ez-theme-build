@@ -1,0 +1,147 @@
+name: SG exact dual-entry compatibility acceptance only R8
+on:
+  push:
+    branches: [ci/sg-production-compat-20261224-r8]
+    paths: [ci/sg-production-compat-r8.request]
+permissions: {}
+jobs:
+  compatibility:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: {contents: read, actions: read}
+    env:
+      SOURCE: 304eed04dfa6ab646cf27b639011cab85539c996
+      ACCEPTED_MANIFEST: a7c965108d93cf932e0adc02adcfa7d1d01a577e29532839a0a1e40e2827aa12
+      ACCEPTED_INDEX: 22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 3, persist-credentials: false}
+      - name: Authorize exact one-time compatibility run and original passed sealed artifact
+        env:
+          APPROVED_CONTROL: ${{ vars.EZ_SG_COMPAT_R8_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.EZ_SG_COMPAT_R8_APPROVED_TRIGGER_SHA }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          bash ci/sg-compat-admit.sh
+          bash -n ci/sg-compat-browser.sh
+          node --check ci/sg-compat-dual-entry.cjs >/dev/null
+          python3 - <<'PY'
+          import ast
+          for p in ('ci/sg-compat-assemble.py','ci/sg-compat-verify.py'):
+              ast.parse(open(p).read(),filename=p)
+          PY
+          t="$(mktemp -d)";trap 'rm -rf -- "$t"' EXIT
+          get() { curl -fsS --proto '=https' --max-time 30 -H "Authorization: Bearer $GH_READ_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/worldneedme/ez-theme-build/actions/$1" > "$t/$2"; }
+          get runs/51368277341 run
+          get 'runs/51368277341/jobs?per_page=100' jobs
+          get artifacts/17681351981 artifact
+          jq -e '.id==51368277341 and .status=="completed" and .conclusion=="success" and .head_sha=="8317aa621a7c13fe6b85cdbe2958fe2bb29e796e" and .run_attempt==1' "$t/run" >/dev/null
+          jq -e '.total_count==9 and ([.jobs[].conclusion]|all(.=="success"))' "$t/jobs" >/dev/null
+          jq -e '.id==17681351981 and .name=="ez-sg-production-sync-51368277341" and .size_in_bytes==20562724 and .digest=="sha256:105ad9bf7663dbb1147c4a16dc3dc00a9105dbbd18e0624a1701a5b95b803265" and .workflow_run.id==51368277341 and .workflow_run.head_sha=="8317aa621a7c13fe6b85cdbe2958fe2bb29e796e"' "$t/artifact" >/dev/null
+          echo 'HARK_SG_COMPAT_PRECHECK result=pass r3_jobs=9 artifact=17681351981 compile_prior=pass production=0'
+      - name: Retrieve only previously public old hashed/CSS bytes and verify protected public old entry fixture
+        env:
+          EZ_SG_COMPAT_OLD_INDEX_B64: ${{ secrets.EZ_SG_COMPAT_OLD_INDEX_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m700 "$RUNNER_TEMP/sg-compat"
+          python3 ci/sg-compat-assemble.py fetch ci/sg-compat-old-hashed.json "$RUNNER_TEMP/sg-compat/old-public"
+      - name: Validate existing source read-only key without output
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 304eed04dfa6ab646cf27b639011cab85539c996
+          path: source
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: fixture
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: One rebuild only and exact R3 412 accepted bytes, then derive both 357-file views
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s  %s\n' 6e4d669969403cb9e58e3ae202be289121960c063aa5a199566ed7b2ac701be5 ci/sg-prod-source.json | sha256sum --strict --status -c
+          python3 ci/sg-prod-verify-source.py source ci/sg-prod-source.json >"$RUNNER_TEMP/sg-compat-source-private.log" 2>&1 || { echo 'HARK_SG_COMPAT fail source_scope'; exit 1; }
+          for d in source proof fixture; do
+            if git -C "$d" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$d" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          done
+          test "$(git -C proof rev-parse HEAD)" = c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          test "$(git -C fixture rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          test "$(node --version)" = v20.20.2 && test "$(npm --version)" = 10.8.2
+          (cd source; timeout 240 npm ci --ignore-scripts --no-audit --no-fund; timeout 180 npm run build)> "$RUNNER_TEMP/sg-compat-build-private.log" 2>&1 || { echo 'HARK_SG_COMPAT fail compile'; exit 1; }
+          python3 ci/sg-prod-seal-bytes.py source/dist proof/FILE_SHA256SUMS "$ACCEPTED_MANIFEST" "$ACCEPTED_INDEX"
+          printf '%s  %s\n' f10742652b86ed3b19a2bec1a8c3cdb2a1715d91b83282229949aa07d4ede634 ci/sg-tutorial-git-blobs.txt | sha256sum --strict --status -c
+          python3 ci/sg-compat-assemble.py assemble ci/sg-compat-old-hashed.json source/dist "$RUNNER_TEMP/sg-compat/old-public" "$RUNNER_TEMP/sg-compat/views" ci/sg-tutorial-git-blobs.txt
+          echo 'HARK_SG_COMPAT_COMPILE result=pass compile=1 accepted_412=1'
+          printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 fixture/harness/notice-fixture.readonly | sha256sum --strict --status -c
+          install -m0600 fixture/harness/notice-fixture.readonly "$RUNNER_TEMP/notice-deploy-workflow.yml"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Provision pinned Chromium/WebKit image for no-network synthetic dual entry
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(node --version)" = v22.24.0
+          mkdir -m700 "$RUNNER_TEMP/ez-faq-playwright"
+          timeout 240 npm install --prefix "$RUNNER_TEMP/ez-faq-playwright" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$RUNNER_TEMP/sg-compat-pw-private.log" 2>&1
+          node - "$RUNNER_TEMP/ez-faq-playwright/node_modules" <<'JS'
+          const a=require('node:assert/strict'),b=process.argv[2];a.equal(require(b+'/playwright/package.json').version,'1.56.1');const x=require(b+'/playwright-core/browsers.json').browsers;a.equal(x.find(q=>q.name==='chromium').revision,'1194');a.equal(x.find(q=>q.name==='webkit').revision,'2215');
+          JS
+          image=mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2
+          timeout 360 docker pull --platform linux/amd64 "$image" >"$RUNNER_TEMP/sg-compat-image-private.log" 2>&1
+          test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" = 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64'
+      - name: Both engines, both roots, both real entry docs, desktop and phone, no upstream writes
+        run: |
+          set -euo pipefail
+          umask 077
+          failed=0
+          for engine in chromium webkit; do
+            if bash ci/sg-compat-browser.sh "$engine" >"$RUNNER_TEMP/sg-compat-$engine.log" 2>&1; then
+              echo "HARK_SG_COMPAT_ENGINE engine=$engine result=pass"
+            else
+              grep -E '^HARK_SG_COMPAT_FAIL engine=(chromium|webkit) side=(old|new|-) entry=(old|new|-) viewport=(1440x900|390x844|-) stage=[a-z0-9-]{1,50} kind=(timeout|assert|type|other) detail=[a-z-]+$' "$RUNNER_TEMP/sg-compat-$engine.log" || true
+              echo "HARK_SG_COMPAT_ENGINE engine=$engine result=fail"
+              failed=1
+            fi
+            grep -E '^HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(old|new) entry=(old|new) files=357 result=pass$' "$RUNNER_TEMP/sg-compat-$engine.log" || true
+          done
+          if [[ "$failed" != 0 ]]; then
+            python3 ci/sg-compat-verify.py --partial "$RUNNER_TEMP/sg-compat-chromium.log" "$RUNNER_TEMP/sg-compat-webkit.log" || true
+            exit 1
+          fi
+          test "$failed" = 0
+          python3 ci/sg-compat-verify.py "$RUNNER_TEMP/sg-compat-chromium.log" "$RUNNER_TEMP/sg-compat-webkit.log"
+      - name: Clear disposable public fixtures, private source, build and runner data
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/fixture" "$RUNNER_TEMP/sg-compat" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/notice-deploy-workflow.yml"
