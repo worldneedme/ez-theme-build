@@ -1,0 +1,7 @@
+spec=hark-order-max-static-fixed-release-r2-20261223
+mode=publish-fixed-demo-only
+candidate=e576d9ebaa8473ed5166ff199e1a25415aa2b616
+accepted_trigger=64746056287f7a8a47cedb8262db3802f50f92fa
+accepted_run=51312193537
+manifest=b2fb3716a39b7bced3f053c5b43d09ad29602236962386b79463b89952e1f841
+index=1a56282ac697fe4ae3b75dea18c47f285ae2bfeda0cbc8a37559f74124306c1e
