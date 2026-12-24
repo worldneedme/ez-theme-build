@@ -1,0 +1,165 @@
+name: Publish accepted Hark Snow B to fixed DEMO only
+on:
+  push:
+    branches: [ci/hark-snow-b-fixed-release-20261225]
+    paths: [ci/hark-snow-b-fixed-release-20261225.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  build:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' && github.event.repository.private == false &&
+      github.sha == vars.HARK_SNOW_B_FIXED_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_SNOW_B_FIXED_APPROVED_CONTROL_SHA &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    permissions: {contents: read, actions: read}
+    outputs:
+      dist_sha: ${{ steps.publish.outputs.dist_sha }}
+      index_sha: ${{ steps.publish.outputs.index_sha }}
+      wire_sha: ${{ steps.publish.outputs.wire_sha }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_SNOW_B_FIXED_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SNOW_B_FIXED_APPROVED_TRIGGER_SHA }}
+          VERIFY_FULL_RECEIPT: '1'
+          GH_READ_TOKEN: ${{ github.token }}
+        run: bash ci/hark-snow-b-fixed-release-20261225-admit.sh
+      - name: Verify preexisting credentials present before compile
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+          SOURCE_WRITE_KEY: ${{ secrets.SOURCE_WRITE_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-fingerprint.sh
+          test -n "$SOURCE_WRITE_KEY" && test -n "$VERCEL_TOKEN"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          path: src
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile the exact accepted accessibility source and verify 413 files
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 ci/hark-verify-demo-notice-source-snow-b-r4.py "$PWD/src" >"$RUNNER_TEMP/hark-release-source-private.log" 2>&1 || { printf 'HARK_DEMO_RELEASE_BUILD result=fail stage=scope\n'; exit 1; }
+          printf '%s  %s\n' 54c701ad0057c10f013856feda997a48402f35dfc158c6da1bc0f38c1ebc8a03 'src/src/assets/styles/components/_winter-snow.scss' | sha256sum --strict --status -c
+          printf '%s  %s\n' b440e0827a06e4052f122534f351f437113644655b3b7dd09da2ffefc7ee58aa 'src/src/components/common/WinterCardSnow.vue' | sha256sum --strict --status -c
+          printf '%s  %s\n' ee7ec199362a83b3b52604fcb36376c4152acf4498f14f4ba9928cab02d9afac 'src/src/components/common/winterPaperScene.js' | sha256sum --strict --status -c
+          printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c 'src/public/css/hark-ios-fade.css' | sha256sum --strict --status -c
+          test "$(git -C proof rev-parse HEAD)" = c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          for d in src proof; do
+            if git -C "$d" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$d" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          done
+          test -f src/package-lock.json && test ! -L src/package-lock.json
+          test "$(node --version)" = v20.20.2 && test "$(npm --version)" = 10.8.2
+          (cd src
+            timeout 240 npm ci --ignore-scripts --no-audit --no-fund
+            timeout 180 npm run build -- --outDir "$RUNNER_TEMP/ez-micro-v2-parity/runner-dist"
+          ) >"$RUNNER_TEMP/v2-build-private.log" 2>&1 || { echo 'HARK_V2_RELEASE_BUILD result=fail'; exit 1; }
+          mkdir -m 700 "$RUNNER_TEMP/stage"
+          mv "$RUNNER_TEMP/ez-micro-v2-parity/runner-dist" "$RUNNER_TEMP/stage/dist"
+          python3 ci/hark-snow-b-release-files.py "$RUNNER_TEMP/stage/dist" proof/FILE_SHA256SUMS plain
+      - name: Stage verified build only to a new isolated private dist ref
+        id: publish
+        env:
+          PRIVATE_DIST_WRITE: ${{ secrets.SOURCE_WRITE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ctl="$PWD"
+          key=$(mktemp -d)
+          trap 'rm -rf -- "$key"' EXIT
+          printf '%s\n' "$PRIVATE_DIST_WRITE" > "$key/id"
+          unset PRIVATE_DIST_WRITE
+          curl -fsS --retry 2 --max-time 10 https://api.github.com/meta > "$key/meta"
+          python3 - "$key" <<'PY'
+          import hashlib,base64,json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          keys=json.loads((p/'meta').read_text())['ssh_keys']
+          # GitHub's documented Ed25519 SSH host fingerprint.
+          pins={'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'}
+          trusted=[k for k in keys if k.startswith('ssh-ed25519 ') and 'SHA256:'+base64.b64encode(hashlib.sha256(base64.b64decode(k.split()[1])).digest()).decode().rstrip('=') in pins]
+          assert len(trusted)==1
+          (p/'known_hosts').write_text('github.com '+trusted[0]+'\n')
+          PY
+          export GIT_SSH_COMMAND="ssh -i $key/id -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key/known_hosts"
+          cd "$RUNNER_TEMP/stage"
+          source=7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          branch=ez1122-dist-hark-snow-b-20261225
+          printf '%s\n' "$source" > dist/SOURCE_COMMIT
+          printf '%s\n' "$GITHUB_RUN_ID" > dist/BUILD_RUN_ID
+          printf '%s\n' 'compiled nine-arm UI+width+classic+notice+shop+Snow B #51639156637 PASS; exact output files=413; fixed host pending' > dist/SMOKE_RESULT.txt
+          # Wire hash is derived only after the independently pinned FULL canonical digest matches.
+          wire=$(python3 "$ctl/ci/hark-snow-b-release-files.py" dist "$ctl/proof/FILE_SHA256SUMS" stamped --wire)
+          [[ "$wire" == ad2f0a83509d8093aab85326de9eec431c235caa99f9c2571d2606ec2bd628bc ]]
+          printf 'run=%s\nsource_commit=%s\nfull_run=51639156637\n' "$GITHUB_RUN_ID" "$source" > INFO.txt
+          tar -C dist -czf ez-theme-dist.tar.gz .
+          sha256sum ez-theme-dist.tar.gz dist/index.html dist/SMOKE_RESULT.txt > SHA256SUMS
+          git init -q -b "$branch"
+          git -c user.name=ci-dist-bot -c user.email=ci-dist-bot@users.noreply.github.com add -A
+          git -c user.name=ci-dist-bot -c user.email=ci-dist-bot@users.noreply.github.com commit -qm 'Stage exact accessible Hark DEMO dist'
+          remote=git@github.com:worldneedme/EZ-Theme-Private.git
+          rc=0; git ls-remote --exit-code "$remote" "refs/heads/$branch" >"$key/ref" 2>"$key/read" || rc=$?
+          test "$rc" = 2
+          git push -q --force-with-lease="refs/heads/$branch:" "$remote" "HEAD:refs/heads/$branch" >"$key/push" 2>&1
+          sha=$(git rev-parse HEAD)
+          read -r remote_sha ref < <(git ls-remote "$remote" "refs/heads/$branch")
+          test "$remote_sha" = "$sha" && test "$ref" = "refs/heads/$branch"
+          index=$(sha256sum dist/index.html | cut -d' ' -f1)
+          printf 'dist_sha=%s\nindex_sha=%s\nwire_sha=%s\n' "$sha" "$index" "$wire" >> "$GITHUB_OUTPUT"
+          test "$index" = 915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2
+          printf 'HARK_SCREEN_EDGE_DIST result=pass sha=%s index=%s wire=%s\n' "$sha" "$index" "$wire"
+      - name: Remove private source, proof and build staging after publishing immutable private ref
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE/proof" "$RUNNER_TEMP/stage" "$RUNNER_TEMP/ez-micro-v2-parity"
+          for x in "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE/proof" "$RUNNER_TEMP/stage" "$RUNNER_TEMP/ez-micro-v2-parity"; do test ! -e "$x" && test ! -L "$x"; done
+  deploy-demo:
+    needs: build
+    permissions: {contents: read, actions: read}
+    uses: ./.github/workflows/hark-snow-b-fixed-release-20261225-deploy.yml
+    with:
+      dist_branch: ${{ needs.build.outputs.dist_sha }}
+      expected_build_run_id: ${{ github.run_id }}
+      expected_dist_index_sha: ${{ needs.build.outputs.index_sha }}
+      expected_dist_wire_sha: ${{ needs.build.outputs.wire_sha }}
+      blocked_prior_release_key: 'e4ca6756bcca562302fead5cf89fb89eceeb55f5cc736cfd759f121821e592c0'
+      reconcile_since_ms: 1798134600000
+      expected_source_commit: '7b7318f5debc84ae59ad3f319092f1d4b35aea87'
+      expected_previous_deploy_id: 'dpl_8Y5A2c6r4bcrKfzRD5GFg5hYiQDo'
+      expected_previous_index_sha: 'df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+      upload_visual_artifact: false
+      verify_notice_rebound: true
+      verify_winter: true
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
