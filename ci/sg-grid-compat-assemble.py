@@ -130,6 +130,10 @@ def assemble(current_dist,new_dist,fixture,target,tutorial,new_index):
  require(fullcanon(live_current)=='dc609041956876f91a664e899937dba30f042e1026080e055b0305b148b5903d')
  require(fullcanon(live_legacy)=='4349e1cbd8cad3269db6a51ba8dfbd287affd6ca5b8acead6661596fd4e720ef')
  require({p for p in live_current if live_current[p]!=live_legacy[p]}=={'index.html','css/hark-ios-fade.css'})
+ live_hashed={p:v for p,v in live_current.items() if FILE.fullmatch(p)}
+ live_tutorial={p:v for p,v in live_current.items() if p.startswith('theme/metron/img/tutorial/') and p.lower().endswith('.webp')}
+ require(len(live_hashed)==215 and fullcanon(live_hashed)=='2b6b4293ae0ad15a9306d0356bc476284a40ccfb07c3fd93768583da7c82cf85')
+ require(len(live_tutorial)==107 and fullcanon(live_tutorial)=='e89351069bd24fa263dd2fec6c2f65aec92fbbb34872bdb24fd583382f7591f6')
  # Every non-hashed static/tut path except index is strictly identical. Collision
  # by a hashed basename is reusable only when both digest and size agree.
  require({p:v for p,v in current.items() if p not in ch and p!='index.html'}=={p:v for p,v in new.items() if p not in nh and p!='index.html'})
@@ -153,7 +157,7 @@ def assemble(current_dist,new_dist,fixture,target,tutorial,new_index):
  require(len(views['new'])==266+len(currentextra)==357+len(newextra))
  scope={'files':len(views['new']),'index':{'old':OLD_ENTRY,'current':NEW_ENTRY,'new':new_index},'indexBytes':{'old':OLD_INDEX_SIZE,'current':current['index.html'][1],'new':new['index.html'][1]},'css':{'current':NEW_CSS,'new':NEW_CSS}}
  (target/'compat-scope.json').write_text(json.dumps(scope,sort_keys=True)+'\n')
- proof={'source':'54f55ad9146dbf16a9d2552875ab79fd7452670a','current_source':'304eed04dfa6ab646cf27b639011cab85539c996','legacy_original_manifest_sha256':LEGACY_FULL,'current_original_manifest_sha256':BASE_FULL,'live_preflight':{'legacy_merged_manifest_sha256':fullcanon(live_legacy),'current_merged_manifest_sha256':fullcanon(live_current),'files_per_root':357,'origin_8447_8448_index_sha256':NEW_ENTRY,'nginx_config_sha256':'a797e355391dfecd9ac35ee083f4f7c8c7c82e0c1e9d3e441a05e7c036364106'},
+ proof={'source':'54f55ad9146dbf16a9d2552875ab79fd7452670a','current_source':'304eed04dfa6ab646cf27b639011cab85539c996','legacy_original_manifest_sha256':LEGACY_FULL,'current_original_manifest_sha256':BASE_FULL,'live_preflight':{'legacy_merged_manifest_sha256':fullcanon(live_legacy),'current_merged_manifest_sha256':fullcanon(live_current),'files_per_root':357,'hashed_count':215,'hashed_manifest_sha256':fullcanon(live_hashed),'tutorial_count':107,'tutorial_manifest_sha256':fullcanon(live_tutorial),'origin_8447_8448_index_sha256':NEW_ENTRY,'nginx_config_sha256':'a797e355391dfecd9ac35ee083f4f7c8c7c82e0c1e9d3e441a05e7c036364106'},
   'root_files':scope['files'],'candidate_original_files':266,'old_hashed_extra':len(old),'current_hashed':len(ch),'candidate_hashed':len(nh),'hashed_union':len(allhash),'new_only_for_rollback':len(newextra),'predecessor_only_for_candidate':len(currentextra),
   'index':scope['index'],'index_bytes':scope['indexBytes'],'css':scope['css'],
   'current_rollback_manifest_sha256':fullcanon(views['current']),'candidate_compat_manifest_sha256':fullcanon(views['new']),
