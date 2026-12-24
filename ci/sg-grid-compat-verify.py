@@ -25,7 +25,7 @@ def boolean(x):return type(x) is bool
 def key(r):return (r['side'],r['entry'],r['viewport'])
 def schema(r,engine):
  assert r['engine']==engine and key(r) in universe
-def shop(r,entry):
+def shop(r,entry,viewport):
  if entry=='old':
   assert r is None
   return
@@ -37,7 +37,9 @@ def shop(r,entry):
  if entry=='new':
   assert r['checks']==1 and r['inactiveChecks']==0 and r['grid'] is True and r['rows']==[3,3] and r['maxWidth']-r['minWidth']<=1
  else:
-  assert entry=='current' and r['checks']==6 and r['inactiveChecks']==5 and r['grid'] is False
+  assert entry=='current' and r['checks']==6 and r['inactiveChecks']==5
+  if viewport=='390x844':assert r['grid'] is True and r['rows']==[3,3] and r['maxWidth']-r['minWidth']<=1
+  else:assert viewport=='1440x900' and r['grid'] is False and r['rows']==[4,2]
 for path,engine in zip(paths,('chromium','webkit')):
  lines=Path(path).read_text().splitlines()
  def read(prefix):return [json.loads(l[len(prefix):]) for l in lines if l.startswith(prefix)]
@@ -80,12 +82,19 @@ for path,engine in zip(paths,('chromium','webkit')):
  assert len(lazy)==len(lazy_seen) and lazy_seen<={'1440x900','390x844'}
  if not partial:assert lazy_seen=={'1440x900','390x844'}
  for r in lazy:
-  assert set(r)=={'engine','viewport','initialIndex','refreshIndex','preSwitchShopRequests','postSwitchShopRequests','sameOrigin','retained','refreshed','staticFailures','pageErrors','fixtureErrors','pending','upstreamWrites','login'}
+  assert set(r)=={'engine','viewport','initialIndex','refreshIndex','warm','cold'}
   assert r['engine']==engine and r['initialIndex']==scope['index']['new'] and r['refreshIndex']==scope['index']['current']
-  assert r['preSwitchShopRequests']==0 and count(r['postSwitchShopRequests']) and r['postSwitchShopRequests']>0 and r['sameOrigin'] is True and r['login']==1
-  assert all(r[k]==0 for k in ('staticFailures','pageErrors','fixtureErrors','pending','upstreamWrites'))
-  shop(r['retained'],'new');shop(r['refreshed'],'current')
-  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' E2_lazy_on_E1=1 refresh_E1=1 same_origin=1 network_errors=0 upstreamWrites=0')
+  for lane in ('warm','cold'):
+   b=r[lane]
+   assert set(b)=={'heldPrefetch','warmMode','preSwitchServerShopRequests','postSwitchServerShopRequests','sameOrigin','retained','refreshed','staticFailures','pageErrors','fixtureErrors','pending','upstreamWrites','login'}
+   assert b['sameOrigin'] is True and b['login']==1 and count(b['preSwitchServerShopRequests']) and count(b['postSwitchServerShopRequests'])
+   assert all(b[k]==0 for k in ('staticFailures','pageErrors','fixtureErrors','pending','upstreamWrites'))
+   if lane=='warm':
+    assert b['warmMode'] in (1,2) and b['heldPrefetch']==0 and b['preSwitchServerShopRequests']>0 and b['postSwitchServerShopRequests']==b['preSwitchServerShopRequests']
+   else:
+    assert b['warmMode']==0 and type(b['heldPrefetch']) is int and 0<=b['heldPrefetch']<=3 and b['preSwitchServerShopRequests']==0 and b['postSwitchServerShopRequests']>0
+   shop(b['retained'],'new',r['viewport']);shop(b['refreshed'],'current',r['viewport'])
+  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' warm_cache=1 warm_mode='+str(r['warm']['warmMode'])+' cold_lazy_on_E1=1 held_prefetch='+str(r['cold']['heldPrefetch'])+' cold_server_before=0 cold_server_after='+str(r['cold']['postSwitchServerShopRequests'])+' both_refresh_E1=1 same_origin=1 network_errors=0 upstreamWrites=0')
  for e in events:
   schema(e,engine);assert e['phase'] in phases
   common={'engine','side','entry','viewport','phase','event'}
@@ -125,11 +134,11 @@ for path,engine in zip(paths,('chromium','webkit')):
  for r in rs:
   assert set(r)=={'engine','side','entry','viewport','httpFiles','index','css','routes','guest','max','sessionReload','assets','failures','upstreamWrites','cancelled','shop'}
   assert r['engine']==engine and r['httpFiles']==scope['files'] and r['index']==scope['index'][r['entry']] and r['css']==scope['css'][r['side']]
-  shop(r['shop'],r['entry'])
+  shop(r['shop'],r['entry'],r['viewport'])
   assert r['routes']==17 and r['guest']==3 and r['max']==2 and r['sessionReload']==1 and r['assets']>=10 and r['failures']==0 and r['upstreamWrites']==0 and count(r['cancelled'])
   ctx=[n for n in nets if key(n)==key(r)]
   assert len(ctx)==4 and {n['phase'] for n in ctx}==phases and all(n['staticFailures']==n['pageErrors']==n['fixtureErrors']==n['pending']==0 for n in ctx)
   assert r['cancelled']==sum(n['browserCancelled'] for n in ctx)
   print(('HARK_SG_COMPAT_PARTIAL ' if partial else 'HARK_SG_COMPAT_EVIDENCE ')+'engine='+engine+' side='+r['side']+' entry='+r['entry']+' viewport='+r['viewport']+' routes=17 guest=3 max=2 reload=1 assets='+str(r['assets'])+' files='+str(r['httpFiles'])+' shop_checks='+str(r['shop']['checks'] if r['shop'] is not None else -1)+' failures=0 upstreamWrites=0')
  if partial:print('HARK_SG_COMPAT_PARTIAL_COUNT engine='+engine+' pass='+str(len(rs))+' planned=12')
-if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=3 engines=2 viewports=2 rows=24 lazy_rollback=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')
+if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=3 engines=2 viewports=2 rows=24 lazy_rollback=4 warm_cache=4 cold_lazy=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')

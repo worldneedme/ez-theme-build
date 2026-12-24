@@ -68,7 +68,7 @@ async function serve() {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureProdRegistration, onResponse, onRequest, onRequestFinished, onRequestFailed, onPageError, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureProdRegistration, fixtureHoldShop, onResponse, onRequest, onRequestFinished, onRequestFailed, onPageError, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
   if(onRequest)ctx.on('request',onRequest);
@@ -113,6 +113,9 @@ async function open(browser, base, opts, imports = false) {
   await ctx.route('**/*', async route => {
     const req = route.request();
     const u = new URL(req.url());
+    // Pause only the exact real E2 Shop module GET; never abort, synthesize or rewrite it.
+    if(fixtureHoldShop&&u.origin===base&&req.method()==='GET'&&u.pathname===fixtureHoldShop.path)
+      await fixtureHoldShop.wait(req);
     let endpoint;
     try { endpoint = apiPath(req); }
     catch { errors.push('invalid fixture transport'); return route.abort(); }
@@ -237,6 +240,13 @@ assert.equal(scope.css.current,'1432c6eae592725a096ce351eb76adee86ed87fd47777846
 assert.equal(scope.css.new,scope.css.current);
 assert.notEqual(scope.index.current,scope.index.new);
 const modern=entry=>entry==='new'||entry==='current';
+const cacheProof=JSON.parse(fs.readFileSync(path.join(scopeDir,'CACHE_COMPAT.json'),'utf8'));
+assert.equal(cacheProof.source,'54f55ad9146dbf16a9d2552875ab79fd7452670a');
+for(const e of ['old','current','new'])assert.equal(cacheProof.index[e],scope.index[e]);
+const shopJs=Object.keys(cacheProof.rollback_extra).filter(p=>/^static\/js\/Shop\.[A-Za-z0-9_-]{8,}\.js$/.test(p));
+assert.equal(shopJs.length,1);
+const exactShopPath='/'+shopJs[0],exactShopMeta=cacheProof.rollback_extra[shopJs[0]];
+assert(/^[a-f0-9]{64}$/.test(exactShopMeta.sha256)&&Number.isSafeInteger(exactShopMeta.bytes)&&exactShopMeta.bytes>0);
 const sha=buf=>crypto.createHash('sha256').update(buf).digest('hex');
 const opaqueStorageMessage="Failed to read the 'localStorage' property from 'Window': Access is denied for this document.";
 assert.equal(opaqueStorageMessage.length,93);assert.equal(sha(Buffer.from(opaqueStorageMessage)),'e0ce408de329aa3d76d5933b37b0d30f20a6d6aaf6750af5c5300c579b6464a5');
@@ -289,7 +299,7 @@ async function serveCompat(side,entry){
    if(!st.isFile()||st.isSymbolicLink())throw Error('file');
    hits++;
    if(req.method==='GET'&&(pathname==='/'||/^static\/js\/Shop\.[A-Za-z0-9_-]{8,}\.js$/.test(rel)))
-      witness.push({side,entry,kind:pathname==='/'?'index':'shop',pathHash:sha(Buffer.from(rel))});
+      witness.push({side,entry,kind:pathname==='/'?'index':'shop',path:pathname,pathHash:sha(Buffer.from(rel))});
    res.writeHead(200,{'content-type':mime[path.extname(rel)]||'application/octet-stream','cache-control':'no-store','content-length':st.size});
    if(req.method==='HEAD')res.end();else fs.createReadStream(p).pipe(res);
   }catch{
@@ -298,7 +308,7 @@ async function serveCompat(side,entry){
   }
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- return {base:'http://127.0.0.1:'+server.address().port,get manifest(){return manifest},missing,witness,switchRoot:assign,close:()=>new Promise(r=>server.close(r)),get hits(){return hits}};
+ return {base:'http://127.0.0.1:'+server.address().port,get manifest(){return manifest},get entry(){return entry},missing,witness,switchRoot:assign,close:()=>new Promise(r=>server.close(r)),get hits(){return hits}};
 }
 async function getLocal(url){
  return new Promise((resolve,reject)=>{
@@ -390,17 +400,42 @@ function watch(s){
   }
  };
 }
-async function quiesce(p,o,label){
+async function quiesce(p,o,label,held=new Set()){
  stage='settle-'+label;
  await p.evaluate(()=>document.fonts.ready);
  const deadline=Date.now()+9000;
  do{
-  if(o.pending.size===0&&Date.now()-o.lastActivity>=250)return;
+  if([...o.pending.keys()].every(req=>held.has(req))&&Date.now()-o.lastActivity>=250)return;
   await new Promise(r=>setTimeout(r,25));
  }while(Date.now()<deadline);
  throw Error('compat-static-inflight-deadline');
 }
-function safeEvidence(o,errors,phase){
+function staticCategory(p){
+ if(p==='/')return 'entry';
+ if(/^\/static\/js\/Shop\./.test(p))return 'shop-js';
+ if(/^\/static\/js\//.test(p))return 'other-js';
+ if(/^\/static\/css\//.test(p))return 'hashed-css';
+ if(/^\/css\//.test(p))return 'css';
+ if(/^\/theme\//.test(p))return 'theme';
+ if(/^\/(?:static\/img|images)\//.test(p))return 'image';
+ return 'other';
+}
+async function staticFailureDiagnostics(s,actual,phase){
+ for(const f of actual.slice(0,16)){
+  const rel=f.path==='/'?'index.html':f.path.replace(/^\//,'');
+  const expect=f.path==='/'?{sha256:scope.index[s.entry],bytes:scope.indexBytes[s.entry]}:s.manifest[rel];
+  let independentStatus=-1,shaMatch=-1,mimeMatch=-1,bytesMatch=-1;
+  if(expect&&f.known&&/^[-A-Za-z0-9_./]+$/.test(rel)){
+   try{
+    const got=await getLocal(s.base+f.path);independentStatus=got.status;
+    shaMatch=Number(got.sha256===expect.sha256);bytesMatch=Number(got.bytes===expect.bytes);
+    mimeMatch=Number(got.mime===(mime[path.extname(rel)]||'application/octet-stream'));
+   }catch{independentStatus=0;}
+  }
+  console.log('HARK_SG_GRID_STATIC_DIAG '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,pathHash:f.pathHash,category:staticCategory(f.path),kind:f.kind,status:f.status,resource:f.resource,begin:f.begin,end:f.end,known:Number(f.known),browser200:Number(f.browser200),unloaded:Number(f.unloaded),independentStatus,shaMatch,mimeMatch,bytesMatch}));
+ }
+}
+async function safeEvidence(s,o,errors,phase){
  const actual=o.classify();
  for(const f of o.faults){
   const {path,from,to,...safe}=f;
@@ -408,6 +443,7 @@ function safeEvidence(o,errors,phase){
  }
  for(const p of o.pageEvents)console.log('HARK_SG_COMPAT_EVENT '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,event:'page-error',...p}));
  console.log('HARK_SG_COMPAT_NETWORK '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,staticFailures:actual.length,browserCancelled:o.normalCancelled,pageErrors:o.pageErrors,fixtureErrors:errors.length,pending:o.pending.size}));
+ await staticFailureDiagnostics(s,actual,phase);
  return actual;
 }
 
@@ -618,7 +654,12 @@ async function checkShop(p,entry,prefix='shop-period'){
   stage=prefix+'-column-width';assert(r.maxWidth-r.minWidth<=1);
  }else{
   stage=prefix+'-legacy-check';assert(r.checks===6&&r.checkedInactive===5);
-  stage=prefix+'-legacy-flex';assert(!r.grid);
+  stage=prefix+'-legacy-responsive';
+  if(sizeName==='390x844'){
+    assert(r.grid);assert.deepEqual(r.rows,[3,3]);assert(r.maxWidth-r.minWidth<=1);
+  }else{
+    assert.equal(sizeName,'1440x900');assert(!r.grid);assert.deepEqual(r.rows,[4,2]);
+  }
  }
  return {buttons:r.buttons,active:r.active,pressed:r.pressed,checks:r.checks,inactiveChecks:r.checkedInactive,grid:r.grid,rows:r.rows,
          minWidth:+r.minWidth.toFixed(2),maxWidth:+r.maxWidth.toFixed(2),minHeight:+r.minHeight.toFixed(2),overflow:r.overflow,ariaMatch:r.ariaMatch};
@@ -682,7 +723,7 @@ async function checkRuntime(browser,s,entry,w,h){
   stage='route-count';assert.equal(count,17);assert.equal(maxCount,2);
  }catch(e){fail(e);good=false}
  finally{
-  const remaining=safeEvidence(observer,errors,'member');
+  const remaining=await safeEvidence(s,observer,errors,'member');
   cancelled+=observer.normalCancelled;
   try{
    stage='fixture-route-contract';assert.deepEqual(errors,[]);
@@ -712,7 +753,7 @@ async function checkRuntime(browser,s,entry,w,h){
    obs.markRoute(route);await quiesce(g,obs,'guest-'+route.slice(1));passed=true;
   }catch(e){fail(e);good=false}
   finally{
-   const remaining=safeEvidence(obs,guestErrors,'guest-'+route.slice(1));
+   const remaining=await safeEvidence(s,obs,guestErrors,'guest-'+route.slice(1));
    cancelled+=obs.normalCancelled;
    try{
     stage='guest-'+route.slice(1)+'-fixture';assert.deepEqual(guestErrors,[]);
@@ -820,34 +861,73 @@ async function proveInitBoundary(browser){
  }finally{await new Promise(r=>server.close(r))}
 }
 
-// E2 is loaded on the new side; swap only the serving root and entry on the
-// same server/origin before its first Shop chunk request, then ordinary reload.
-async function lazyRollback(browser,w,h){
- const site=await serveCompat('new','new'),obs=watch(site);
+// Independent warm and cold E2 tabs, neither mounted Shop before the swap.
+// Warm consumes real module bytes; cold holds only the exact E2 module GET.
+function shopRequests(site){return site.witness.filter(e=>e.kind==='shop'&&e.path===exactShopPath)}
+function indexRequests(site){return site.witness.filter(e=>e.kind==='index')}
+function makeShopHold(){
+ const held=new Set();let release,opened=false,n=0;
+ const latch=new Promise(r=>{release=r});
+ return {path:exactShopPath,held,get count(){return n},get opened(){return opened},
+   async wait(req){
+    if(opened)return;
+    assert.equal(new URL(req.url()).pathname,exactShopPath);assert.equal(req.method(),'GET');
+    n++;assert(n<=3);held.add(req);await latch;held.delete(req);
+   },release(){if(!opened){opened=true;release()}}
+ };
+}
+async function rollbackLane(browser,w,h,lane){
+ const site=await serveCompat('new','new'),obs=watch(site),hold=lane==='cold'?makeShopHold():null;
  const opts={viewport:{width:w,height:h},fixtureInitialTheme:'light',fixtureEntrySearch:'christmas=1',colorScheme:'light',hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block'};
- let ctx,p,errors=[];
+ if(hold)opts.fixtureHoldShop=hold;
+ let ctx,p,errors=[],warmMode=0;
  try{
   stage='rollback-open';[ctx,p,errors]=await open(browser,site.base,{...opts,...observerOptions(obs)},true);
   await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});
-  obs.markRoute('/login');obs.markRoute('/dashboard');await quiesce(p,obs,'rollback-before-switch');
+  obs.markRoute('/login');obs.markRoute('/dashboard');
+  stage='rollback-shop-asset-identity';assert.deepEqual(site.manifest[shopJs[0]],exactShopMeta);
+  if(lane==='warm'){
+   // Prefer the real ResourcePreloader; if late, evaluate the identical
+   // same-origin module explicitly. This performs a real GET, not a mock.
+   stage='rollback-warm-prefetch';
+   const deadline=Date.now()+12000;
+   while(!shopRequests(site).length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+   warmMode=shopRequests(site).length?1:2;
+   assert(await p.evaluate(async u=>Boolean((await import(u)).default),exactShopPath));
+  }
+  await quiesce(p,obs,'rollback-before-switch',hold?hold.held:new Set());
   stage='rollback-initial-origin';assert.equal(new URL(p.url()).origin,site.base);
-  const documents=site.witness.filter(e=>e.kind==='index');
-  const initialRequests=site.witness.filter(e=>e.kind==='shop').length;
+  const documents=indexRequests(site),initialRequests=shopRequests(site);
   const initialMounted=await p.locator('.shop-container').count();
-  const di=(phase,documents,shop,mounted)=>console.log('HARK_SG_GRID_LAZY_DIAG '+JSON.stringify({engine,viewport:sizeName,phase,documents,shop,mounted}));
-  di('before-switch',documents.length,initialRequests,initialMounted);
+  console.log('HARK_SG_GRID_LAZY_DIAG '+JSON.stringify({engine,viewport:sizeName,lane,phase:'before-switch',documents:documents.length,shop:initialRequests.length,mounted:initialMounted,held:hold?hold.count:0}));
   stage='rollback-initial-index';assert(documents.length>0&&documents.every(e=>e.entry==='new'&&e.side==='new'));
-  stage='rollback-preload';assert.equal(initialRequests,0);
   stage='rollback-premount';assert.equal(initialMounted,0);
+  stage=lane==='warm'?'rollback-warm-loaded':'rollback-cold-unfetched';
+  if(lane==='warm'){
+   assert(initialRequests.length>0&&initialRequests.every(e=>e.side==='new'&&e.entry==='new'));
+   assert(obs.visible.has(exactShopPath));
+  }else{
+   assert.equal(initialRequests.length,0);assert(!obs.visible.has(exactShopPath));
+   assert(!hold.opened&&hold.count===hold.held.size);
+  }
+  const heldBefore=hold?hold.count:0;
   stage='rollback-switch';site.switchRoot('current','current');
   stage='rollback-http-entry';const doc=await getLocal(site.base+'/index.html');assert.equal(doc.sha256,scope.index.current);
-  stage='rollback-first-lazy';await p.evaluate(()=>location.hash='/shop');await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
+  stage='rollback-first-lazy';await p.evaluate(()=>location.hash='/shop');
+  if(hold)hold.release();
+  await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
   stage='rollback-lazy-route';assert.equal(new URL(p.url()).origin,site.base);assert.equal(new URL(p.url()).hash,'#/shop');
   const retained=await checkShop(p,'new','rollback-retained');obs.markRoute('/shop');await quiesce(p,obs,'rollback-lazy');
-  const newLazy=site.witness.filter(e=>e.kind==='shop');
-  di('after-lazy',site.witness.filter(e=>e.kind==='index').length,newLazy.length,await p.locator('.shop-container').count());
-  stage='rollback-lazy-witness';assert(newLazy.length>0&&newLazy.every(e=>e.side==='current'&&e.entry==='current'));
-  stage='rollback-no-document-reload';assert.equal(site.witness.filter(e=>e.kind==='index').length,documents.length);
+  const newLazy=shopRequests(site);
+  console.log('HARK_SG_GRID_LAZY_DIAG '+JSON.stringify({engine,viewport:sizeName,lane,phase:'after-lazy',documents:indexRequests(site).length,shop:newLazy.length,mounted:await p.locator('.shop-container').count(),held:hold?hold.count:0}));
+  stage='rollback-lazy-witness';
+  if(lane==='warm'){
+   assert.equal(newLazy.length,initialRequests.length); // actually reused evaluated module
+  }else{
+   assert(newLazy.length>0&&newLazy.every(e=>e.side==='current'&&e.entry==='current'));
+   assert(obs.visible.has(exactShopPath));assert.equal(hold.held.size,0);
+  }
+  stage='rollback-no-document-reload';assert.equal(indexRequests(site).length,documents.length);
   stage='rollback-refresh';const response=await p.reload({waitUntil:'domcontentloaded'});
   stage='rollback-refresh-status';assert(response&&response.status()===200);
   stage='rollback-refresh-bytes';assert.equal(sha(await response.body()),scope.index.current);
@@ -858,15 +938,28 @@ async function lazyRollback(browser,w,h){
   stage='rollback-fixture';assert.deepEqual(errors,[]);
   stage='rollback-missing';assert.equal(site.missing.length,0);
   const failures=obs.classify();
-  di('after-refresh',site.witness.filter(e=>e.kind==='index').length,site.witness.filter(e=>e.kind==='shop').length,await p.locator('.shop-container').count());
-  stage='rollback-network';assert.equal(failures.length,0);
+  console.log('HARK_SG_GRID_LAZY_DIAG '+JSON.stringify({engine,viewport:sizeName,lane,phase:'after-refresh',documents:indexRequests(site).length,shop:shopRequests(site).length,mounted:await p.locator('.shop-container').count(),held:hold?hold.count:0}));
+  stage='rollback-network';await staticFailureDiagnostics(site,failures,'rollback-'+lane);assert.equal(failures.length,0);
   stage='rollback-page-errors';assert.equal(obs.pageErrors,0);
   stage='rollback-inflight';assert.equal(obs.pending.size,0);
-  const docs=site.witness.filter(e=>e.kind==='index');
+  const docs=indexRequests(site);
   stage='rollback-refresh-witness';assert(docs.length>documents.length&&docs.slice(documents.length).every(e=>e.side==='current'&&e.entry==='current'));
-  console.log('HARK_SG_GRID_ROLLBACK '+JSON.stringify({engine,viewport:w+'x'+h,initialIndex:scope.index.new,refreshIndex:scope.index.current,
-   preSwitchShopRequests:0,postSwitchShopRequests:newLazy.length,sameOrigin:true,retained,refreshed,staticFailures:0,pageErrors:0,fixtureErrors:0,pending:0,upstreamWrites:0,login:obs.login}));
- }finally{if(ctx)await ctx.close();await site.close()}
+  return {heldPrefetch:heldBefore,warmMode,preSwitchServerShopRequests:initialRequests.length,postSwitchServerShopRequests:newLazy.length,
+   sameOrigin:true,retained,refreshed,staticFailures:0,pageErrors:0,fixtureErrors:0,pending:0,upstreamWrites:0,login:obs.login};
+ }finally{if(hold)hold.release();if(ctx)await ctx.close();await site.close()}
+}
+async function lazyRollback(browser,w,h){
+ const rows={};
+ for(const lane of ['warm','cold']){
+  try{rows[lane]=await rollbackLane(browser,w,h,lane)}
+  catch(e){
+   const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';
+   console.log('HARK_SG_GRID_LANE_FAIL engine='+engine+' viewport='+sizeName+' lane='+lane+' stage='+stage+' kind='+kind);
+   fail(e);
+  }
+ }
+ stage='rollback-lane-count';assert(rows.warm&&rows.cold);
+ console.log('HARK_SG_GRID_ROLLBACK '+JSON.stringify({engine,viewport:w+'x'+h,initialIndex:scope.index.new,refreshIndex:scope.index.current,warm:rows.warm,cold:rows.cold}));
 }
 (async()=>{
  assert(['chromium','webkit'].includes(engine));assert.equal(process.env.HARK_UI_ONLY,'1');
