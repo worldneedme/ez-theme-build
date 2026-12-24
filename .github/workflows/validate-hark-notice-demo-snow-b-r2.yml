@@ -1,0 +1,400 @@
+name: Hark UI accessibility complete acceptance, no deploy
+on:
+  push:
+    branches: [ci/hark-notice-demo-snow-b-r2-20261225]
+    paths: [ci/hark-notice-demo-snow-b-r2.request]
+permissions: {}
+jobs:
+  admission:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_SNOW_B_R2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SNOW_B_R2_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-notice-demo-snow-b-r2.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  chromium:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  chromium_width:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_width:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  chromium_ui:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: ui
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_ui:
+    needs: admission
+    uses: ./.github/workflows/hark-notice-demo-snow-b-r2-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: ui
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  notice:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_SNOW_B_R2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SNOW_B_R2_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-admit-notice-demo-snow-b-r2.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: d35e8c5a70a16397c5726db8303b3422d98add7a
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO two-file review candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          path: .ez-demo-candidate
+          fetch-depth: 2
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-notice-build-snow-b-r2.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-notice-oci-snow-b-r2.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-notice-oci-snow-b-r2.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-notice-oci-snow-b-r2.sh cleanup
+      - name: Upload allowlisted PNG and numeric receipt only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-notice-demo-comparison-snow-b-r2-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-notice-ink-evidence/*.png
+            ${{ runner.temp }}/hark-notice-ink-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-notice-ink-evidence"
+  grid:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_SNOW_B_R2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SNOW_B_R2_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-admit-notice-demo-snow-b-r2.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: d35e8c5a70a16397c5726db8303b3422d98add7a
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO two-file review candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          path: .ez-demo-candidate
+          fetch-depth: 2
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-notice-build-snow-b-r2.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r2.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r2.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r2.sh cleanup
+      - name: Upload allowlisted PNG and numeric receipt only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-shop-grid-demo-snow-b-r2-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-shop-period-evidence/*.png
+            ${{ runner.temp }}/hark-shop-period-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-shop-period-evidence"
+  snow:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_SNOW_B_R2_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_SNOW_B_R2_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-admit-notice-demo-snow-b-r2.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 5e0ae8b25ae98165fa124f1f77d30e7c11cde5b3
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO two-file review candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          path: .ez-demo-candidate
+          fetch-depth: 2
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-snow-build-r2.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-snow-oci-r2.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-snow-oci-r2.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-snow-oci-r2.sh cleanup
+      - name: Upload allowlisted PNG GIF and numeric receipt only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-snow-b-preview-r2-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-snow-b-evidence/*.png
+            ${{ runner.temp }}/hark-snow-b-evidence/*.gif
+            ${{ runner.temp }}/hark-snow-b-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-snow-b-evidence"
+  verdict:
+    if: ${{ always() }}
+    needs: [admission, chromium, webkit, chromium_width, webkit_width, chromium_ui, webkit_ui, notice, grid, snow]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - env:
+          ADMIT_RESULT: ${{ needs.admission.result }}
+          CHROMIUM_RESULT: ${{ needs.chromium.result }}
+          WEBKIT_RESULT: ${{ needs.webkit.result }}
+          CHROMIUM_PROOF: ${{ needs.chromium.outputs.proof }}
+          WEBKIT_PROOF: ${{ needs.webkit.outputs.proof }}
+          CHROMIUM_WIDTH_RESULT: ${{ needs.chromium_width.result }}
+          WEBKIT_WIDTH_RESULT: ${{ needs.webkit_width.result }}
+          CHROMIUM_WIDTH_PROOF: ${{ needs.chromium_width.outputs.proof }}
+          WEBKIT_WIDTH_PROOF: ${{ needs.webkit_width.outputs.proof }}
+          CHROMIUM_UI_RESULT: ${{ needs.chromium_ui.result }}
+          WEBKIT_UI_RESULT: ${{ needs.webkit_ui.result }}
+          CHROMIUM_UI_PROOF: ${{ needs.chromium_ui.outputs.proof }}
+          WEBKIT_UI_PROOF: ${{ needs.webkit_ui.outputs.proof }}
+          GRID_RESULT: ${{ needs.grid.result }}
+          GRID_MANIFEST: ${{ needs.grid.outputs.manifest }}
+          GRID_INDEX: ${{ needs.grid.outputs.index }}
+          GRID_WIRE: ${{ needs.grid.outputs.wire }}
+          NOTICE_RESULT: ${{ needs.notice.result }}
+          NOTICE_MANIFEST: ${{ needs.notice.outputs.manifest }}
+          NOTICE_INDEX: ${{ needs.notice.outputs.index }}
+          NOTICE_WIRE: ${{ needs.notice.outputs.wire }}
+          SNOW_RESULT: ${{ needs.snow.result }}
+          SNOW_MANIFEST: ${{ needs.snow.outputs.manifest }}
+          SNOW_INDEX: ${{ needs.snow.outputs.index }}
+          SNOW_WIRE: ${{ needs.snow.outputs.wire }}
+          GATE_START: ${{ needs.admission.outputs.start }}
+          GATE_END: ${{ needs.admission.outputs.end }}
+        run: |
+          set -euo pipefail
+          python3 ci/hark-demo-aggregate-snow-b-r2.py
