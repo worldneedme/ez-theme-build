@@ -97,7 +97,7 @@ async function open(browser, base, opts, imports = false) {
         const r=await route.fetch({maxRedirects:0});
         const bytes=await r.body();
         assert.equal(r.status(),200);
-        assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),'df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda');
+        assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),'915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2');
         return route.fulfill({response:r,body:bytes});
       }
       return u.origin === base && safeRead ? route.continue() : route.abort();
