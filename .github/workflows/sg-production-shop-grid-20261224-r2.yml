@@ -1,0 +1,274 @@
+name: SG grid R2 exact inherited gates and complete new compatibility
+on:
+  push:
+    branches: [ci/sg-production-shop-grid-20261224-r2]
+    paths: [ci/sg-production-shop-grid-r2.request]
+permissions: {}
+jobs:
+  admission:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read }
+    outputs:
+      manifest: ${{ steps.guard.outputs.manifest }}
+      index: ${{ steps.guard.outputs.index }}
+      inherited: ${{ steps.guard.outputs.inherited }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.EZ_SG_GRID_R2_SYNC_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.EZ_SG_GRID_R2_SYNC_TRIGGER_SHA }}
+          EZ_CERT: ${{ vars.EZ_SG_GRID_R2_CMS_CERT_B64 }}
+          EZ_CERT_SHA: ${{ vars.EZ_SG_GRID_R2_CMS_CERT_SHA256 }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash ci/sg-grid-sync-admit-r2.sh
+          # Fail before private reads/builds if workflow control syntax is invalid.
+          for f in ci/sg-prod*.sh ci/sg-formal-browser.sh ci/sg-grid*.sh; do bash -n "$f"; done
+          for f in ci/hark-width-matrix.cjs ci/hark-ui-gates.cjs ci/sg-grid-compat-entry.cjs ci/hark-shop-period-grid-run.cjs; do node --check "$f" >/dev/null; done
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          for p in Path('ci').glob('sg-*.py'): ast.parse(p.read_text(),filename=str(p))
+          PY
+          echo 'HARK_SG_CONTROL_SYNTAX result=pass'
+          test "$EZ_CERT_SHA" = afcb2533630184f6b41793fb9f07907e91744637798f536a1cf5140ea69df590
+          test "${#EZ_CERT}" = 1452
+          umask 077
+          p=$(mktemp -d);trap 'rm -rf -- "$p"' EXIT
+          printf '%s' "$EZ_CERT" | base64 -d > "$p/recipient.der"
+          test "$(stat -c '%s' "$p/recipient.der")" = 1087
+          printf '%s  %s\n' "$EZ_CERT_SHA" "$p/recipient.der" | sha256sum --strict --status -c
+          openssl x509 -inform DER -in "$p/recipient.der" -out "$p/recipient.pem"
+          openssl x509 -in "$p/recipient.pem" -checkend 5400 -noout >/dev/null
+          openssl x509 -in "$p/recipient.pem" -pubkey -noout | openssl pkey -pubin -text -noout | grep -Fq 'Public-Key: (3072 bit)'
+          printf 'nonsensitive SG production recipient preflight' | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$p/probe.cms" -recip "$p/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null
+          test -s "$p/probe.cms"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 25 -H "Authorization: Bearer $GH_READ_TOKEN" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/worldneedme/ez-theme-build/actions/runs/51332095348 > "$p/demo-run"
+          jq -e '.id==51332095348 and .status=="completed" and .conclusion=="success" and .run_attempt==1 and .head_sha=="ec9286b8418c51b9e9ca770dbac779233968d0e8"' "$p/demo-run" >/dev/null
+          for spec in '51516325772 a75dac35883a6cb67c7e7fd97b1b5c2c929004e1' '51414536822 32a08966a76ad8fc2ed2751cf60840cd5452fd4d' '51368277341 8317aa621a7c13fe6b85cdbe2958fe2bb29e796e'; do
+            read -r id head <<<"$spec"
+            curl -fsSL --proto '=https' --proto-redir '=https' --max-time 25 -H "Authorization: Bearer $GH_READ_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/worldneedme/ez-theme-build/actions/runs/$id" > "$p/receipt"
+            jq -e --arg head "$head" --argjson id "$id" '.id==$id and .status=="completed" and .conclusion=="success" and .run_attempt==1 and .head_sha==$head' "$p/receipt" >/dev/null
+          done
+          for spec in '17739867952 51516325772 8077448 90650aaa204c7356c5cbf20ec437c02ce9bbb98a6e54a34da01ffd1ee42aecf0' '17681351981 51368277341 20562724 105ad9bf7663dbb1147c4a16dc3dc00a9105dbbd18e0624a1701a5b95b803265'; do
+            read -r artifact run size sha <<<"$spec"
+            curl -fsSL --proto '=https' --proto-redir '=https' --max-time 25 -H "Authorization: Bearer $GH_READ_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/worldneedme/ez-theme-build/actions/artifacts/$artifact" > "$p/artifact"
+            jq -e --argjson artifact "$artifact" --argjson run "$run" --argjson size "$size" --arg digest "sha256:$sha" '.id==$artifact and .workflow_run.id==$run and .size_in_bytes==$size and .digest==$digest' "$p/artifact" >/dev/null
+          done
+          printf '%s\n' 'HARK_SG_PREFLIGHT result=pass recipient_sha_pinned=1 approved_demo_online_run=51332095348 approved_grid_run=51516325772 approved_original_sg_run=51368277341 approved_compat_run=51414536822 production=0'
+          proof="$RUNNER_TEMP/sg-grid-r1-receipt.json"
+          bash ci/sg-grid-r1-proof.sh "$proof"
+          printf 'manifest=%s\nindex=%s\ninherited=%s\n' '23064e88283ba73dd576324d008de01c45a196a66e5f9cd15cb1ab287c286a5f' '000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231' "$(sha256sum "$proof" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          rm -f -- "$proof"
+  seal:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions: {contents: read, actions: read}
+    env:
+      SG_SOURCE: '54f55ad9146dbf16a9d2552875ab79fd7452670a'
+      ACCEPTED_MANIFEST: ${{ needs.admission.outputs.manifest }}
+      ACCEPTED_INDEX: ${{ needs.admission.outputs.index }}
+      ACCEPTED_INHERITED: ${{ needs.admission.outputs.inherited }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 3, persist-credentials: false}
+      - name: Verify exact current control and SG recipient before scoped parent read
+        env:
+          APPROVED_CONTROL: ${{ vars.EZ_SG_GRID_R2_SYNC_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.EZ_SG_GRID_R2_SYNC_TRIGGER_SHA }}
+          EZ_CERT: ${{ vars.EZ_SG_GRID_R2_CMS_CERT_B64 }}
+          EZ_CERT_SHA: ${{ vars.EZ_SG_GRID_R2_CMS_CERT_SHA256 }}
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          bash ci/sg-grid-sync-admit-r2.sh
+          bash ci/sg-grid-r1-proof.sh "$RUNNER_TEMP/sg-grid-r1-receipt.json"
+          printf '%s  %s\n' "$ACCEPTED_INHERITED" "$RUNNER_TEMP/sg-grid-r1-receipt.json" | sha256sum --strict --status -c
+          bash ci/hark-parity-fingerprint.sh
+          [[ "$ACCEPTED_MANIFEST" =~ ^[0-9a-f]{64}$ && "$ACCEPTED_INDEX" =~ ^[0-9a-f]{64}$ ]]
+          test "$EZ_CERT_SHA" = afcb2533630184f6b41793fb9f07907e91744637798f536a1cf5140ea69df590
+          mkdir -m700 "$RUNNER_TEMP/sg-cms"
+          test "${#EZ_CERT}" = 1452
+          printf '%s' "$EZ_CERT" | base64 -d > "$RUNNER_TEMP/sg-cms/recipient.der"
+          test "$(stat -c '%s' "$RUNNER_TEMP/sg-cms/recipient.der")" = 1087
+          printf '%s  %s\n' "$EZ_CERT_SHA" "$RUNNER_TEMP/sg-cms/recipient.der" | sha256sum --strict --status -c
+          openssl x509 -inform DER -in "$RUNNER_TEMP/sg-cms/recipient.der" -out "$RUNNER_TEMP/sg-cms/recipient.pem"
+          openssl x509 -in "$RUNNER_TEMP/sg-cms/recipient.pem" -checkend 5400 -noout >/dev/null
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ env.SG_SOURCE }}
+          path: source
+          fetch-depth: 5
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: edb459ce84874b1f26dc302595e67dad8815ce65
+          path: legacy
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 304eed04dfa6ab646cf27b639011cab85539c996
+          path: baseline
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 1b1a554348d96adc5d531e17daa51f9bd466bc26
+          path: historical
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: fixture
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile exactly accepted source and revalidate all 412 mapped files with original manifest
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s  %s\n' 6e4d669969403cb9e58e3ae202be289121960c063aa5a199566ed7b2ac701be5 ci/sg-prod-source.json | sha256sum --strict --status -c
+          python3 ci/sg-grid-verify-source.py source ci/sg-prod-source.json >"$RUNNER_TEMP/sg-source-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail source_scope'; exit 1; }
+          for d in source proof legacy baseline historical fixture; do
+            if git -C "$d" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$d" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          done
+          test "$(git -C proof rev-parse HEAD)" = c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          test "$(git -C legacy rev-parse HEAD)" = edb459ce84874b1f26dc302595e67dad8815ce65
+          printf '%s  %s\n' 5dd38f8236cfb241a838da507b2c48ba5c52b87f5a1fc7cd9818cc66cffe416d ci/sg-legacy-fixtures.sha256 | sha256sum --strict --status -c
+          (cd legacy; sha256sum --strict --status -c ../ci/sg-legacy-fixtures.sha256)
+          test "$(node --version)" = v20.20.2 && test "$(npm --version)" = 10.8.2
+          (cd source; timeout 240 npm ci --ignore-scripts --no-audit --no-fund; timeout 180 npm run build)> "$RUNNER_TEMP/sg-build-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail compile'; exit 1; }
+          python3 ci/sg-prod-seal-bytes.py source/dist proof/FILE_SHA256SUMS "$ACCEPTED_MANIFEST" "$ACCEPTED_INDEX"
+          python3 ci/sg-prod-verify-source.py baseline ci/sg-prod-source.json >"$RUNNER_TEMP/sg-baseline-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail baseline_scope'; exit 1; }
+          (cd baseline; timeout 240 npm ci --ignore-scripts --no-audit --no-fund; timeout 180 npm run build)> "$RUNNER_TEMP/sg-baseline-build-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail baseline_compile'; exit 1; }
+          python3 ci/sg-prod-seal-bytes.py baseline/dist proof/FILE_SHA256SUMS a7c965108d93cf932e0adc02adcfa7d1d01a577e29532839a0a1e40e2827aa12 22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6
+          (cd source; node ../legacy/ci/notice-touch-watchdog.cjs) > "$RUNNER_TEMP/sg-watchdog-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail notice_watchdog'; exit 1; }
+          (cd source; node ../legacy/ci/smoke_ez.mjs) > "$RUNNER_TEMP/sg-http-smoke-private.log" 2>&1 || { echo 'HARK_SG_SEAL fail formal_http_smoke'; exit 1; }
+          for round in 1 2 3; do grep -Ex "\[SMOKE PASS\] round=$round checks=11 assets=[0-9]+" source/dist/SMOKE_RESULT.txt; done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Provision same pinned browser runtime; seven prior legacy gate receipts independently verified on exact bytes
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(node --version)" = v22.24.0
+          bash ci/hark-shop-period-grid-oci.sh setup >"$RUNNER_TEMP/sg-grid-setup-private.log" 2>&1 || { echo 'HARK_SG_GRID_SETUP result=fail'; exit 1; }
+          grep -Fx 'HARK_PERIOD_SETUP result=pass' "$RUNNER_TEMP/sg-grid-setup-private.log"
+      - name: Verify same-build 20-row shop period grid on both engines before packaging
+        run: |
+          set -euo pipefail
+          umask 077
+          t="$RUNNER_TEMP"
+          install -m600 fixture/harness/notice-fixture.readonly "$t/notice-deploy-workflow.yml"
+          mv baseline/dist "$t/shop-period-before"
+          mv source/dist "$t/shop-period-after"
+          bash ci/hark-shop-period-grid-oci.sh test >"$t/sg-grid-private.log" 2>&1 || { echo 'HARK_SG_GRID result=fail'; exit 1; }
+          grep -Fx 'HARK_PERIOD_ARTIFACT allowlisted_png=24 receipt=1 rows=20 layout_grid=1 production=0' "$t/sg-grid-private.log"
+          install -m600 "$t/hark-shop-period-evidence/receipt.json" "$t/sg-grid-receipt.json"
+          rm -rf -- "$t/hark-shop-period-evidence"
+          mv "$t/shop-period-before" baseline/dist
+          mv "$t/shop-period-after" source/dist
+      - name: Verify predecessor asset bytes and triple entry compatibility on two roots
+        env:
+          EZ_SG_GRID_OLD_INDEX_B64: ${{ secrets.EZ_SG_GRID_R2_OLD_INDEX_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          t="$RUNNER_TEMP"
+          mkdir -m700 "$t/sg-compat"
+          python3 ci/sg-grid-compat-assemble.py fetch ci/sg-compat-old-hashed.json "$t/sg-compat/old-public" historical/public/css/hark-ios-fade.css
+          python3 ci/sg-grid-compat-assemble.py assemble ci/sg-compat-old-hashed.json baseline/dist source/dist "$t/sg-compat/old-public" "$t/sg-compat/views" ci/sg-tutorial-git-blobs.txt "$ACCEPTED_INDEX"
+          failed=0
+          for engine in chromium webkit; do
+            rc=0
+            bash ci/sg-grid-compat-browser.sh "$engine" >"$t/sg-compat-$engine-private.log" 2>&1 || rc=$?
+            if ((rc!=0)); then
+              echo "HARK_SG_COMPAT result=fail engine=$engine rc=$rc"
+              python3 ci/sg-grid-compat-diagnose.py "$t/sg-compat-$engine-private.log" "$engine" || true
+              failed=1
+            else
+              echo "HARK_SG_COMPAT result=pass engine=$engine"
+            fi
+          done
+          test "$failed" = 0
+          python3 ci/sg-grid-compat-verify.py "$t/sg-compat-chromium-private.log" "$t/sg-compat-webkit-private.log" >"$t/sg-grid-compat-receipt.txt"
+          cat "$t/sg-grid-compat-receipt.txt"
+      - name: Package allowlisted Singapore static overlay with protected theme exclusion and independent tutorial inventory
+        working-directory: source
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/sg-production-sealed"
+          mkdir -m700 "$stage"
+          python3 ../ci/sg-grid-package.py dist "$stage" ../ci/sg-prod-source.json ../ci/sg-tutorial-git-blobs.txt "$SG_SOURCE" "$ACCEPTED_MANIFEST" "$ACCEPTED_INDEX" "$RUNNER_TEMP/sg-compat/views/CACHE_COMPAT.json" "$RUNNER_TEMP/sg-compat/views/new" "$RUNNER_TEMP/sg-grid-receipt.json" "$RUNNER_TEMP/sg-grid-compat-receipt.txt"
+          install -m600 "$RUNNER_TEMP/sg-grid-r1-receipt.json" "$stage/INHERITED_RECEIPT.json"
+          cd "$stage"
+          tar --sort=name -C dist -czf ez-theme-dist.tar.gz .
+          sha256sum ez-theme-dist.tar.gz dist/index.html filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.json TUTORIAL_GIT_BLOBS.txt TUTORIAL_POLICY.json INFO.txt SMOKE_RESULT.txt CACHE_COMPAT.json GRID_RECEIPT.json COMPAT_RECEIPT.txt INHERITED_RECEIPT.json > SHA256SUMS
+          sha256sum --strict --status -c SHA256SUMS
+          (cd dist && sha256sum --strict --status -c ../FILE_SHA256SUMS)
+      - name: Encrypt only exact allowlisted static package for pinned SG recipient and remove plaintext transport
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/sg-production-sealed";seal="$RUNNER_TEMP/sg-cms"
+          cd "$seal"
+          printf '%s  recipient.der\n' afcb2533630184f6b41793fb9f07907e91744637798f536a1cf5140ea69df590 | sha256sum --strict --status -c
+          openssl x509 -in recipient.pem -checkend 900 -noout >/dev/null
+          (cd "$stage" && sha256sum --strict --status -c SHA256SUMS)
+          trap 'rm -f "$seal/private-transport.tar"' EXIT
+          tar --format=ustar -C "$stage" -cf private-transport.tar ez-theme-dist.tar.gz filelist.txt FILE_SHA256SUMS FEATURE_SCOPE.json TUTORIAL_GIT_BLOBS.txt TUTORIAL_POLICY.json INFO.txt SMOKE_RESULT.txt CACHE_COMPAT.json GRID_RECEIPT.json COMPAT_RECEIPT.txt INHERITED_RECEIPT.json SHA256SUMS
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in private-transport.tar -out ez-sg-production-sync.cms -recip recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha256 2>/dev/null
+          openssl cms -cmsout -inform DER -in ez-sg-production-sync.cms -noout 2>/dev/null
+          test -s ez-sg-production-sync.cms
+          printf 'HARK_SG_SEAL result=pass source=%s manifest=%s index=%s ciphertext_sha256=%s bytes=%s production=0\n' "$SG_SOURCE" "$ACCEPTED_MANIFEST" "$ACCEPTED_INDEX" "$(sha256sum ez-sg-production-sync.cms | cut -d' ' -f1)" "$(stat -c '%s' ez-sg-production-sync.cms)"
+      - name: Upload SG CMS ciphertext only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ez-sg-production-grid-sync-r2-${{ github.run_id }}
+          path: ${{ runner.temp }}/sg-cms/ez-sg-production-sync.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clear disposable source and plaintext build directories
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/legacy" "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/historical" "$GITHUB_WORKSPACE/fixture" "$RUNNER_TEMP/sg-compat" "$RUNNER_TEMP/hark-shop-period-evidence" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/sg-legacy-browser" "$RUNNER_TEMP/sg-production-sealed" "$RUNNER_TEMP/sg-cms"
+          rm -f -- "$RUNNER_TEMP"/sg-*-private.log "$RUNNER_TEMP/sg-grid-receipt.json" "$RUNNER_TEMP/sg-grid-compat-receipt.txt" "$RUNNER_TEMP/sg-grid-r1-receipt.json"

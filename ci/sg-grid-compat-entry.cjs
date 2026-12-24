@@ -567,10 +567,14 @@ async function oldSleighProbe(p,entryBase){
 
 const widthOf=(p,s)=>p.locator(s).evaluate(e=>e.getBoundingClientRect().width);
 function observerOptions(o){return{onResponse:o.onResponse,onRequest:o.onRequest,onRequestFinished:o.onRequestFinished,onRequestFailed:o.onRequestFailed,onPageError:o.onPageError}}
-async function checkShop(p,entry){
+async function checkShop(p,entry,prefix='shop-period'){
  if(!modern(entry))return null; // E0 retains its original R11 route proof unchanged.
+ stage=prefix+'-visible';
  await p.locator('.shop-container .plan-card .period-tag').first().waitFor({state:'visible'});
- await p.evaluate(()=>document.fonts.ready);
+ stage=prefix+'-fonts';await p.evaluate(()=>document.fonts.ready);
+ // Allow layout to settle as in the independent grid preview before measuring.
+ await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ stage=prefix+'-measure';
  const q=await p.locator('.shop-container .plan-card').evaluateAll(cards=>cards.map(card=>{
   const labels=card.querySelector('.period-labels'),buttons=[...card.querySelectorAll('button.period-tag')];
   if(!labels)return null;
@@ -587,14 +591,35 @@ async function checkShop(p,entry){
    overflow:labels.scrollWidth>labels.clientWidth+1,
    labels:buttons.map(b=>b.textContent.trim()),ariaMatch:buttons.every(b=>(b.getAttribute('aria-pressed')==='true')===b.classList.contains('active'))};
  }));
+ stage=prefix+'-card-count';
+ const d=q.length===1?q[0]:null;
+ const safeInt=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000?v:-1;
+ const safeNum=v=>Number.isFinite(v)&&v>=0&&v<=1000?+v.toFixed(2):-1;
+ const diag={engine,side:sideName,entry:entryName,viewport:sizeName,phase:prefix,actualEntry:entry,cards:safeInt(q.length),
+  buttons:safeInt(d?.buttons),active:safeInt(d?.active),pressed:safeInt(d?.pressed),disabled:safeInt(d?.disabled),
+  checks:safeInt(d?.checks),inactiveChecks:safeInt(d?.checkedInactive),xIcons:safeInt(d?.xIcons),
+  grid:d?Number(d.grid):-1,overflow:d?Number(d.overflow):-1,ariaMatch:d?Number(d.ariaMatch):-1,
+  labelMatch:d?Number(JSON.stringify(d.labels)===JSON.stringify(['月付','季度','半年','一年','两年','三年'])):-1,
+  minWidth:safeNum(d?.minWidth),maxWidth:safeNum(d?.maxWidth),minHeight:safeNum(d?.minHeight),
+  rows:Array.isArray(d?.rows)&&d.rows.length<=6?d.rows.map(safeInt):[]};
+ console.log('HARK_SG_GRID_SHOP_DIAG '+JSON.stringify(diag));
  assert.equal(q.length,1);const r=q[0];assert(r);
- assert.deepEqual(r.labels,['月付','季度','半年','一年','两年','三年']);
- assert(r.buttons===6&&r.active===1&&r.pressed===1&&r.disabled===0&&r.xIcons===0&&r.ariaMatch&&!r.overflow);
- assert(r.minWidth>=63.85&&r.minHeight>=43.85);
+ stage=prefix+'-labels';assert.deepEqual(r.labels,['月付','季度','半年','一年','两年','三年']);
+ stage=prefix+'-button-count';assert.equal(r.buttons,6);
+ stage=prefix+'-active';assert.equal(r.active,1);assert.equal(r.pressed,1);
+ stage=prefix+'-disabled';assert.equal(r.disabled,0);assert.equal(r.xIcons,0);
+ stage=prefix+'-aria';assert(r.ariaMatch);
+ stage=prefix+'-overflow';assert(!r.overflow);
+ stage=prefix+'-touch-size';assert(r.minWidth>=63.85&&r.minHeight>=43.85);
  if(entry==='new'){
-  assert(r.checks===1&&r.checkedInactive===0&&r.grid);
-  assert.deepEqual(r.rows,[3,3]);assert(r.maxWidth-r.minWidth<=1);
- }else{assert(r.checks===6&&r.checkedInactive===5&&!r.grid);}
+  stage=prefix+'-check';assert(r.checks===1&&r.checkedInactive===0);
+  stage=prefix+'-grid';assert(r.grid);
+  stage=prefix+'-rows';assert.deepEqual(r.rows,[3,3]);
+  stage=prefix+'-column-width';assert(r.maxWidth-r.minWidth<=1);
+ }else{
+  stage=prefix+'-legacy-check';assert(r.checks===6&&r.checkedInactive===5);
+  stage=prefix+'-legacy-flex';assert(!r.grid);
+ }
  return {buttons:r.buttons,active:r.active,pressed:r.pressed,checks:r.checks,inactiveChecks:r.checkedInactive,grid:r.grid,rows:r.rows,
          minWidth:+r.minWidth.toFixed(2),maxWidth:+r.maxWidth.toFixed(2),minHeight:+r.minHeight.toFixed(2),overflow:r.overflow,ariaMatch:r.ariaMatch};
 }
@@ -805,28 +830,40 @@ async function lazyRollback(browser,w,h){
   stage='rollback-open';[ctx,p,errors]=await open(browser,site.base,{...opts,...observerOptions(obs)},true);
   await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});
   obs.markRoute('/login');obs.markRoute('/dashboard');await quiesce(p,obs,'rollback-before-switch');
-  assert.equal(new URL(p.url()).origin,site.base);
+  stage='rollback-initial-origin';assert.equal(new URL(p.url()).origin,site.base);
   const documents=site.witness.filter(e=>e.kind==='index');
-  assert(documents.length>0&&documents.every(e=>e.entry==='new'&&e.side==='new'));
-  assert.equal(site.witness.filter(e=>e.kind==='shop').length,0);
-  assert.equal(await p.locator('.shop-container').count(),0);
+  const initialRequests=site.witness.filter(e=>e.kind==='shop').length;
+  const initialMounted=await p.locator('.shop-container').count();
+  const di=(phase,documents,shop,mounted)=>console.log('HARK_SG_GRID_LAZY_DIAG '+JSON.stringify({engine,viewport:sizeName,phase,documents,shop,mounted}));
+  di('before-switch',documents.length,initialRequests,initialMounted);
+  stage='rollback-initial-index';assert(documents.length>0&&documents.every(e=>e.entry==='new'&&e.side==='new'));
+  stage='rollback-preload';assert.equal(initialRequests,0);
+  stage='rollback-premount';assert.equal(initialMounted,0);
   stage='rollback-switch';site.switchRoot('current','current');
-  const doc=await getLocal(site.base+'/index.html');assert.equal(doc.sha256,scope.index.current);
+  stage='rollback-http-entry';const doc=await getLocal(site.base+'/index.html');assert.equal(doc.sha256,scope.index.current);
   stage='rollback-first-lazy';await p.evaluate(()=>location.hash='/shop');await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
-  assert.equal(new URL(p.url()).origin,site.base);assert.equal(new URL(p.url()).hash,'#/shop');
-  const retained=await checkShop(p,'new');obs.markRoute('/shop');await quiesce(p,obs,'rollback-lazy');
+  stage='rollback-lazy-route';assert.equal(new URL(p.url()).origin,site.base);assert.equal(new URL(p.url()).hash,'#/shop');
+  const retained=await checkShop(p,'new','rollback-retained');obs.markRoute('/shop');await quiesce(p,obs,'rollback-lazy');
   const newLazy=site.witness.filter(e=>e.kind==='shop');
-  assert(newLazy.length>0&&newLazy.every(e=>e.side==='current'&&e.entry==='current'));
-  assert.equal(site.witness.filter(e=>e.kind==='index').length,documents.length);
+  di('after-lazy',site.witness.filter(e=>e.kind==='index').length,newLazy.length,await p.locator('.shop-container').count());
+  stage='rollback-lazy-witness';assert(newLazy.length>0&&newLazy.every(e=>e.side==='current'&&e.entry==='current'));
+  stage='rollback-no-document-reload';assert.equal(site.witness.filter(e=>e.kind==='index').length,documents.length);
   stage='rollback-refresh';const response=await p.reload({waitUntil:'domcontentloaded'});
-  assert(response&&response.status()===200);assert.equal(sha(await response.body()),scope.index.current);
-  await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
-  assert.equal(new URL(p.url()).origin,site.base);assert.equal(new URL(p.url()).hash,'#/shop');
-  const refreshed=await checkShop(p,'current');await quiesce(p,obs,'rollback-refreshed');
-  assert.equal(obs.login,1);assert.deepEqual(errors,[]);assert.equal(site.missing.length,0);
-  const failures=obs.classify();assert.equal(failures.length,0);assert.equal(obs.pageErrors,0);assert.equal(obs.pending.size,0);
+  stage='rollback-refresh-status';assert(response&&response.status()===200);
+  stage='rollback-refresh-bytes';assert.equal(sha(await response.body()),scope.index.current);
+  stage='rollback-refresh-mount';await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
+  stage='rollback-refresh-route';assert.equal(new URL(p.url()).origin,site.base);assert.equal(new URL(p.url()).hash,'#/shop');
+  const refreshed=await checkShop(p,'current','rollback-refreshed');await quiesce(p,obs,'rollback-refreshed');
+  stage='rollback-session';assert.equal(obs.login,1);
+  stage='rollback-fixture';assert.deepEqual(errors,[]);
+  stage='rollback-missing';assert.equal(site.missing.length,0);
+  const failures=obs.classify();
+  di('after-refresh',site.witness.filter(e=>e.kind==='index').length,site.witness.filter(e=>e.kind==='shop').length,await p.locator('.shop-container').count());
+  stage='rollback-network';assert.equal(failures.length,0);
+  stage='rollback-page-errors';assert.equal(obs.pageErrors,0);
+  stage='rollback-inflight';assert.equal(obs.pending.size,0);
   const docs=site.witness.filter(e=>e.kind==='index');
-  assert(docs.length>documents.length&&docs.slice(documents.length).every(e=>e.side==='current'&&e.entry==='current'));
+  stage='rollback-refresh-witness';assert(docs.length>documents.length&&docs.slice(documents.length).every(e=>e.side==='current'&&e.entry==='current'));
   console.log('HARK_SG_GRID_ROLLBACK '+JSON.stringify({engine,viewport:w+'x'+h,initialIndex:scope.index.new,refreshIndex:scope.index.current,
    preSwitchShopRequests:0,postSwitchShopRequests:newLazy.length,sameOrigin:true,retained,refreshed,staticFailures:0,pageErrors:0,fixtureErrors:0,pending:0,upstreamWrites:0,login:obs.login}));
  }finally{if(ctx)await ctx.close();await site.close()}
