@@ -1,0 +1,340 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+assert(process.env.RUNNER_TEMP && path.isAbsolute(process.env.RUNNER_TEMP), 'require runner temp');
+const runner = fs.realpathSync(process.env.RUNNER_TEMP);
+const { chromium, webkit } = require(path.join(runner, 'ez-faq-playwright/node_modules/playwright'));
+const screenshotDir = path.join(runner, 'hark-real-notice-screenshots');
+if (process.env.IMAGE_OUTPUT) {
+  assert.equal(path.resolve(process.env.IMAGE_OUTPUT), screenshotDir, 'screenshots must remain in runner temp');
+  fs.mkdirSync(screenshotDir, { recursive: true, mode: 0o700 });
+  assert.equal(fs.realpathSync(screenshotDir), screenshotDir, 'no screenshot symlink');
+}
+
+const STACK = 'dialog[open].notice-stack-layer .notice-stack--tactile';
+const DETAILS = 'dialog[open].notice-modal-layer .popup-title';
+// Exact titles and calendar dates supplied with the user's decoded DEMO screenshot (2026-12-13).
+// Article bodies are synthetic and no live account/session access is used.
+const A = { id: 71001, title: '公告样式演示（合成数据）', content: '<p>演示正文，只验证详情滚动及关闭。</p>', created_at: Date.UTC(2026,10,26,4)/1000, tags: ['弹窗'], sort: 2 };
+const B = { id: 71002, title: '第二条公告（合成数据）', content: '<p>演示正文，只验证详情滚动及关闭。</p>', created_at: Date.UTC(2026,6,25,4)/1000, tags: ['弹窗'], sort: 1 };
+const seenKey = n => `hark_notice_seen_${n.id}_${n.created_at}`;
+const online = process.env.NOTICE_ONLINE === '1';
+assert.notEqual(process.env.NOTICE_BASELINE, '1', 'no baseline override');
+const SUB = 'https://subscription-fixture.example.test/example-config';
+const demourl = 'https://ez1105-hark-demo.vercel.app';
+
+// Use the already-public browser transport codec defined by the existing DEMO
+// smoke harness, not deployment secrets or real credentials. Never emit it.
+const workflow = fs.readFileSync(path.join(runner, 'notice-deploy-workflow.yml'), 'utf8');
+assert.equal(crypto.createHash('sha256').update(workflow).digest('hex'),
+  '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3', 'fixed DEMO fixture transport source');
+const codec = workflow.match(/const EZ_KEY = Buffer\.from\('([^']+)', '([^']+)'\);/);
+assert(codec, 'expected existing browser codec declaration');
+const key = Buffer.from(codec[1], codec[2]);
+
+function apiPath(req) {
+  const u = new URL(req.url());
+  const marker = '/ez/ez/';
+  if (u.pathname.includes(marker)) {
+    if (req.method() === 'OPTIONS') return '/fixture-options';
+    const payload = Buffer.from(decodeURIComponent(u.pathname.split(marker)[1]), 'base64').toString('utf8');
+    const iv = req.headers()['x-iv'] || '';
+    if (iv.length !== 16) throw Error('unexpected fixture API encoding');
+    const d = crypto.createDecipheriv('aes-128-cbc', key, Buffer.from(iv, 'utf8'));
+    return (d.update(Buffer.from(payload, 'base64'), undefined, 'utf8') + d.final('utf8')).split('?')[0];
+  }
+  const direct=u.pathname.match(/\/(?:api\/v[0-9]+\/)?((?:guest|passport|user)\/[^?]+)$/);
+  if (direct && ['xhr','fetch'].includes(req.resourceType())) return '/' + direct[1];
+  return '';
+}
+
+async function serve(dir) {
+  if (online) {
+    assert.equal(process.env.NOTICE_BASE_URL, demourl);
+    return { base: demourl, close: () => {} };
+  }
+  assert(!process.env.NOTICE_BASE_URL, 'offline is local dist only');
+  const root = path.resolve(dir);
+  const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp' };
+  const server = http.createServer((req,res)=>{
+    const p = path.resolve(root, '.' + (new URL(req.url, 'http://fixture').pathname === '/' ? '/index.html' : new URL(req.url, 'http://fixture').pathname));
+    if (!p.startsWith(root + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, {'content-type':mime[path.extname(p)] || 'application/octet-stream'});
+    fs.createReadStream(p).pipe(res);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
+}
+async function open(browser, base, opts, imports = false) {
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureClockDay, onResponse, ...browserOptions } = opts;
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
+  if(onResponse) ctx.on('response',onResponse);
+  if(fixtureClockDay) await ctx.addInitScript(day=>{const NativeDate=Date, ms=NativeDate.parse('2026-12-'+day+'T04:00:00Z');window.Date=new Proxy(NativeDate,{construct(t,a){return new t(...(a.length?a:[ms]))},apply(){return new NativeDate(ms).toString()},get(t,k){return k==='now'?()=>ms:Reflect.get(t,k)}});},fixtureClockDay);
+  let servedNotices = 0;
+  const errors = [];
+  if (fixtureInitialTheme) await ctx.addInitScript(theme=>{if(location.protocol==='http:'&&location.pathname!=='/__hark-notice-theme-peer.html')localStorage.setItem('theme',theme)},fixtureInitialTheme);
+  await ctx.addInitScript(() => {
+    window.__noticeWrites = [];
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k,v) {
+      if (this === localStorage && /^hark_notice_seen_7100[12]_/.test(k)) window.__noticeWrites.push([k,v]);
+      return orig.call(this,k,v);
+    };
+  });
+  await ctx.route('**/*', async route => {
+    const req = route.request();
+    const u = new URL(req.url());
+    let endpoint;
+    try { endpoint = apiPath(req); }
+    catch { errors.push('invalid fixture transport'); return route.abort(); }
+    if (!endpoint) {
+      const kind=req.resourceType();
+      const asset=/^\/(?:static|assets|images|theme|css)\//.test(u.pathname);
+      const safeRead = ['GET','HEAD'].includes(req.method()) &&
+        (![ 'xhr', 'fetch', 'websocket', 'eventsource' ].includes(kind) || asset);
+      return u.origin === base && safeRead ? route.continue() : route.abort();
+    }
+    const headers = { 'access-control-allow-origin':base, 'access-control-allow-methods':'GET, POST, OPTIONS',
+      'access-control-allow-credentials':'true',
+      'access-control-allow-headers':req.headers()['access-control-request-headers'] || 'authorization, content-type, x-iv, x-ez',
+      'content-type':'application/json' };
+    if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers});
+    let data = [];
+    if (process.env.HARK_UI_ONLY==='1' && /^\/passport\/(?:auth\/register|comm\/sendEmailVerify)(?:\/|$)/.test(endpoint)) {
+      errors.push('fixture prohibited auth mutation'); return route.abort();
+    }
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/coupon/check' && req.method()==='POST')
+      data={type:1,value:80,name:'UI fixture discount'};
+    // No request below escapes the synthetic handler. Never exercise mutations.
+    if (/^\/user\/(?:order\/(?:save|checkout|cancel)|traffic-reset\/use)(?:\/|$)/.test(endpoint)) {
+      errors.push('fixture prohibited mutation'); return route.abort();
+    }
+    if (endpoint === '/user/knowledge/fetch') data = {
+      id:71003,title:'Width fixture documentation',category:'Fixture',body:'<p>Rendered fixture article; no network write.</p>',
+      updated_at:1797552000
+    };
+    if (endpoint === '/user/plan/fetch') data = {
+      id:7,name:'Width Fixture Plan',month_price:1000,year_price:9600,transfer_enable:1000,device_limit:5,content:'Width fixture only'
+    };
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')
+      data=[{...data,id:7,name:'Air（演示数据）',capacity_limit:30,month_price:5400,quarter_price:16200,half_year_price:32400,year_price:61560,two_year_price:116640,three_year_price:165240,onetime_price:null,transfer_enable:90,device_limit:2,content:'<p>演示数据 / 90 GB · 2 台设备</p><p>月付・季度・半年・一年・两年・三年</p>'},{...data,id:8,name:'Plus（演示数据）',capacity_limit:30,month_price:6900,quarter_price:20700,half_year_price:41400,year_price:78660,two_year_price:null,three_year_price:211140,onetime_price:null,transfer_enable:160,device_limit:3,content:'<p>演示数据 / 160 GB · 3 台设备</p><p>两年周期不可用（X 校验）</p>'}];
+    // Synthetic Max receipt and ornamental regression. This exists only in Actions:
+    // all outgoing API requests remain routed here and order mutations are blocked.
+    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch') {
+      const r=new URL(req.frame().url()).hash;
+      const q=new URLSearchParams(r.split('?')[1]||'');
+      const variant=q.get('order_max_visual_fixture');
+      if (r.split('?')[0]==='#/order-confirm' && q.get('id')==='5' && ['1','2'].includes(variant)) {
+        const badge=variant==='2'
+          ? '<div class="synthetic-badge-ornament" style="background-image:linear-gradient(red,red)"><span style="color:white">推荐</span><span class="synthetic-empty-box" style="background-image:linear-gradient(white,white)"></span></div>'
+          : '<span style="color:white;font-size:0.9rem;font-weight:bold">推荐</span>';
+        data={id:5,name:'𝑴𝒂𝒙（演示数据）',capacity_limit:30,month_price:9400,quarter_price:28200,half_year_price:56400,year_price:107160,two_year_price:203040,three_year_price:287820,onetime_price:null,transfer_enable:380,device_limit:4,content:'<div style="line-height:1.5">'+badge+'<span style="font-size:1rem">✅ RMB 3.13 /天</span><br><span>💦 流量: 380 GB</span><br><span>📱 同时在线: 4个设备</span><br><span>🌟 尊享线路使用权限</span><br><span>🎮 包含游戏线路，适合上传/下载视频（演示数据）</span></div>'};
+      }
+    }
+    if (endpoint === '/user/order/detail') data = {
+      trade_no:'width-render-only',status:0,type:1,period:'month_price',total_amount:1000,created_at:1797552000,
+      plan:{id:7,name:'Width Fixture Plan',transfer_enable:1000}
+    };
+    if (endpoint === '/passport/auth/login') data = { auth_data:'Bearer notice-fixture-not-a-real-secret', token:'notice-fixture', is_admin:0 };
+    if (endpoint === '/user/getSubscribe') data = imports ?
+      {plan_id:7, plan:{id:7,name:'Fixture Test Plan'}, u:fixtureVoucherCredits?1073741824:0,d:0,transfer_enable:1073741824000,expired_at:0,subscribe_url:SUB,allow_new_period:0} :
+      {plan_id:null, u:0, d:0, transfer_enable:0, expired_at:0};
+    if (endpoint === '/user/info') data = { id:42, email:'notice-fixture@example.test', plan_id:imports?7:null, balance:0, commission_balance:0, is_admin:0, traffic_reset:{available_credits:fixtureVoucherCredits} };
+    if (endpoint === '/user/getStat') data = [0,0,0];
+    if (endpoint === '/user/checkLogin') data = { is_login:true,is_admin:false };
+    if (endpoint === '/guest/comm/config' || endpoint === '/user/comm/config') data = {
+      currency: 'CNY', currency_symbol: '¥', is_email_verify: fixtureUiAuth?1:0, is_invite_force: 0,
+      email_whitelist_suffix: 0, is_recaptcha: 0, tos_url: fixtureTosUrl??''
+    };
+    if (endpoint === '/user/notice/fetch') {
+      data = imports ? [] : [A,B].map(n => fixtureDetailsArticle ? { ...n, content: fixtureDetailsArticle } : n);
+      servedNotices++;
+    }
+    return route.fulfill({status:200,headers,body:JSON.stringify({data,total:data.length||0})});
+  });
+  const page = await ctx.newPage();
+  try {
+    if(fixtureGuestRoute){
+      assert.equal(process.env.HARK_UI_ONLY,'1');
+      assert(['/register','/login','/forgot-password'].includes(fixtureGuestRoute));
+      await page.goto(base+'/#'+fixtureGuestRoute,{waitUntil:'domcontentloaded'});
+      assert.deepEqual(errors,[]);
+      return [ctx,page,errors];
+    }
+    await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});
+    if (fixtureEntrySearch) {
+      await page.waitForURL(/#\/login(?:\?|$)/);
+      assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
+    }
+    await page.locator('#email').fill('notice-fixture@example.test');
+    await page.locator('#password').fill('FixtureOnlyNoServicePassword!1');
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:60000,waitUntil:"domcontentloaded"});
+    if (fixtureEntrySearch) assert.equal(new URL(page.url()).search,'?'+fixtureEntrySearch);
+    if (!imports) {
+      await page.locator(STACK+' .notice-stack-card-1').waitFor({state:'visible'});
+      assert(servedNotices > 0, 'actual app must get both notices from its normal endpoint');
+    }
+    assert.deepEqual(errors,[]);
+    return [ctx,page,errors];
+  } catch (e) { await ctx.close(); throw e; }
+}
+
+
+
+
+
+
+
+
+const OUT=path.join(runner,'hark-snow-b-evidence'), FRAMES=path.join(runner,'hark-snow-b-frames');
+assert(process.env.GITHUB_ACTIONS==='true'&&process.env.HARK_UI_ONLY==='1'&&!online);
+fs.mkdirSync(OUT,{mode:0o700});fs.mkdirSync(FRAMES,{mode:0o700});
+const active='.winter-snow-origin.is-active.is-paper-holiday', zone=active+' .winter-snow-fall-zone', flake=zone+' .winter-fall-flake';
+const opts=(w,h,theme,extra={})=>({viewport:{width:w,height:h},isMobile:w<=768,hasTouch:w<=768,deviceScaleFactor:1,colorScheme:theme,reducedMotion:'no-preference',fixtureInitialTheme:theme,...extra});
+async function page(browser,site,w,h,theme,extra={},christmas=true){
+ const args=opts(w,h,theme,extra);if(christmas) args.fixtureEntrySearch='christmas=1';
+ const [ctx,p,errors]=await open(browser,site.base,args,true);
+ await p.bringToFront();await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});
+ assert.equal(await p.evaluate(()=>document.visibilityState),'visible');assert.deepEqual(errors,[]);
+ return [ctx,p,errors];
+}
+async function waitReady(p){
+ await p.locator(active).waitFor({state:'attached',timeout:7000});
+ await p.waitForFunction(sel=>document.querySelectorAll(sel).length>0,flake,{timeout:7000});
+ await p.waitForFunction(()=>{const c=document.querySelector('.dashboard-container .welcome-card');const q=c&&getComputedStyle(c);return c&&q&&Number(q.opacity)>=.99&&c.getAnimations().filter(a=>a.animationName==='cardFadeUp').every(a=>a.playState==='finished'&&!a.pending)},null,{timeout:7000});
+ await p.waitForTimeout(1000);
+}
+async function state(p){
+ return p.evaluate(({active,zone,flake})=>{
+  const root=document.querySelector(active),z=document.querySelector(zone),card=document.querySelector('.dashboard-container .welcome-card'),s=root?.querySelector('.winter-scene-sleigh');
+  if(!root||!z||!card||!s)throw Error('snow active card or static santa missing');
+  const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height,r.bottom,r.right]};
+  const css=e=>getComputedStyle(e),zc=css(z),cc=css(card),sc=css(s);
+  const flakes=[...document.querySelectorAll(flake)].map(e=>{
+   const c=css(e),anim=e.getAnimations(),a=anim[0];
+   return {far:e.classList.contains('is-far'),crystal:e.classList.contains('is-crystal'),w:parseFloat(c.width),h:parseFloat(c.height),
+     alpha:parseFloat(c.getPropertyValue('--ws-fall-opacity')),mid:parseFloat(c.getPropertyValue('--ws-sway-mid')),end:parseFloat(c.getPropertyValue('--ws-sway-end')),
+     dur:parseFloat(c.animationDuration),delay:parseFloat(c.animationDelay),name:c.animationName,ease:c.animationTimingFunction,play:c.animationPlayState,
+     pe:c.pointerEvents,mask:([getComputedStyle(e,'::before').maskImage,getComputedStyle(e,'::before').webkitMaskImage].find(v=>v&&v!=='none')||'none'),radius:c.borderRadius,anim:anim.length,t:a?.currentTime??null,
+     frames:a?.effect?.getKeyframes().map(k=>({opacity:Number(k.opacity),transform:k.transform,offset:k.computedOffset,keys:Object.keys(k).sort()}))||[]};
+  });
+  const title=card.querySelector('h1,h2,h3,.welcome-title,.card-title'),button=card.querySelector('button');
+  // Only read hit targets; no sign-in or production mutation.
+  const hit=e=>{if(!e)return false;const r=e.getBoundingClientRect();const x=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return x===e||e.contains(x)};
+  return {rootCount:document.querySelectorAll(active).length,zoneCount:document.querySelectorAll(zone).length,flakes,zone:box(z),card:box(card),title:title?box(title):null,button:button?box(button):null,buttonHit:hit(button),titleHit:hit(title),clip:[zc.overflowX,zc.overflowY],pointer:[css(root).pointerEvents,zc.pointerEvents],aria:root.getAttribute('aria-hidden'),santa:box(s),santaAnimation:s.getAnimations().length,santaCSS:[sc.animationName,sc.transitionProperty,sc.transform],paused:root.classList.contains('is-paused'),visibility:document.visibilityState,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,flakeDisplay:flakes.length?css(document.querySelector(flake)).display:null,zoneDisplay:zc.display};
+ },{active,zone,flake});
+}
+function testSnow(r,w) {
+ assert.equal(r.rootCount,1);assert.equal(r.zoneCount,1);assert.equal(r.aria,'true');
+ const cap=w<=768?11:22,min=w<=768?4:6,div=w<=768?26:28,limit=w<=768?8:12;
+ const expected=Math.min(cap,Math.max(min,Math.round(r.zone[2]/div)));assert.equal(r.flakes.length,expected);
+ if(w===1440||w===390)assert.equal(r.flakes.length,cap);
+ assert(r.flakes.some(x=>x.crystal)&&r.flakes.some(x=>!x.crystal)&&r.flakes.some(x=>x.far)&&r.flakes.some(x=>!x.far));
+ assert(r.flakes.filter(x=>x.crystal).length<r.flakes.filter(x=>!x.crystal).length);
+ assert.deepEqual(r.clip,['hidden','hidden']);assert.deepEqual(r.pointer,['none','none']);
+ assert(r.zone[0]>=r.card[0]-.6&&r.zone[5]<=r.card[5]+.6&&r.zone[4]<=r.card[1]+4.1);
+ if(r.title)assert(r.zone[4]<r.title[1]);
+ if(r.button){assert(r.zone[4]<r.button[1]);assert(r.buttonHit);}
+ assert.equal(r.santaAnimation,0);assert.deepEqual(r.santaCSS,['none','none','none']);
+ assert(!r.paused&&!r.reduced&&r.visibility==='visible');
+ for(const x of r.flakes){
+  assert(x.w===x.h&&x.w>0);
+  assert(x.crystal?x.w>=7&&x.w<=11&&!x.far&&((decodeURIComponent(x.mask).match(/<path /g)||[]).length===6):x.w>=2&&x.w<=5);
+  assert(x.far?x.alpha>=.28&&x.alpha<=.48:x.crystal?x.alpha>=.65&&x.alpha<=.88:x.alpha>=.46&&x.alpha<=.68);
+  assert.equal(x.dur,x.far?9:6);assert.equal(x.ease,'linear');assert(x.delay<=0&&x.delay>=-x.dur);
+  assert(Math.abs(x.mid)<=limit&&Math.abs(x.end)<=limit);
+  assert.equal(x.pe,'none');assert.equal(x.name,'wxPaperSnowDrift');assert.equal(x.play,'running');assert.equal(x.anim,1);
+  assert(x.frames.length>=3);assert(x.frames.every(k=>k.keys.every(n=>['offset','computedOffset','easing','composite','opacity','transform'].includes(n))));
+  assert(x.frames[0].opacity<=.01&&x.frames.at(-1).opacity<=.01); // wrap hidden at both ends
+ }
+ assert(new Set(r.flakes.map(x=>x.delay)).size>1&&r.flakes.some(x=>x.delay<0));
+}
+async function perf(p){
+ return p.evaluate(async()=>{
+  const times=[],long=[];let obs=null, supported=typeof PerformanceObserver!=='undefined' &&PerformanceObserver.supportedEntryTypes.includes('longtask');
+  if(supported){obs=new PerformanceObserver(l=>long.push(...l.getEntries().map(x=>x.duration)));obs.observe({entryTypes:['longtask']});}
+  const start=performance.now();
+  await new Promise((resolve,reject)=>{const fail=setTimeout(()=>reject(Error('frame-sample-timeout')),15000);let last=null;const step=t=>{if(last!==null)times.push(t-last);last=t;if(t-start>=9200){clearTimeout(fail);resolve();}else requestAnimationFrame(step)};requestAnimationFrame(step);});
+  if(obs){long.push(...obs.takeRecords().map(x=>x.duration));obs.disconnect();}
+  const elapsed=times.reduce((a,b)=>a+b,0),sort=[...times].sort((a,b)=>a-b),round=n=>+n.toFixed(2);
+  return {frames:times.length,elapsed:round(elapsed),fps:round(1000*times.length/elapsed),median:round(sort[Math.floor(sort.length*.5)]),p95:round(sort[Math.min(sort.length-1,Math.floor(sort.length*.95))]),max:round(sort.at(-1)),over33:times.filter(n=>n>33.3).length,over50:times.filter(n=>n>50).length,longTaskSupported:supported,longTasks:supported?long.filter(n=>n>50).length:null};
+ });
+}
+async function pause(p){
+ const paused=()=>p.waitForFunction(sel=>document.querySelector(sel)?.classList.contains('is-paused')&&[...document.querySelectorAll(sel+' .winter-fall-flake')].every(x=>getComputedStyle(x).animationPlayState==='paused'),active,{timeout:7000});
+ const running=()=>p.waitForFunction(sel=>document.querySelector(sel)&&!document.querySelector(sel).classList.contains('is-paused')&&[...document.querySelectorAll(sel+' .winter-fall-flake')].every(x=>getComputedStyle(x).animationPlayState==='running'),active,{timeout:7000});
+ // Headless browser focus semantics are not physical tab visibility. Inject a
+ // scoped document hidden getter + dispatch the app's real visibility handler.
+ await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+ await paused();const a=await state(p);await p.waitForTimeout(450);const b=await state(p);assert(a.flakes.every((x,i)=>Math.abs(x.t-b.flakes[i].t)<1));
+ await p.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});await running();
+ // Scroll the real card out of the actual intersection margin, adding an inert
+ // synthetic tail only if the fixture otherwise cannot scroll far enough.
+ const result=await p.evaluate(()=>{
+  const c=document.querySelector('.dashboard-container .welcome-card');
+  const list=[];for(let e=c.parentElement;e;e=e.parentElement){let s=getComputedStyle(e);if(/auto|scroll/.test(s.overflowY))list.push(e)}
+  const target=list.find(x=>x.scrollHeight>x.clientHeight)||document.scrollingElement;
+  const tail=document.createElement('div');tail.id='snow-fixture-scroll-tail';tail.style.cssText='height:2500px;min-height:2500px;flex:none;pointer-events:none';tail.setAttribute('aria-hidden','true');
+  const dest=target===document.scrollingElement?document.querySelector('.dashboard-container'):target;dest.append(tail);window.__snowScroll={target,tail,top:target.scrollTop};
+  target.scrollTop=target.scrollHeight;return true;
+ });assert(result);
+ await p.waitForFunction(()=>document.querySelector('.dashboard-container .welcome-card').getBoundingClientRect().bottom<-120,null,{timeout:7000});await paused();
+ await p.evaluate(()=>{const {target,tail,top}=window.__snowScroll;target.scrollTop=top;tail.remove();delete window.__snowScroll});await running();
+ await p.emulateMedia({reducedMotion:'reduce'});
+ await p.waitForFunction(sel=>{const r=document.querySelector(sel),z=r?.querySelector('.winter-snow-fall-zone');return r?.classList.contains('is-paused')&&z&&(getComputedStyle(z).display==='none'||getComputedStyle(z).visibility==='hidden'||Number(getComputedStyle(z).opacity)===0||[...z.children].every(e=>getComputedStyle(e).display==='none'||getComputedStyle(e).visibility==='hidden'||Number(getComputedStyle(e).opacity)===0))},active,{timeout:7000});
+ await p.emulateMedia({reducedMotion:'no-preference'});await running();
+ return {hiddenSimPause:1,hiddenFreeze:1,offscreenActual:1,reducedHidden:1,resume:1};
+}
+(async()=>{
+ const before=await serve(path.join(runner,'shop-period-before')),after=await serve(path.join(runner,'shop-period-after')),rows=[],dates=[];
+ try{for(const [ename,engine] of Object.entries({chromium,webkit})){
+  const browser=await engine.launch();
+  try{
+   for(const [w,h] of [[1440,900],[390,844],[320,740]])for(const theme of ['light','dark']){
+    const tag=ename+'-'+w+'x'+h+'-'+theme;
+    let baseline, candidate;
+    for(const [side,site] of [['before',before],['after',after]]){
+     const [ctx,p,errors]=await page(browser,site,w,h,theme);
+     try{await waitReady(p);const s=await state(p);
+      if(side==='after')testSnow(s,w);
+      const f=await perf(p);assert(f.frames>0&&f.elapsed>=9000&&f.median>0&&f.fps>0);
+      const end=await state(p);if(side==='after'){testSnow(end,w);assert(s.santa.every((v,i)=>Math.abs(v-end.santa[i])<.2));assert(s.flakes.some((x,i)=>Math.abs(x.t-end.flakes[i].t)>100));}
+      if(w!==320)await p.screenshot({path:path.join(OUT,tag+'-'+side+'.png')});
+      if(side==='before')baseline={count:s.flakes.length,perf:f};
+      else{
+       if(w!==320){
+        const [x,y,ww,hh]=s.zone,top=Math.max(0,Math.floor(y-6)),left=Math.max(0,Math.floor(x)),width=Math.min(w-left,Math.ceil(ww)),height=Math.min(h-top,Math.ceil(hh+42));
+        assert(width>0&&height>0);const dir=path.join(FRAMES,tag);fs.mkdirSync(dir);
+        for(let i=0;i<13;i++){await p.screenshot({path:path.join(dir,String(i).padStart(3,'0')+'.png'),clip:{x:left,y:top,width,height}});if(i<12)await p.waitForTimeout(750);}
+        candidate={count:s.flakes.length,crystals:s.flakes.filter(x=>x.crystal).length,far:s.flakes.filter(x=>x.far).length,zone:s.zone.slice(0,4),perf:f,gifSize:[width,height]};
+       }else candidate={count:s.flakes.length,crystals:s.flakes.filter(x=>x.crystal).length,far:s.flakes.filter(x=>x.far).length,zone:s.zone.slice(0,4),perf:f,gifSize:null};
+       // Trusted native pointer target on card content, no business mutation.
+       if(w!==320){
+        const hit=await p.evaluate(()=>{const c=document.querySelector('.dashboard-container .welcome-card'),t=c.querySelector('h1,h2,h3,.welcome-title,.card-title');if(!t)return null;const r=t.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const el=document.elementFromPoint(x,y);if(!(el===t||t.contains(el)))return null;window.__snowNativeHit=0;t.addEventListener('click',e=>{if(e.isTrusted)window.__snowNativeHit++},{once:true});return [x,y]});
+        assert(hit,'welcome text hit target');
+        if(w<=768)await p.touchscreen.tap(hit[0],hit[1]);else await p.mouse.click(hit[0],hit[1]);
+        assert.equal(await p.evaluate(()=>window.__snowNativeHit),1);
+        candidate.trustedTextHit=1;
+        candidate.pause=await pause(p);
+       }
+      }
+      assert.deepEqual(errors,[]);
+     }finally{await ctx.close();}
+    }
+    rows.push({engine:ename,w,h,theme,before:baseline,after:candidate});
+    console.log('HARK_SNOW_B_ROW '+JSON.stringify({engine:ename,w,h,theme,beforeCount:baseline.count,afterCount:candidate.count,crystals:candidate.crystals,beforeFPS:baseline.perf.fps,afterFPS:candidate.perf.fps,p95:candidate.perf.p95,over50:candidate.perf.over50}));
+   }
+   for(const d of ['09','10','26','27']){
+    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d},false);
+    try{await p.locator('.winter-snow-origin.is-active').waitFor({state:'attached',timeout:7000});await p.waitForTimeout(1000);
+     const holiday=await p.locator(active).count();assert.equal(holiday,['10','26'].includes(d)?1:0);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
+    }finally{await ctx.close();}
+   }
+  }finally{await browser.close();}
+ }}finally{await before.close();await after.close();}
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({rows,dates,synthetic:true,deployed:false,production:false,perFrameJSProductAdded:0,frameSamplingMs:9200},null,2));
+ console.log('HARK_SNOW_B result=pass rows='+rows.length+' calendar='+dates.length+' production=0');
+})().catch(e=>{console.error('HARK_SNOW_B_FAILED '+String(e.message).slice(0,500));process.exit(1)});
