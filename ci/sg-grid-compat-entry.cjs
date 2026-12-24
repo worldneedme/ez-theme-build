@@ -273,7 +273,8 @@ const rts=[
 function safeRoute(r){return r.split('?')[0].replace('/','-')}
 let stage='init',sideName='-',entryName='-',sizeName='-';
 async function serveCompat(side,entry){
- let root,manifest,file;
+ let root,manifest,file,omitExact=false;
+ const verified=new Set(),transports=[];
  const assign=(nextSide,nextEntry)=>{
   assert(['current','new'].includes(nextSide)&&['old','current','new'].includes(nextEntry));
   root=path.join(scopeDir,nextSide);
@@ -284,7 +285,7 @@ async function serveCompat(side,entry){
   assert.equal(Object.keys(manifest).length,scope.files);
   assert.equal(manifest['index.html'].sha256,scope.index[nextSide]);
   assert.equal(manifest['css/hark-ios-fade.css'].sha256,scope.css[nextSide]);
-  side=nextSide;entry=nextEntry;
+  side=nextSide;entry=nextEntry;verified.delete('/');verified.delete('/index.html');
  };
  assign(side,entry);
  const missing=[],witness=[];let hits=0;
@@ -295,20 +296,30 @@ async function serveCompat(side,entry){
    if(!['GET','HEAD'].includes(req.method))throw Error('invalid method');
    rel=pathname==='/'?'index.html':pathname.replace(/^\//,'');
    if(!Object.hasOwn(manifest,rel)||!/^[-A-Za-z0-9_./]+$/.test(rel)||rel.split('/').some(x=>x.startsWith('.')))throw Error('unknown path');
+   const browser=Boolean(req.headers['user-agent']);
+   if(omitExact&&pathname===exactShopPath){
+    const track={pathname,browser,method:req.method,status:404,expected:0,bytes:0,finished:false,closed:false};transports.push(track);
+    res.once('finish',()=>{track.finished=true});res.once('close',()=>{track.closed=!track.finished});
+    res.writeHead(404,{'cache-control':'no-store','content-length':0}).end();return;
+   }
    const p=pathname==='/'?file:path.join(root,rel),st=fs.lstatSync(p);
    if(!st.isFile()||st.isSymbolicLink())throw Error('file');
    hits++;
    if(req.method==='GET'&&(pathname==='/'||/^static\/js\/Shop\.[A-Za-z0-9_-]{8,}\.js$/.test(rel)))
-      witness.push({side,entry,kind:pathname==='/'?'index':'shop',path:pathname,pathHash:sha(Buffer.from(rel))});
+      witness.push({side,entry,kind:pathname==='/'?'index':'shop',path:pathname,pathHash:sha(Buffer.from(rel)),browser});
+   const track={pathname,browser,method:req.method,status:200,expected:req.method==='HEAD'?0:st.size,bytes:0,finished:false,closed:false};transports.push(track);
+   res.once('finish',()=>{track.finished=true});res.once('close',()=>{track.closed=!track.finished});
    res.writeHead(200,{'content-type':mime[path.extname(rel)]||'application/octet-stream','cache-control':'no-store','content-length':st.size});
-   if(req.method==='HEAD')res.end();else fs.createReadStream(p).pipe(res);
+   if(req.method==='HEAD')res.end();else {
+    const stream=fs.createReadStream(p);stream.on('data',b=>{track.bytes+=b.length});stream.pipe(res);
+   }
   }catch{
    missing.push(typeof rel==='string'&&/^[-A-Za-z0-9_./]+$/.test(rel)?sha(Buffer.from(rel)):'unclassified');
    res.writeHead(404).end();
   }
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- return {base:'http://127.0.0.1:'+server.address().port,get manifest(){return manifest},get entry(){return entry},missing,witness,switchRoot:assign,close:()=>new Promise(r=>server.close(r)),get hits(){return hits}};
+ return {base:'http://127.0.0.1:'+server.address().port,get manifest(){return manifest},get entry(){return entry},missing,witness,transports,verified,switchRoot:assign,omitShop(){assert(side==='current'&&entry==='current');omitExact=true;verified.delete(exactShopPath)},close:()=>new Promise(r=>server.close(r)),get hits(){return hits}};
 }
 async function getLocal(url){
  return new Promise((resolve,reject)=>{
@@ -322,10 +333,10 @@ async function verifyAll(s,entry){
  let paths=Object.keys(s.manifest).sort();
  for(let i=0;i<paths.length;i+=8){
   await Promise.all(paths.slice(i,i+8).map(async p=>{
-   const r=await getLocal(s.base+'/'+p);assert.deepEqual(r,{status:200,...s.manifest[p],mime:mime[path.extname(p)]||'application/octet-stream'});
+   const r=await getLocal(s.base+'/'+p);assert.deepEqual(r,{status:200,...s.manifest[p],mime:mime[path.extname(p)]||'application/octet-stream'});s.verified.add('/'+p);
   }));
  }
- let doc=await getLocal(s.base+'/');assert.equal(doc.status,200);assert.equal(doc.sha256,scope.index[entry]);assert.equal(doc.bytes,scope.indexBytes[entry]);assert.equal(doc.mime,mime['.html']);
+ let doc=await getLocal(s.base+'/');assert.equal(doc.status,200);assert.equal(doc.sha256,scope.index[entry]);assert.equal(doc.bytes,scope.indexBytes[entry]);assert.equal(doc.mime,mime['.html']);s.verified.add('/');
  assert.equal(s.missing.length,0);
 }
 function watch(s){
@@ -373,7 +384,7 @@ function watch(s){
   const p=pathOf(r);if(!p)return;
   let from=pending.get(r)??{stage:'unobserved',route:null};
   let resource=String(r.resourceType());if(!['document','stylesheet','image','script','font','media','manifest','other','xhr','fetch','texttrack'].includes(resource))resource='other';
-  faults.push({path:p,pathHash:sha(Buffer.from(p)),kind,status,rawSha:raw?sha(Buffer.from(raw)):'none',resource,begin:from.stage,end:stage,from:from.route,to:routeOf(r),known:knownPath(p),independent:knownPath(p)?200:0});
+  faults.push({path:p,pathHash:sha(Buffer.from(p)),kind,status,rawSha:raw?sha(Buffer.from(raw)):'none',resource,begin:from.stage,end:stage,from:from.route,to:routeOf(r),known:knownPath(p),independent:s.verified.has(p)?200:0});
  };
  return {faults,visible,pageEvents,pending,renderedRoutes,get lastActivity(){return lastActivity},get login(){return sessionLogin},get pageErrors(){return pageEvents.length},get normalCancelled(){return normalCancelled},
   markRoute:p=>{renderedRoutes.add('#/'+p.replace(/^#?\/?/,'').split('?')[0])},
@@ -424,15 +435,20 @@ async function staticFailureDiagnostics(s,actual,phase){
  for(const f of actual.slice(0,16)){
   const rel=f.path==='/'?'index.html':f.path.replace(/^\//,'');
   const expect=f.path==='/'?{sha256:scope.index[s.entry],bytes:scope.indexBytes[s.entry]}:s.manifest[rel];
-  let independentStatus=-1,shaMatch=-1,mimeMatch=-1,bytesMatch=-1;
+  const actualTransfers=s.transports.filter(t=>t.pathname===f.path&&t.browser&&t.method==='GET');
+  const last=actualTransfers.at(-1);
+  let independentStatus=-1,shaMatch=-1,mimeMatch=-1,bytesMatch=-1,recheckBytes=-1;
   if(expect&&f.known&&/^[-A-Za-z0-9_./]+$/.test(rel)){
    try{
-    const got=await getLocal(s.base+f.path);independentStatus=got.status;
+    const got=await getLocal(s.base+f.path);independentStatus=got.status;recheckBytes=got.bytes;
     shaMatch=Number(got.sha256===expect.sha256);bytesMatch=Number(got.bytes===expect.bytes);
     mimeMatch=Number(got.mime===(mime[path.extname(rel)]||'application/octet-stream'));
    }catch{independentStatus=0;}
   }
-  console.log('HARK_SG_GRID_STATIC_DIAG '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,pathHash:f.pathHash,category:staticCategory(f.path),kind:f.kind,status:f.status,resource:f.resource,begin:f.begin,end:f.end,known:Number(f.known),browser200:Number(f.browser200),unloaded:Number(f.unloaded),independentStatus,shaMatch,mimeMatch,bytesMatch}));
+  console.log('HARK_SG_GRID_STATIC_DIAG '+JSON.stringify({engine,side:sideName,entry:entryName,viewport:sizeName,phase,pathHash:f.pathHash,category:staticCategory(f.path),kind:f.kind,status:f.status,resource:f.resource,begin:f.begin,end:f.end,known:Number(f.known),browser200:Number(f.browser200),unloaded:Number(f.unloaded),independentStatus,shaMatch,mimeMatch,bytesMatch,recheckBytes,
+   serverCount:actualTransfers.length,serverCompleted:actualTransfers.filter(t=>t.finished).length,
+   serverLastStatus:last?.status??-1,serverLastBytes:last?.bytes??-1,serverLastExpected:last?.expected??-1,
+   serverLastTransport:last?(last.finished?'completed':last.closed?'closed':'pending'):'not-seen'}));
  }
 }
 async function safeEvidence(s,o,errors,phase){
@@ -863,8 +879,8 @@ async function proveInitBoundary(browser){
 
 // Independent warm and cold E2 tabs, neither mounted Shop before the swap.
 // Warm consumes real module bytes; cold holds only the exact E2 module GET.
-function shopRequests(site){return site.witness.filter(e=>e.kind==='shop'&&e.path===exactShopPath)}
-function indexRequests(site){return site.witness.filter(e=>e.kind==='index')}
+function shopRequests(site){return site.witness.filter(e=>e.kind==='shop'&&e.path===exactShopPath&&e.browser)}
+function indexRequests(site){return site.witness.filter(e=>e.kind==='index'&&e.browser)}
 function makeShopHold(){
  const held=new Set();let release,opened=false,n=0;
  const latch=new Promise(r=>{release=r});
@@ -882,6 +898,7 @@ async function rollbackLane(browser,w,h,lane){
  if(hold)opts.fixtureHoldShop=hold;
  let ctx,p,errors=[],warmMode=0;
  try{
+  stage='rollback-http-preflight';await verifyAll(site,'new');
   stage='rollback-open';[ctx,p,errors]=await open(browser,site.base,{...opts,...observerOptions(obs)},true);
   await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});
   obs.markRoute('/login');obs.markRoute('/dashboard');
@@ -912,7 +929,8 @@ async function rollbackLane(browser,w,h,lane){
   }
   const heldBefore=hold?hold.count:0;
   stage='rollback-switch';site.switchRoot('current','current');
-  stage='rollback-http-entry';const doc=await getLocal(site.base+'/index.html');assert.equal(doc.sha256,scope.index.current);
+  stage='rollback-http-entry';const doc=await getLocal(site.base+'/index.html');assert.equal(doc.status,200);assert.equal(doc.sha256,scope.index.current);assert.equal(doc.bytes,scope.indexBytes.current);assert.equal(doc.mime,mime['.html']);site.verified.add('/index.html');
+  const rootDoc=await getLocal(site.base+'/');assert.deepEqual(rootDoc,doc);site.verified.add('/');
   stage='rollback-first-lazy';await p.evaluate(()=>location.hash='/shop');
   if(hold)hold.release();
   await p.locator('.shop-container .shop-inner').waitFor({state:'visible'});
@@ -948,18 +966,51 @@ async function rollbackLane(browser,w,h,lane){
    sameOrigin:true,retained,refreshed,staticFailures:0,pageErrors:0,fixtureErrors:0,pending:0,upstreamWrites:0,login:obs.login};
  }finally{if(hold)hold.release();if(ctx)await ctx.close();await site.close()}
 }
+async function missingShopControl(browser,w,h){
+ // This third, disposable context omits the exact E2 Shop response from
+ // the switched E1 test server, without modifying any real artifact file.
+ const site=await serveCompat('new','new'),obs=watch(site),hold=makeShopHold();
+ const opts={viewport:{width:w,height:h},fixtureInitialTheme:'light',fixtureEntrySearch:'christmas=1',colorScheme:'light',hasTouch:w===390,isMobile:w===390,deviceScaleFactor:1,serviceWorkers:'block',fixtureHoldShop:hold};
+ let ctx,p,errors=[];
+ try{
+  stage='rollback-negative-preflight';await verifyAll(site,'new');
+  [ctx,p,errors]=await open(browser,site.base,{...opts,...observerOptions(obs)},true);
+  await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible'});
+  obs.markRoute('/login');obs.markRoute('/dashboard');await quiesce(p,obs,'rollback-before-switch',hold.held);
+  stage='rollback-negative-cold';assert.equal(shopRequests(site).length,0);assert(!obs.visible.has(exactShopPath));assert.equal(await p.locator('.shop-container').count(),0);
+  const beforeDocs=indexRequests(site).length,heldBefore=hold.count;
+  assert(beforeDocs>0);assert(!hold.opened&&heldBefore===hold.held.size);
+  stage='rollback-negative-omit';site.switchRoot('current','current');site.omitShop();
+  assert.equal(site.verified.has(exactShopPath),false);
+  const responsePromise=p.waitForResponse(r=>new URL(r.url()).origin===site.base&&new URL(r.url()).pathname===exactShopPath,{timeout:15000});
+  await p.evaluate(()=>location.hash='/shop');hold.release();
+  stage='rollback-negative-response';const response=await responsePromise;assert.equal(response.status(),404);
+  await quiesce(p,obs,'rollback-negative-settle');
+  await p.waitForTimeout(500);await quiesce(p,obs,'rollback-negative-settle');
+  stage='rollback-negative-wire';const wire=site.transports.filter(t=>t.browser&&t.method==='GET'&&t.pathname===exactShopPath);
+  assert(wire.length>0&&wire.every(t=>t.status===404&&t.expected===0&&t.bytes===0)&&wire.some(t=>t.finished));
+  stage='rollback-negative-no-mount';assert.equal(await p.locator('.shop-container').count(),0);assert(!obs.visible.has(exactShopPath));
+  assert.equal(indexRequests(site).length,beforeDocs);
+  stage='rollback-negative-network';
+  const faults=obs.classify();assert(faults.length>0&&faults.every(f=>f.path===exactShopPath));
+  assert(faults.some(f=>f.kind==='http-status'&&f.status===404));
+  assert(obs.pageEvents.every(e=>e.cause==='dynamic-import'));assert.equal(obs.pending.size,0);assert.deepEqual(errors,[]);assert.equal(site.missing.length,0);
+  return {heldPrefetch:heldBefore,preSwitchServerShopRequests:0,postSwitch404:wire.length,serverCompleted404:wire.filter(t=>t.finished).length,
+   serverResponseBytes:0,shopMounted:0,unexpectedStatic:0,expectedDynamicErrors:obs.pageEvents.length,upstreamWrites:0};
+ }finally{hold.release();if(ctx)await ctx.close();await site.close()}
+}
 async function lazyRollback(browser,w,h){
  const rows={};
- for(const lane of ['warm','cold']){
-  try{rows[lane]=await rollbackLane(browser,w,h,lane)}
+ for(const lane of ['warm','cold','negative']){
+  try{rows[lane]=lane==='negative'?await missingShopControl(browser,w,h):await rollbackLane(browser,w,h,lane)}
   catch(e){
    const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';
    console.log('HARK_SG_GRID_LANE_FAIL engine='+engine+' viewport='+sizeName+' lane='+lane+' stage='+stage+' kind='+kind);
    fail(e);
   }
  }
- stage='rollback-lane-count';assert(rows.warm&&rows.cold);
- console.log('HARK_SG_GRID_ROLLBACK '+JSON.stringify({engine,viewport:w+'x'+h,initialIndex:scope.index.new,refreshIndex:scope.index.current,warm:rows.warm,cold:rows.cold}));
+ stage='rollback-lane-count';assert(rows.warm&&rows.cold&&rows.negative);
+ console.log('HARK_SG_GRID_ROLLBACK '+JSON.stringify({engine,viewport:w+'x'+h,initialIndex:scope.index.new,refreshIndex:scope.index.current,warm:rows.warm,cold:rows.cold,negative:rows.negative}));
 }
 (async()=>{
  assert(['chromium','webkit'].includes(engine));assert.equal(process.env.HARK_UI_ONLY,'1');

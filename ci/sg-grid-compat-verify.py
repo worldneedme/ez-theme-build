@@ -82,7 +82,7 @@ for path,engine in zip(paths,('chromium','webkit')):
  assert len(lazy)==len(lazy_seen) and lazy_seen<={'1440x900','390x844'}
  if not partial:assert lazy_seen=={'1440x900','390x844'}
  for r in lazy:
-  assert set(r)=={'engine','viewport','initialIndex','refreshIndex','warm','cold'}
+  assert set(r)=={'engine','viewport','initialIndex','refreshIndex','warm','cold','negative'}
   assert r['engine']==engine and r['initialIndex']==scope['index']['new'] and r['refreshIndex']==scope['index']['current']
   for lane in ('warm','cold'):
    b=r[lane]
@@ -94,7 +94,12 @@ for path,engine in zip(paths,('chromium','webkit')):
    else:
     assert b['warmMode']==0 and type(b['heldPrefetch']) is int and 0<=b['heldPrefetch']<=3 and b['preSwitchServerShopRequests']==0 and b['postSwitchServerShopRequests']>0
    shop(b['retained'],'new',r['viewport']);shop(b['refreshed'],'current',r['viewport'])
-  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' warm_cache=1 warm_mode='+str(r['warm']['warmMode'])+' cold_lazy_on_E1=1 held_prefetch='+str(r['cold']['heldPrefetch'])+' cold_server_before=0 cold_server_after='+str(r['cold']['postSwitchServerShopRequests'])+' both_refresh_E1=1 same_origin=1 network_errors=0 upstreamWrites=0')
+  n=r['negative']
+  assert set(n)=={'heldPrefetch','preSwitchServerShopRequests','postSwitch404','serverCompleted404','serverResponseBytes','shopMounted','unexpectedStatic','expectedDynamicErrors','upstreamWrites'}
+  assert type(n['heldPrefetch']) is int and 0<=n['heldPrefetch']<=3
+  assert count(n['postSwitch404']) and count(n['serverCompleted404']) and 0<n['serverCompleted404']<=n['postSwitch404']
+  assert count(n['expectedDynamicErrors']) and all(n[k]==0 for k in ('preSwitchServerShopRequests','serverResponseBytes','shopMounted','unexpectedStatic','upstreamWrites'))
+  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' warm_cache=1 warm_mode='+str(r['warm']['warmMode'])+' cold_lazy_on_E1=1 held_prefetch='+str(r['cold']['heldPrefetch'])+' cold_server_before=0 cold_server_after='+str(r['cold']['postSwitchServerShopRequests'])+' negative_actual404='+str(n['postSwitch404'])+' negative_completed='+str(n['serverCompleted404'])+' negative_mount=0 both_refresh_E1=1 same_origin=1 network_errors=0 upstreamWrites=0')
  for e in events:
   schema(e,engine);assert e['phase'] in phases
   common={'engine','side','entry','viewport','phase','event'}
@@ -141,4 +146,4 @@ for path,engine in zip(paths,('chromium','webkit')):
   assert r['cancelled']==sum(n['browserCancelled'] for n in ctx)
   print(('HARK_SG_COMPAT_PARTIAL ' if partial else 'HARK_SG_COMPAT_EVIDENCE ')+'engine='+engine+' side='+r['side']+' entry='+r['entry']+' viewport='+r['viewport']+' routes=17 guest=3 max=2 reload=1 assets='+str(r['assets'])+' files='+str(r['httpFiles'])+' shop_checks='+str(r['shop']['checks'] if r['shop'] is not None else -1)+' failures=0 upstreamWrites=0')
  if partial:print('HARK_SG_COMPAT_PARTIAL_COUNT engine='+engine+' pass='+str(len(rs))+' planned=12')
-if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=3 engines=2 viewports=2 rows=24 lazy_rollback=4 warm_cache=4 cold_lazy=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')
+if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=3 engines=2 viewports=2 rows=24 lazy_rollback=4 warm_cache=4 cold_lazy=4 missing_chunk_negative=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')

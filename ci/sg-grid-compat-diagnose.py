@@ -22,11 +22,11 @@ stages={
  'init','init-boundary','http','member-open','login','session-reload','santa-new-atomic-ready','santa-new-atomic-sample','santa-old-atomic','shop-period','width',
  'route-count','fixture-route-contract','network-responses','browser-page-errors','network-inflight','network-asset-count',
  'guest-count','guest-register-consent','guest-register-enabled','guest-register-link','server-missing','server-missing-final',
- 'rollback-open','rollback-lane-count','rollback-shop-asset-identity','rollback-warm-prefetch','rollback-warm-loaded','rollback-cold-unfetched','rollback-initial-origin','rollback-initial-index','rollback-preload','rollback-premount','rollback-switch','rollback-http-entry',
+ 'rollback-http-preflight','rollback-negative-preflight','rollback-negative-cold','rollback-negative-omit','rollback-negative-response','rollback-negative-wire','rollback-negative-no-mount','rollback-negative-network','rollback-open','rollback-lane-count','rollback-shop-asset-identity','rollback-warm-prefetch','rollback-warm-loaded','rollback-cold-unfetched','rollback-initial-origin','rollback-initial-index','rollback-preload','rollback-premount','rollback-switch','rollback-http-entry',
  'rollback-first-lazy','rollback-lazy-route','rollback-lazy-witness','rollback-no-document-reload','rollback-refresh','rollback-refresh-status',
  'rollback-refresh-bytes','rollback-refresh-mount','rollback-refresh-route','rollback-session','rollback-fixture','rollback-missing','rollback-network',
  'rollback-page-errors','rollback-inflight','rollback-refresh-witness','settle-pre-reload','settle-post-reload',
- 'settle-rollback-before-switch','settle-rollback-lazy','settle-rollback-refreshed'
+ 'settle-rollback-before-switch','settle-rollback-lazy','settle-rollback-refreshed','settle-rollback-negative-settle'
 }
 stages|={'route-'+r for r in routes}
 stages|={'settle-'+phase+'-'+r for phase in ('before','after') for r in routes}
@@ -96,9 +96,9 @@ for line in log.read_text(errors='replace').splitlines():
    categories={'entry','shop-js','other-js','hashed-css','css','theme','image','other'}
    request_kinds={'browser-cancelled','browser-failed','timeout','connection','dns','blocked','other','http-status'}
    resources={'document','stylesheet','image','script','font','media','manifest','other','xhr','fetch','texttrack'}
-   if not isinstance(r,dict) or not ctx(r) or r.get('phase') not in phases|{'rollback-warm','rollback-cold'} or r.get('category') not in categories or r.get('kind') not in request_kinds or r.get('resource') not in resources or r.get('begin') not in stages|{'unobserved'} or r.get('end') not in stages|{'unobserved'} or not isinstance(r.get('pathHash'),str) or not re.fullmatch('[a-f0-9]{64}',r['pathHash']) or not allowed_num(r.get('status'),0,599) or not allowed_num(r.get('independentStatus'),-1,599) or not all(allowed_num(r.get(k),0,1) for k in ('known','browser200','unloaded')) or not all(allowed_num(r.get(k),-1,1) for k in ('shaMatch','mimeMatch','bytesMatch')):
+   if not isinstance(r,dict) or not ctx(r) or r.get('phase') not in phases|{'rollback-warm','rollback-cold'} or r.get('category') not in categories or r.get('kind') not in request_kinds or r.get('resource') not in resources or r.get('begin') not in stages|{'unobserved'} or r.get('end') not in stages|{'unobserved'} or not isinstance(r.get('pathHash'),str) or not re.fullmatch('[a-f0-9]{64}',r['pathHash']) or not allowed_num(r.get('status'),0,599) or not allowed_num(r.get('independentStatus'),-1,599) or not all(allowed_num(r.get(k),0,1) for k in ('known','browser200','unloaded')) or not all(allowed_num(r.get(k),-1,1) for k in ('shaMatch','mimeMatch','bytesMatch')) or not all(allowed_num(r.get(k),-1,16777216) for k in ('recheckBytes','serverLastBytes','serverLastExpected')) or not all(allowed_num(r.get(k),0,10000) for k in ('serverCount','serverCompleted')) or not allowed_num(r.get('serverLastStatus'),-1,599) or r.get('serverLastTransport') not in {'completed','closed','pending','not-seen'}:
     malformed+=1;continue
-   static.append((key(r),r['phase'],r['category'],r['kind'],r['resource'],r['begin'],r['end'],r['pathHash'],tuple(r[k] for k in ('status','known','browser200','unloaded','independentStatus','shaMatch','mimeMatch','bytesMatch'))))
+   static.append((key(r),r['phase'],r['category'],r['kind'],r['resource'],r['begin'],r['end'],r['pathHash'],tuple(r[k] for k in ('status','known','browser200','unloaded','independentStatus','shaMatch','mimeMatch','bytesMatch','recheckBytes','serverCount','serverCompleted','serverLastStatus','serverLastBytes','serverLastExpected')),r['serverLastTransport']))
   elif line.startswith('HARK_SG_GRID_SHOP_DIAG '):
    r=json.loads(line.split(' ',1)[1])
    counts=('cards','buttons','active','pressed','disabled','checks','inactiveChecks','xIcons','grid','overflow','ariaMatch','labelMatch')
@@ -107,7 +107,7 @@ for line in log.read_text(errors='replace').splitlines():
     malformed+=1;continue
    shops.append((key(r),r['phase'],r['actualEntry'],tuple(r[k] for k in counts),tuple(r[k] for k in nums),tuple(r['rows'])))
   elif line.startswith('HARK_SG_GRID_LANE_FAIL '):
-   m=re.fullmatch(r'HARK_SG_GRID_LANE_FAIL engine=(chromium|webkit) viewport=(1440x900|390x844) lane=(warm|cold) stage=([a-z0-9-]+) kind=(timeout|assert|type|other)',line)
+   m=re.fullmatch(r'HARK_SG_GRID_LANE_FAIL engine=(chromium|webkit) viewport=(1440x900|390x844) lane=(warm|cold|negative) stage=([a-z0-9-]+) kind=(timeout|assert|type|other)',line)
    if not m or m[1]!=engine or m[4] not in stages:
     malformed+=1;continue
    lane_fail.append((m[2],m[3],m[4],m[5]))
@@ -129,8 +129,8 @@ for k,n in sorted(failures.items())[:32]:
  out.append('HARK_SG_GRID_DIAG_FAIL '+engine+' '+' '.join(k)+' count='+str(n))
 for k,phase,counts in net[:12]:
  out.append('HARK_SG_GRID_DIAG_NET '+engine+' '+' '.join(k)+' '+phase+' static/cancel/page/fixture/pending='+','.join(map(str,counts)))
-for k,phase,category,kind,resource,begin,end,pathhash,nums in static[:16]:
- out.append('HARK_SG_GRID_DIAG_STATIC '+engine+' '+' '.join(k)+' '+phase+' '+category+' '+kind+' '+resource+' begin='+begin+' end='+end+' path_sha='+pathhash+' status/known/browser200/unloaded/recheckStatus/sha/mime/bytes='+','.join(map(str,nums)))
+for k,phase,category,kind,resource,begin,end,pathhash,nums,transport in static[:16]:
+ out.append('HARK_SG_GRID_DIAG_STATIC '+engine+' '+' '.join(k)+' '+phase+' '+category+' '+kind+' '+resource+' begin='+begin+' end='+end+' path_sha='+pathhash+' status/known/browser200/unloaded/recheckStatus/sha/mime/bytes/recheckBytes/serverCount/completed/lastStatus/lastBytes/expected='+','.join(map(str,nums))+' transport='+transport)
 for k,phase,actual,counts,nums,rows in shops[:24]:
  mobile=k[2]=='390x844'
  grid=(actual=='new' or mobile)
