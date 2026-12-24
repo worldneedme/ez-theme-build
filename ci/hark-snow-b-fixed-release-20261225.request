@@ -1,0 +1,7 @@
+spec=hark-snow-b-fixed-release-20261225
+mode=publish-fixed-demo-only
+candidate=7b7318f5debc84ae59ad3f319092f1d4b35aea87
+accepted_trigger=d3bff01ae6d66c64cd48a00e4150b3c3ab6c08df
+accepted_run=51639156637
+manifest=94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67
+index=915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2
