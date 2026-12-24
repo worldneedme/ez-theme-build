@@ -37,7 +37,7 @@ for row in regs:print('HARK_SG_REGISTRATION '+json.dumps(row,separators=(',',':'
 print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 manifest=pathlib.Path(sys.argv[2]).read_text().strip()
 assert re.fullmatch('[a-f0-9]{64}',manifest)
-rec=dict(r,source='304eed04dfa6ab646cf27b639011cab85539c996',sha=os.environ['GITHUB_SHA'],
+rec=dict(r,source='54f55ad9146dbf16a9d2552875ab79fd7452670a',sha=os.environ['GITHUB_SHA'],
  run=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
  build_manifest=manifest,core=len(rows))
 assert rec['attempt']==1
