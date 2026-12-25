@@ -168,7 +168,7 @@ async function harkSterileFrameReady(browser,engine,where,profile=null){
  const verify=(q,width,theme,mode)=>assert(q.frames>=3&&q.ms>=180&&q.settleFrames>=7&&q.settleMs<=2500&&q.settleRelative<.2&&q.settleShadow<.2&&q.maxAbsolute<.2&&q.maxRelative<.2&&q.maxShadow<.2&&q.minCenter>.49&&q.maxCenter<.55&&q.static&&q.wrappers===0,'static sleigh pose failed '+JSON.stringify({width,theme,mode,...q}));
  const runnerLoad=(where,profile={})=>{const read=p=>{try{return fs.readFileSync(p,'utf8')}catch{return ''}};const cpu=Object.fromEntries(read('/sys/fs/cgroup/cpu.stat').trim().split('\n').map(s=>s.split(/\s+/)).filter(([k,v])=>['nr_periods','nr_throttled','throttled_usec','usage_usec'].includes(k)&&/^\d+$/.test(v||'')).map(([k,v])=>[k,Number(v)]));const pressure=read('/proc/pressure/cpu').split('\n').find(x=>x.startsWith('some '))?.match(/avg10=([\d.]+).*total=(\d+)/);console.log('HARK_STATIC_RUNNER_LOAD '+JSON.stringify({engine:which,where,...profile,cpu,pressure:pressure?{avg10:Number(pressure[1]),total:Number(pressure[2])}:null}));};
  try{
-  browser=await launch();try{await harkSterileFrameReady(browser,which,'same-engine-sterile-before-cold-contexts');}finally{await browser.close();browser=null;}
+  browser=await launch();runnerLoad('before-engine-sterile');try{await harkSterileFrameReady(browser,which,'same-engine-sterile-before-cold-contexts');}finally{runnerLoad('after-engine-sterile');await browser.close();browser=null;}
   for(const [width,height,theme] of [[320,700,'light'],[390,844,'dark'],[390,844,'light'],[1440,900,'light'],[1440,900,'dark']]){
    browser=await launch();try{
    const touch=width<=640,opts={fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,viewport:{width,height},colorScheme:theme,hasTouch:touch,isMobile:touch};
@@ -176,7 +176,8 @@ async function harkSterileFrameReady(browser,engine,where,profile=null){
       const profile={engine:which,width,theme,mode};
       console.log('HARK_STATIC_OPEN '+JSON.stringify({...profile,stage:'before-open'}));
       const sterile={...profile,height,motion};
-      await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',sterile);
+      runnerLoad('before-profile-sterile',profile);
+      try{await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',sterile);}finally{runnerLoad('after-profile-sterile',profile);}
       runnerLoad('before-product-open',profile);
       try{const pair=await open(browser,site.base,{...opts,reducedMotion:motion},true);console.log('HARK_STATIC_OPEN '+JSON.stringify({...profile,stage:'after-open',query:new URL(pair[1].url()).search==='?christmas=1'}));return pair;}
       catch(e){throw Error('static-open '+JSON.stringify({...profile,reason:String(e?.message||'').split('\n')[0]}));}
@@ -186,7 +187,9 @@ async function harkSterileFrameReady(browser,engine,where,profile=null){
    }finally{runnerLoad('profile-finally',{width,theme});await browser.close();browser=null;}
   }
   browser=await launch();
-  await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',{engine:which,width:390,height:844,theme:'light',mode:'ordinary',motion:'no-preference'});
+  const ordinaryProfile={engine:which,width:390,height:844,theme:'light',mode:'ordinary',motion:'no-preference'};
+  runnerLoad('before-profile-sterile',ordinaryProfile);
+  try{await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',ordinaryProfile);}finally{runnerLoad('after-profile-sterile',ordinaryProfile);}
   const [ctx,p]=await open(browser,site.base,{fixtureEntrySearch:'christmas=0',fixtureInitialTheme:'light',viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'no-preference'},true);
   try{await p.locator('.dashboard-container .welcome-card').waitFor({state:'visible',timeout:10000});assert.equal(new URL(p.url()).searchParams.get('christmas'),'0');await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(await p.locator('.winter-paper-art.winter-scene-sleigh,.winter-paper-sleigh-viewport,.winter-paper-sleigh-track').count(),0);console.log('HARK_SLEIGH_STATIC engine='+which+' mode=ordinary no_christmas_art=1 result=pass')}finally{await ctx.close()}
  }finally{if(browser)await browser.close();await site.close()}
