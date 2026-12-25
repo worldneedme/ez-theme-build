@@ -31,7 +31,7 @@ jobs:
           bash ci/sg-notice-snow-admit-r1.sh
           # Fail before private reads/builds if workflow control syntax is invalid.
           for f in ci/sg-prod*.sh ci/sg-formal-browser.sh ci/sg-grid*.sh ci/sg-notice-snow*.sh ci/hark-sg-notice-snow*.sh ci/hark-demo-*-r4.sh; do bash -n "$f"; done
-          for f in ci/hark-width-matrix.cjs ci/hark-ui-gates.cjs ci/sg-grid-compat-entry.cjs ci/hark-shop-period-grid-run.cjs ci/hark-demo-*-r4.cjs; do node --check "$f" >/dev/null; done
+          for f in ci/hark-width-matrix.cjs ci/hark-ui-gates.cjs ci/sg-grid-compat-entry.cjs ci/hark-shop-period-grid-run.cjs ci/hark-demo-*-r4.cjs ci/hark-static-online-open-diagnostic-r3.cjs ci/hark-sg-static-atomic-witness-r3.cjs; do node --check "$f" >/dev/null; done
           python3 - <<'PY'
           import ast
           from pathlib import Path
