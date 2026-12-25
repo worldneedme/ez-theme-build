@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+stage=preflight
+trap 'rc=$?; printf "HARK_SNOW_OCI stage=%s result=fail rc=%s\n" "$stage" "$rc"' ERR
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 w="$GITHUB_WORKSPACE"; t="$RUNNER_TEMP"
 [[ "$w" == "$(realpath "$w")" && "$t" == "$(realpath "$t")" && -O "$t" && "$w$t" != *','* ]]
@@ -16,20 +18,20 @@ case "$1" in
  cleanup) cleanup; exit 0;;
  setup)
  [[ "$(node --version)" == v22.24.0 ]]
- python3 "$w/ci/hark-snow-gif-r4.py" --selftest
+ stage=gif-selftest; python3 "$w/ci/hark-snow-gif-r4.py" --selftest
  mkdir -m 700 -- "$d"
- timeout 300 npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$t/period-pw-private.log" 2>&1 ||
+ stage=browser-package; timeout 300 npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$t/period-pw-private.log" 2>&1 ||
   { printf 'HARK_NOTICE_SETUP result=fail stage=package\n'; exit 1; }
- node - "$d" <<'JS'
+ stage=browser-revision; node - "$d" <<'JS'
  const A=require('node:assert/strict'),base=process.argv[2]+'/node_modules/';
  A.equal(require(base+'playwright/package.json').version,'1.56.1');
  const b=require(base+'playwright-core/browsers.json').browsers;
  A.equal(b.find(x=>x.name==='chromium').revision,'1194');
  A.equal(b.find(x=>x.name==='webkit').revision,'2215');
 JS
- timeout 360 docker pull --platform linux/amd64 "$image" >"$t/period-oci-private.log" 2>&1 ||
+ stage=browser-image; timeout 360 docker pull --platform linux/amd64 "$image" >"$t/period-oci-private.log" 2>&1 ||
   { printf 'HARK_NOTICE_SETUP result=fail stage=image\n'; exit 1; }
- [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == "$expected" ]]
+ stage=image-identity; [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == "$expected" ]]
  printf 'HARK_NOTICE_SETUP result=pass\n'; exit 0;;
  test) ;;
  *) exit 78;;
@@ -37,12 +39,14 @@ esac
 [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == "$expected" ]]
 node="$(readlink -f -- "$(command -v node)")";[[ -x "$node" && "$node" != *','* && "$("$node" --version)" == v22.24.0 ]]
 for x in "$t/shop-period-before" "$t/shop-period-after" "$d" "$t/notice-deploy-workflow.yml" "$w/ci/hark-demo-snow-run-r4.cjs"; do [[ -e "$x" && ! -L "$x" ]]; done
+stage=container-preflight
 shadow="$(mktemp -d -- "$t/hark-notice-oci.XXXXXXXX")"
 name="hark-notice-$GITHUB_RUN_ID-${shadow##*.}"
 mkdir -- "$shadow/shop-period-before" "$shadow/shop-period-after" "$shadow/ez-faq-playwright"
 : > "$shadow/notice-deploy-workflow.yml"
 finish(){ docker rm -f "$name" >/dev/null 2>&1 || true; [[ "$shadow" == "$t"/hark-notice-oci.* && ! -L "$shadow" ]] && rm -rf -- "$shadow"; }
 trap finish EXIT
+stage=container
 rc=0
 timeout --signal=TERM --kill-after=8s 1050 docker run --rm --name "$name" --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none \
  --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GITHUB_ACTIONS=true --env CI=true --env RUNNER_TEMP=/hark-run --env HARK_UI_ONLY=1 --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
@@ -54,9 +58,11 @@ timeout --signal=TERM --kill-after=8s 1050 docker run --rm --name "$name" --plat
  --mount "type=bind,src=$node,dst=/hark/node,readonly" \
  --mount "type=bind,src=$w/ci/hark-demo-snow-run-r4.cjs,dst=/hark/period.cjs,readonly" \
  --entrypoint /usr/bin/timeout "$image" --signal=KILL 1020 /hark/node /hark/period.cjs || rc=$?
-((rc==0)) || exit "$rc"
+if ((rc!=0)); then printf 'HARK_SNOW_OCI stage=container result=fail rc=%s\n' "$rc"; exit "$rc"; fi
+printf 'HARK_SNOW_OCI stage=container result=pass rc=0\n'
 out="$shadow/hark-snow-b-evidence"
-timeout --signal=TERM --kill-after=8s 360 python3 - "$out" "$shadow/hark-snow-b-frames" "$w/ci/hark-snow-gif-r4.py" <<'PY'
+stage=verify-receipt-encode
+ timeout --signal=TERM --kill-after=8s 360 python3 - "$out" "$shadow/hark-snow-b-frames" "$w/ci/hark-snow-gif-r4.py" <<'PY'
 from pathlib import Path
 import json,struct,sys,runpy,math
 p,frames,encoder=map(Path,sys.argv[1:])

@@ -189,6 +189,8 @@ async function open(browser, base, opts, imports = false) {
 
 
 
+let diag={stage:'setup',engine:'none',viewport:'none',theme:'none',side:'none'};
+function phase(stage){diag.stage=stage}
 const OUT=path.join(runner,'hark-snow-b-evidence'), FRAMES=path.join(runner,'hark-snow-b-frames');
 assert(process.env.GITHUB_ACTIONS==='true'&&process.env.HARK_UI_ONLY==='1'&&!online);
 fs.mkdirSync(OUT,{mode:0o700});fs.mkdirSync(FRAMES,{mode:0o700});
@@ -228,29 +230,37 @@ async function state(p){
  },{active,zone,flake});
 }
 function testSnow(r,w) {
- assert.equal(r.rootCount,1);assert.equal(r.zoneCount,1);assert.equal(r.aria,'true');
+ const shapeStage=diag.stage,part=n=>phase(shapeStage+'-'+n);
+ part('root');assert.equal(r.rootCount,1);assert.equal(r.zoneCount,1);assert.equal(r.aria,'true');
  const cap=w<=768?11:22,min=w<=768?4:6,div=w<=768?26:28,limit=w<=768?8:12;
- const expected=Math.min(cap,Math.max(min,Math.round(r.zone[2]/div)));assert.equal(r.flakes.length,expected);
+ const expected=Math.min(cap,Math.max(min,Math.round(r.zone[2]/div)));
+ console.log('HARK_SNOW_SHAPE_SAMPLE '+JSON.stringify({engine:diag.engine,viewport:diag.viewport,theme:diag.theme,side:diag.side,width:w,count:r.flakes.length,expected,roots:r.rootCount,zones:r.zoneCount,crystals:r.flakes.filter(x=>x.crystal).length,far:r.flakes.filter(x=>x.far).length,zone:r.zone,card:r.card,title:r.title,button:r.button,buttonHit:!!r.buttonHit,santaAnimation:r.santaAnimation,paused:!!r.paused,reduced:!!r.reduced}));
+ part('counts');assert.equal(r.flakes.length,expected);
  if(w===1440||w===390)assert.equal(r.flakes.length,cap);
  assert(r.flakes.some(x=>x.crystal)&&r.flakes.some(x=>!x.crystal)&&r.flakes.some(x=>x.far)&&r.flakes.some(x=>!x.far));
  assert(r.flakes.filter(x=>x.crystal).length<r.flakes.filter(x=>!x.crystal).length);
- assert.deepEqual(r.clip,['hidden','hidden']);assert.deepEqual(r.pointer,['none','none']);
+ part('geometry');assert.deepEqual(r.clip,['hidden','hidden']);assert.deepEqual(r.pointer,['none','none']);
  assert(r.zone[0]>=r.card[0]-.6&&r.zone[5]<=r.card[5]+.6&&r.zone[4]<=r.card[1]+4.1);
  if(r.title)assert(r.zone[4]<r.title[1]);
  if(r.button){assert(r.zone[4]<r.button[1]);assert(r.buttonHit);}
- assert.equal(r.santaAnimation,0);assert.deepEqual(r.santaCSS,['none','none','none']);
+ part('static');assert.equal(r.santaAnimation,0);assert.deepEqual(r.santaCSS,['none','none','none']);
  assert(!r.paused&&!r.reduced&&r.visibility==='visible');
  for(const x of r.flakes){
-  assert(x.w===x.h&&x.w>0);
+  try{part('size');assert(x.w===x.h&&x.w>0);
   assert(x.crystal?x.w>=7&&x.w<=11&&!x.far&&((decodeURIComponent(x.mask).match(/<path /g)||[]).length===6):x.w>=2&&x.w<=5);
-  assert(x.far?x.alpha>=.28&&x.alpha<=.48:x.crystal?x.alpha>=.65&&x.alpha<=.88:x.alpha>=.46&&x.alpha<=.68);
-  assert.equal(x.dur,x.far?9:6);assert.equal(x.ease,'linear');assert(x.delay<=0&&x.delay>=-x.dur);
+  part('alpha');assert(x.far?x.alpha>=.28&&x.alpha<=.48:x.crystal?x.alpha>=.65&&x.alpha<=.88:x.alpha>=.46&&x.alpha<=.68);
+  part('timing');assert.equal(x.dur,x.far?9:6);assert.equal(x.ease,'linear');assert(x.delay<=0&&x.delay>=-x.dur);
   assert(Math.abs(x.mid)<=limit&&Math.abs(x.end)<=limit);
-  assert.equal(x.pe,'none');assert.equal(x.name,'wxPaperSnowDrift');assert.equal(x.play,'running');assert.equal(x.anim,1);
-  assert(x.frames.length>=3);assert(x.frames.every(k=>k.keys.every(n=>['offset','computedOffset','easing','composite','opacity','transform'].includes(n))));
+  part('visibility');assert.equal(x.pe,'none');assert.equal(x.name,'wxPaperSnowDrift');assert.equal(x.play,'running');assert.equal(x.anim,1);
+  part('keyframes');assert(x.frames.length>=3);assert(x.frames.every(k=>k.keys.every(n=>['offset','computedOffset','easing','composite','opacity','transform'].includes(n))));
   assert(x.frames[0].opacity<=.01&&x.frames.at(-1).opacity<=.01); // wrap hidden at both ends
+  }catch(e){
+   const arms=(()=>{try{return (decodeURIComponent(x.mask).match(/<path /g)||[]).length}catch{return -1}})();
+   console.log('HARK_SNOW_FLAKE_FAILURE '+JSON.stringify({engine:diag.engine,viewport:diag.viewport,theme:diag.theme,side:diag.side,far:x.far,crystal:x.crystal,w:x.w,h:x.h,alpha:x.alpha,mid:x.mid,end:x.end,dur:x.dur,delay:x.delay,anim:x.anim,t:x.t,framesCount:x.frames.length,arms,easeOK:x.ease==='linear',visibilityOK:x.pe==='none'&&x.name==='wxPaperSnowDrift'&&x.play==='running',keysOK:x.frames.every(k=>k.keys.every(n=>['offset','computedOffset','easing','composite','opacity','transform'].includes(n))),firstOpacity:x.frames[0]?.opacity??null,lastOpacity:x.frames.at(-1)?.opacity??null}));
+   throw e
+  }
  }
- assert(new Set(r.flakes.map(x=>x.delay)).size>1&&r.flakes.some(x=>x.delay<0));
+ part('delay');assert(new Set(r.flakes.map(x=>x.delay)).size>1&&r.flakes.some(x=>x.delay<0));
 }
 async function perf(p,profile){
  const result=await p.evaluate(async()=>{
@@ -289,7 +299,7 @@ async function pause(p){
   await p.evaluate(()=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('snow-settle-raf-timeout')),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve()}))}));
  };
  const sample=async(mode,phase)=>{
-  await settle(mode);
+  diag.stage='pause-'+phase;await settle(mode);
   await p.evaluate(({sel,mode})=>{
    const nodes=[...document.querySelectorAll(sel+' .winter-fall-flake')];
    const anims=nodes.map(n=>n.getAnimations().filter(a=>a.animationName==='wxPaperSnowDrift'));
@@ -344,37 +354,39 @@ async function pause(p){
     const tag=ename+'-'+w+'x'+h+'-'+theme;
     let baseline, candidate;
     for(const [side,site] of [['before',before],['after',after]]){
+     diag={stage:'open',engine:ename,viewport:w+'x'+h,theme,side};
      const [ctx,p,errors]=await page(browser,site,w,h,theme);
-     try{await waitReady(p);const s=await state(p);
-      if(side==='after')testSnow(s,w);
-      const f=await perf(p,{engine:ename,w,h,theme,side});
-      const end=await state(p);if(side==='after'){testSnow(end,w);assert(s.santa.every((v,i)=>Math.abs(v-end.santa[i])<.2));assert(s.flakes.some((x,i)=>Math.abs(x.t-end.flakes[i].t)>100));}
-      if(w!==320)await p.screenshot({path:path.join(OUT,tag+'-'+side+'.png')});
+     try{phase('ready');await waitReady(p);phase('state');const s=await state(p);
+      if(side==='after'){phase('shape');testSnow(s,w);}
+      phase('perf');const f=await perf(p,{engine:ename,w,h,theme,side});
+      phase('end-state');const end=await state(p);if(side==='after'){phase('end-shape');testSnow(end,w);phase('end-motion');console.log('HARK_SNOW_MOTION_SAMPLE '+JSON.stringify({engine:diag.engine,viewport:diag.viewport,theme:diag.theme,side:diag.side,maxSantaDelta:Math.max(...s.santa.map((v,i)=>Math.abs(v-end.santa[i]))),animatedFlakeCount:s.flakes.filter((x,i)=>Math.abs(x.t-end.flakes[i].t)>100).length}));assert(s.santa.every((v,i)=>Math.abs(v-end.santa[i])<.2));assert(s.flakes.some((x,i)=>Math.abs(x.t-end.flakes[i].t)>100));}
+      phase('screenshot');if(w!==320)await p.screenshot({path:path.join(OUT,tag+'-'+side+'.png')});
       if(side==='before')baseline={count:s.flakes.length,perf:f};
       else{
        if(w!==320){
-        const [x,y,ww,hh]=s.zone,top=Math.max(0,Math.floor(y-6)),left=Math.max(0,Math.floor(x)),width=Math.min(w-left,Math.ceil(ww)),height=Math.min(h-top,Math.ceil(hh+42));
+        phase('gif-frames');const [x,y,ww,hh]=s.zone,top=Math.max(0,Math.floor(y-6)),left=Math.max(0,Math.floor(x)),width=Math.min(w-left,Math.ceil(ww)),height=Math.min(h-top,Math.ceil(hh+42));
         assert(width>0&&height>0);const dir=path.join(FRAMES,tag);fs.mkdirSync(dir);
         for(let i=0;i<13;i++){await p.screenshot({path:path.join(dir,String(i).padStart(3,'0')+'.png'),clip:{x:left,y:top,width,height}});if(i<12)await p.waitForTimeout(750);}
         candidate={count:s.flakes.length,crystals:s.flakes.filter(x=>x.crystal).length,far:s.flakes.filter(x=>x.far).length,zone:s.zone.slice(0,4),perf:f,gifSize:[width,height]};
        }else candidate={count:s.flakes.length,crystals:s.flakes.filter(x=>x.crystal).length,far:s.flakes.filter(x=>x.far).length,zone:s.zone.slice(0,4),perf:f,gifSize:null};
        // Trusted native pointer target on card content, no business mutation.
        if(w!==320){
-        const hit=await p.evaluate(()=>{const c=document.querySelector('.dashboard-container .welcome-card'),t=c.querySelector('h1,h2,h3,.welcome-title,.card-title');if(!t)return null;const r=t.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const el=document.elementFromPoint(x,y);if(!(el===t||t.contains(el)))return null;window.__snowNativeHit=0;t.addEventListener('click',e=>{if(e.isTrusted)window.__snowNativeHit++},{once:true});return [x,y]});
+        phase('trusted-hit');const hit=await p.evaluate(()=>{const c=document.querySelector('.dashboard-container .welcome-card'),t=c.querySelector('h1,h2,h3,.welcome-title,.card-title');if(!t)return null;const r=t.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const el=document.elementFromPoint(x,y);if(!(el===t||t.contains(el)))return null;window.__snowNativeHit=0;t.addEventListener('click',e=>{if(e.isTrusted)window.__snowNativeHit++},{once:true});return [x,y]});
         assert(hit,'welcome text hit target');
         if(w<=768)await p.touchscreen.tap(hit[0],hit[1]);else await p.mouse.click(hit[0],hit[1]);
         assert.equal(await p.evaluate(()=>window.__snowNativeHit),1);
         candidate.trustedTextHit=1;
-        candidate.pause=await pause(p);
+        phase('pause');candidate.pause=await pause(p);
        }
       }
-      assert.deepEqual(errors,[]);
+      phase('fixture-errors');assert.deepEqual(errors,[]);
      }finally{await ctx.close();}
     }
     rows.push({engine:ename,w,h,theme,before:baseline,after:candidate});
     console.log('HARK_SNOW_B_ROW '+JSON.stringify({engine:ename,w,h,theme,beforeCount:baseline.count,afterCount:candidate.count,crystals:candidate.crystals,beforeFPS:baseline.perf.fps,afterFPS:candidate.perf.fps,p95:candidate.perf.p95,over50:candidate.perf.over50}));
    }
    for(const d of ['09','10','26','27']){
+    diag={stage:'calendar-'+d,engine:ename,viewport:'390x844',theme:'light',side:'after'};
     const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d},false);
     try{await p.locator('.winter-snow-origin.is-active').waitFor({state:'attached',timeout:7000});await p.waitForTimeout(1000);
      const holiday=await p.locator(active).count();assert.equal(holiday,['10','26'].includes(d)?1:0);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
@@ -382,6 +394,11 @@ async function pause(p){
    }
   }finally{await browser.close();}
  }}finally{await before.close();await after.close();}
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({rows,dates,synthetic:true,deployed:false,production:false,perFrameJSProductAdded:0,frameSamplingMs:9200},null,2));
+ phase('receipt');fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({rows,dates,synthetic:true,deployed:false,production:false,perFrameJSProductAdded:0,frameSamplingMs:9200},null,2));
  console.log('HARK_SNOW_B result=pass rows='+rows.length+' calendar='+dates.length+' production=0');
-})().catch(e=>{console.error('HARK_SNOW_B_FAILED '+String(e.message).slice(0,500));process.exit(1)});
+})().catch(e=>{
+ const category=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';
+ const loc=String(e?.stack||'').match(/\/hark\/period\.cjs:(\d+):(\d+)/);
+ console.error('HARK_SNOW_FAILURE stage='+diag.stage+' engine='+diag.engine+' viewport='+diag.viewport+' theme='+diag.theme+' side='+diag.side+' category='+category+' line='+(loc?Number(loc[1]):0)+' column='+(loc?Number(loc[2]):0));
+ process.exit(1)
+});

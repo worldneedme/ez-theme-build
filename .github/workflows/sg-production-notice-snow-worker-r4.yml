@@ -1,0 +1,114 @@
+name: SG production notice snow exact product worker
+on:
+  workflow_call:
+    inputs:
+      suite: {type: string, required: true}
+      gate_start: {type: string, required: true}
+      gate_end: {type: string, required: true}
+    secrets:
+      SOURCE_READ_KEY: {required: true}
+    outputs:
+      manifest:
+        value: ${{ jobs.product.outputs.manifest }}
+      index:
+        value: ${{ jobs.product.outputs.index }}
+      proof:
+        value: ${{ jobs.product.outputs.proof }}
+permissions: {}
+jobs:
+  product:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {contents: read}
+    outputs:
+      manifest: ${{ steps.test.outputs.manifest }}
+      index: ${{ steps.test.outputs.index }}
+      proof: ${{ steps.test.outputs.safe_proof }}
+    env:
+      SG_SOURCE: 2afa1e2e92ea78de552cabcb848e5b036c9f4680
+      GATE_START: ${{ inputs.gate_start }}
+      GATE_END: ${{ inputs.gate_end }}
+      SUITE: ${{ inputs.suite }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 3, persist-credentials: false}
+      - name: Recheck exact admission independently before scoped private read
+        env:
+          APPROVED_CONTROL: ${{ vars.EZ_SG_NOTICE_SNOW_R4_SYNC_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.EZ_SG_NOTICE_SNOW_R4_SYNC_TRIGGER_SHA }}
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          bash ci/sg-notice-snow-admit-r4.sh
+          case "$SUITE" in notice|snow|grid|chromium-classic|webkit-classic|chromium-width|webkit-width|chromium-ui|webkit-ui) ;; *) exit 78;; esac
+          bash ci/hark-parity-fingerprint.sh
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ env.SG_SOURCE }}
+          path: source
+          fetch-depth: 8
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: fixture
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 54f55ad9146dbf16a9d2552875ab79fd7452670a
+          path: current
+          fetch-depth: 8
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Exact SG source scope and build current/candidate bytes on Actions
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s  %s\n' 6e4d669969403cb9e58e3ae202be289121960c063aa5a199566ed7b2ac701be5 ci/sg-prod-source.json | sha256sum --strict --status -c
+          python3 ci/sg-notice-snow-verify-source.py source
+          python3 ci/sg-grid-verify-source.py current ci/sg-prod-source.json
+          test "$(git -C proof rev-parse HEAD)" = c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          test "$(node --version)" = v20.20.2 && test "$(npm --version)" = 10.8.2
+          (cd source; timeout 240 npm ci --ignore-scripts --no-audit --no-fund; timeout 180 npm run build)>"$RUNNER_TEMP/sg-candidate-private.log" 2>&1 || { echo 'HARK_SG_PRODUCT fail candidate_compile'; exit 1; }
+          (cd current; timeout 240 npm ci --ignore-scripts --no-audit --no-fund; timeout 180 npm run build)>"$RUNNER_TEMP/sg-current-private.log" 2>&1 || { echo 'HARK_SG_PRODUCT fail current_compile'; exit 1; }
+          python3 ci/sg-prod-seal-bytes.py current/dist proof/FILE_SHA256SUMS 23064e88283ba73dd576324d008de01c45a196a66e5f9cd15cb1ab287c286a5f 000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231
+          python3 ci/sg-notice-snow-seal-bytes.py source/dist proof/FILE_SHA256SUMS 6c81108dcae93a2bab38a846898d77157ee9d5c13781d7959f25c794bab4b7ab c5596076601d4b663e31ff55ec7fe1c6c306a035f34f4a8801ea36425056ddad
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Run pinned production browser suite and record exact byte receipt
+        id: test
+        run: |
+          set -euo pipefail
+          umask 077
+          bash ci/sg-notice-snow-product-gates.sh "$SUITE" >"$RUNNER_TEMP/sg-product-private.log" 2>&1 || { python3 ci/sg-notice-snow-diagnostic.py "$RUNNER_TEMP/sg-product-private.log"; echo 'HARK_SG_PRODUCT fail gate'; exit 1; }
+          if [[ "$SUITE" == snow ]]; then python3 ci/sg-notice-snow-diagnostic.py "$RUNNER_TEMP/sg-product-private.log"; fi
+          grep -Fx "HARK_SG_PRODUCT_SUITE suite=$SUITE result=pass production=0" "$RUNNER_TEMP/sg-product-private.log"
+          python3 ci/sg-notice-snow-proof.py "$SUITE" "$GITHUB_OUTPUT"
+      - name: Remove private source, fixture, raw logs and local screenshots
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/current" "$GITHUB_WORKSPACE/fixture" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/.ez-parity-private" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-micro-v2-parity" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/hark-notice-ink-evidence" "$RUNNER_TEMP/hark-shop-period-evidence" "$RUNNER_TEMP/hark-snow-b-evidence" "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/hark-ui-evidence" "$RUNNER_TEMP/ez-faq-playwright"
+          rm -f -- "$RUNNER_TEMP"/sg-*-private.log
