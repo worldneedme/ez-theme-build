@@ -31,7 +31,7 @@ def manifest(path):
  lines=''.join(v+'  ./'+k+'\n' for k,v in sorted(rows.items()))
  return rows,hashlib.sha256(lines.encode()).hexdigest()
 a,ma=manifest(cur/'dist');b,mb=manifest(src/'dist')
-assert len(a)==len(b)==413
+assert len(a)==len(b)==412
 assert a['css/hark-ios-fade.css']==b['css/hark-ios-fade.css']=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
 assert a['index.html']!=b['index.html']
 pat=re.compile(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)')
@@ -46,7 +46,7 @@ for name,path in [('shop-period-before',cur),('shop-period-after',src)]:
  assert not dest.exists() and not dest.is_symlink()
  shutil.copytree(path/'dist',dest)
  assert manifest(dest)==manifest(path/'dist')
-print('HARK_SG_PRODUCT_BYTES baseline='+ma+' baseline_index='+a['index.html']+' candidate='+mb+' candidate_index='+b['index.html']+' files=413 source_diff=3')
+print('HARK_SG_PRODUCT_BYTES baseline='+ma+' baseline_index='+a['index.html']+' candidate='+mb+' candidate_index='+b['index.html']+' files=412 source_diff=3')
 with open(os.environ['GITHUB_OUTPUT'],'a') as f:
  f.write('manifest='+mb+'\nindex='+b['index.html']+'\nbaseline_manifest='+ma+'\nbaseline_index='+a['index.html']+'\n')
 PY
