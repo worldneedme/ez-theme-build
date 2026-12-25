@@ -1,0 +1,4 @@
+spec=sg-production-notice-snow-20261225-r2
+mode=hosted-build-no-deploy
+candidate=2afa1e2e92ea78de552cabcb848e5b036c9f4680
+recipient=8c35a32f638fdb2a6a91d0a08e3bc692c570fd335966d9bd231d1def96432193
