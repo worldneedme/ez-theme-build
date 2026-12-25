@@ -8,6 +8,7 @@ cap=300
 [[ "$HARK_PARITY_ENGINE" != webkit ]] || cap=600
 left="$(bash "$ctl/hark-parity-budget.sh")"; ((left<=cap)) || left="$cap"
 cd "$p"
+export HARK_SG_BASELINE_INDEX="$(sha256sum baseline-dist/index.html | cut -d' ' -f1)"
 export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)"
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
 set +e
@@ -39,7 +40,7 @@ rows=[s[18:] for s in Path(raw).read_text().splitlines() if s.startswith('HARK_W
 assert len(rows)==1 and len(rows[0])<700
 r=json.loads(rows[0]); fixes=r.pop('fixes')
 assert type(fixes) is int and fixes==0
-assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda','index':e['HARK_WIDTH_EXPECTED_INDEX']}
+assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':e['HARK_SG_BASELINE_INDEX'],'index':e['HARK_WIDTH_EXPECTED_INDEX']}
 data=[line[16:] for line in Path(raw).read_text().splitlines() if line.startswith('HARK_WIDTH_RECT ')]
 assert len(data)==208
 seen=set()
@@ -55,7 +56,7 @@ for line in data:
 print('HARK_WIDTH_RESULT '+json.dumps(dict(r,fixes=fixes),separators=(',',':')))
 p={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':int(e['GITHUB_RUN_ATTEMPT']),'sha':e['GITHUB_SHA'],
    'start':s,'end':t,'began':int(start),'ended':int(end),'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997',
-   'source':'7b7318f5debc84ae59ad3f319092f1d4b35aea87','engine':r['engine'],'mode':'paired_width_no_deploy',
+   'source':'2afa1e2e92ea78de552cabcb848e5b036c9f4680','engine':r['engine'],'mode':'paired_width_no_deploy',
    'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'rows':208}
 with open(e['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

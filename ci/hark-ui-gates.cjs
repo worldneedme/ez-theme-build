@@ -162,9 +162,11 @@ module.exports=async({browser,base,open,engine,runTemp,index,seam,digest})=>{
    const [c,g,logs]=await open(browser,base,{...opts,fixtureGuestRoute:'/register',fixtureUiAuth:true,fixtureTosUrl:found?t:'',onResponse:ev.onResponse});g.setDefaultTimeout(7500);
    try{
     const code=g.locator('#verificationCode');await code.waitFor({state:'visible'});await verify(g,ev);A.equal(await code.getAttribute('placeholder'),'请输入邮箱验证码');await eye(g);
-    const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),status=g.locator('.terms-unavailable[role=status]');A(await g.locator('button[type=submit]').isDisabled());
-    if(found){A.equal(await check.isChecked(),false);A.equal(new URL(await link.getAttribute('href'),base).href,base+t);A.equal(await link.getAttribute('target'),'_blank');A.match(await link.getAttribute('rel'),/\bnoopener\b/);A.equal(await status.count(),0);}
-    else{A.match(await status.textContent(),/服务条款暂不可用/);A.equal(await check.count(),0);A.equal(await link.count(),0);if(theme==='light')await shot(g,w,h,'register');}
+    const check=g.locator('#register-agree-terms'),link=g.locator('#register-terms-link'),status=g.locator('.terms-unavailable[role=status]'),submit=g.locator('button[type=submit]');
+    A.equal(await check.count(),1);A.equal(await link.count(),1);A.equal(await status.count(),0);A.equal(await check.isChecked(),true);A(await submit.isEnabled());
+    A.equal(await link.getAttribute('href'),found?t:'#');A.equal(await link.getAttribute('target'),'_blank');A.match(await link.getAttribute('rel'),/\bnoopener\b/);
+    const label=g.locator('label[for=register-agree-terms]');await label.click();A.equal(await check.isChecked(),false);A(await submit.isDisabled());await label.click();A.equal(await check.isChecked(),true);A(await submit.isEnabled());
+    if(!found&&theme==='light')await shot(g,w,h,'register');
     A.equal(await overflow(g),false);A.deepEqual(logs,[]);registration++;
    }finally{await c.close()}
   }

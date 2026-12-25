@@ -189,7 +189,7 @@ async function open(browser, base, opts, imports = false) {
 const OUT=path.join(runner,'hark-shop-period-evidence');
 assert(process.env.GITHUB_ACTIONS==='true' && process.env.HARK_UI_ONLY==='1');
 assert(!online && !process.env.NOTICE_BASE_URL && !process.env.IMAGE_OUTPUT);
-const source='e576d9ebaa8473ed5166ff199e1a25415aa2b616',defs=[[1440,900],[390,1000],[320,1000],[768,1024],[769,1024]],shotDefs=[[1440,900],[390,1000]],themes=['light','dark'];
+const source='2afa1e2e92ea78de552cabcb848e5b036c9f4680',defs=[[1440,900],[390,1000],[320,1000],[768,1024],[769,1024]],shotDefs=[[1440,900],[390,1000]],themes=['light','dark'];
 const guardNames=['月付','季度','半年','一年','两年','三年'];
 function checkPNG(p,w,h){
  const b=fs.readFileSync(p),s=fs.lstatSync(p);assert(s.isFile()&&!s.isSymbolicLink()&&b.length>500&&b.length<=8388608);
@@ -229,7 +229,7 @@ async function readCards(p,side){
   assert.equal(g.buttons.filter(x=>x.disabled).length,i);assert(g.price&&g.price!=='--');
   for(const x of g.buttons){
    assert.equal(x.active,x.checked==='true');assert(x.w>=63.85&&x.h>=43.85&&x.h<=100);
-   assert.equal(x.err,+x.disabled);assert.equal(x.check,+(side==='before'?!x.disabled:!x.disabled&&x.active));
+   assert.equal(x.err,+x.disabled);assert.equal(x.check,+(!x.disabled&&x.active));
    assert.equal(x.svg,x.err+x.check);assert.equal(x.checkVisible,x.check);assert.equal(x.errVisible,x.err);
   }
  }
@@ -258,13 +258,12 @@ async function layoutOf(p,side,w,engine,h,theme){
   assert.deepEqual(x.rows.flat(),[0,1,2,3,4,5]);
   assert(x.rects.every(b=>b.w>=63.85&&b.h>=43.85&&b.h<=100));
   for(const row of x.rows)for(let i=1;i<row.length;i++)assert(x.rects[row[i]].x>x.rects[row[i-1]].x);
-  if(side==='after'){
+  {
    assert.equal(x.display,'grid');
    assert.deepEqual(x.rows,[[0,1,2],[3,4,5]]);
    const widths=x.rects.map(b=>b.w);assert(Math.max(...widths)-Math.min(...widths)<=1.01);
    for(let j=0;j<3;j++)assert(Math.abs(x.rects[j].x-x.rects[j+3].x)<=1.01);
-  }else if(w===1440){assert.deepEqual(x.rows,[[0,1,2,3],[4,5]])}
-  else if(w===390||w===320){assert.deepEqual(x.rows,[[0,1,2],[3,4,5]])}
+  }
   }catch(e){console.log('HARK_PERIOD_LAYOUT '+JSON.stringify({engine,w,h,theme,side,plan:index,rows:x.rows.map(r=>r.length),grid:[x.gridW,x.gridH],card:[x.cardW,x.cardH],widths:x.rects.map(b=>b.w),heights:x.rects.map(b=>b.h),focusFit:x.focusFit,gridOverflowVisible:x.gridOverflowVisible,overflow:x.overflow,display:x.display==='grid'?'grid':x.display==='flex'?'flex':'other'}));throw e;}
  }
  return g;
@@ -360,7 +359,7 @@ async function pair(browser,engine,w,h,theme,pre,post){
  const wide=2*w+24,tall=h+80,c=await browser.newContext({viewport:{width:wide,height:tall},deviceScaleFactor:1,serviceWorkers:'block'});
  try{
   await c.route('**/*',r=>r.abort());const p=await c.newPage(),data=x=>'data:image/png;base64,'+x.toString('base64');
-  await p.setContent('<!doctype html><meta charset=utf-8><style>body{margin:0;background:#e9edf3;font:22px sans-serif;color:#172b4a}.title{height:40px;padding-left:10px;line-height:40px;font-weight:600}.row{display:flex;gap:24px}.label{height:40px;line-height:40px;font-size:20px;padding-left:10px}img{display:block;width:'+w+'px;height:'+h+'px}</style><div class=title>EZ Shop billing period | synthetic preview | '+engine+' '+w+'x'+h+' '+theme+'</div><div class=row><section><div class=label>BEFORE: production-source / all available checks</div><img src="'+data(pre)+'"></section><section><div class=label>AFTER: local candidate / selected period check only</div><img src="'+data(post)+'"></section></div>',{waitUntil:'load'});
+  await p.setContent('<!doctype html><meta charset=utf-8><style>body{margin:0;background:#e9edf3;font:22px sans-serif;color:#172b4a}.title{height:40px;padding-left:10px;line-height:40px;font-weight:600}.row{display:flex;gap:24px}.label{height:40px;line-height:40px;font-size:20px;padding-left:10px}img{display:block;width:'+w+'px;height:'+h+'px}</style><div class=title>EZ Shop billing period | synthetic preview | '+engine+' '+w+'x'+h+' '+theme+'</div><div class=row><section><div class=label>BEFORE: SG source / selected period check only</div><img src="'+data(pre)+'"></section><section><div class=label>AFTER: local candidate / selected period check only</div><img src="'+data(post)+'"></section></div>',{waitUntil:'load'});
   await p.evaluate(()=>Promise.all([...document.images].map(x=>x.decode())));await take(p,[engine,w+'x'+h,theme,'comparison'].join('-'),wide,tall);
  }finally{await c.close()}
 }
@@ -382,6 +381,6 @@ async function pair(browser,engine,w,h,theme,pre,post){
  assert.equal(rows.length,20);
  const names=[];for(const e of ['chromium','webkit'])for(const [w,h] of shotDefs)for(const t of themes)for(const s of ['before','after','comparison'])names.push([e,w+'x'+h,t,s].join('-')+'.png');names.sort();
  assert.deepEqual(fs.readdirSync(OUT).sort(),names);
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:4,layoutGrid:'3+3',deployed:false,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:3,layoutGrid:'3+3',deployed:false,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_SHOP_PERIOD_PREVIEW '+JSON.stringify({rows:rows.length,screenshots:names.length,synthetic:1,deployed:0,production:0}));
 })().catch(e=>{const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';console.error('HARK_PERIOD_BLOCKED '+stage+' '+kind);process.exitCode=1;});

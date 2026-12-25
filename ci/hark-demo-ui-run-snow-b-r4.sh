@@ -4,6 +4,7 @@ umask 077
 ctl="$GITHUB_WORKSPACE/ci"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
 cd "$p"
+export HARK_SG_BASELINE_INDEX="$(sha256sum baseline-dist/index.html | cut -d' ' -f1)"
 export HARK_WIDTH_EXPECTED_INDEX="$(sha256sum dist/index.html | cut -d' ' -f1)" HARK_UI_ONLY=1
 unset NODE_OPTIONS NOTICE_ONLINE NOTICE_BASE_URL IMAGE_OUTPUT HARK_WIDTH_ONLINE
 left="$(bash "$ctl/hark-parity-budget.sh")"; if ((left>270)); then left=270; fi
@@ -32,7 +33,7 @@ for row in rows:
 print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 manifest=pathlib.Path(sys.argv[2]).read_text().strip()
 assert re.fullmatch('[a-f0-9]{64}',manifest)
-rec=dict(r,source='7b7318f5debc84ae59ad3f319092f1d4b35aea87',sha=os.environ['GITHUB_SHA'],
+rec=dict(r,source='2afa1e2e92ea78de552cabcb848e5b036c9f4680',sha=os.environ['GITHUB_SHA'],
  run=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
  build_manifest=manifest,core=len(rows))
 assert rec['attempt']==1

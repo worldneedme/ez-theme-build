@@ -40,7 +40,7 @@ trap cleanup EXIT
 args=(--rm --name "$name" --label "io.hark.ci-run=$GITHUB_RUN_ID" --platform linux/amd64 --pull never
  --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
  --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g
- --network bridge --workdir "$p"
+ --network none --workdir "$p"
  --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8
  --env GITHUB_ACTIONS=true --env CI=true --env "GITHUB_WORKSPACE=$w" --env "RUNNER_TEMP=$t"
  --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --env "HARK_PARITY_ENGINE=$HARK_PARITY_ENGINE")
@@ -51,7 +51,7 @@ mount_ro "$w/ci"; mount_ro "$h"
 mount_ro "$t/notice-deploy-workflow.yml"; mount_ro "$t/ez-faq-playwright"
 [[ ! -d "$t/hark-sleigh-retry-route" ]] || mount_ro "$t/hark-sleigh-retry-route"
 [[ ! -f "$t/hark-sleigh-composed.cjs" ]] || mount_ro "$t/hark-sleigh-composed.cjs"
-for k in ENGINE HARK_MORE_ENGINE HARK_ROUTE_LATENCY_ONLY HARK_MORE_ONLY_GATES HARK_MORE_BASELINE NOTICE_BASELINE NOTICE_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY WINTER_ONLINE HARK_WIDTH_EXPECTED_INDEX HARK_WINTER_DIAGNOSTIC_FILE NOTICE_DEPLOY_WORKFLOW NOTICE_PLAYWRIGHT NOTICE_BASE_URL NODE_OPTIONS; do
+for k in ENGINE HARK_MORE_ENGINE HARK_ROUTE_LATENCY_ONLY HARK_MORE_ONLY_GATES HARK_MORE_BASELINE NOTICE_BASELINE NOTICE_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY WINTER_ONLINE HARK_WIDTH_EXPECTED_INDEX HARK_SG_BASELINE_INDEX HARK_WINTER_DIAGNOSTIC_FILE NOTICE_DEPLOY_WORKFLOW NOTICE_PLAYWRIGHT NOTICE_BASE_URL NODE_OPTIONS; do
  [[ -v $k ]] || continue; v=${!k}
  case "$k" in
  ENGINE|HARK_MORE_ENGINE) [[ $v == "$HARK_PARITY_ENGINE" ]];;
@@ -60,7 +60,7 @@ for k in ENGINE HARK_MORE_ENGINE HARK_ROUTE_LATENCY_ONLY HARK_MORE_ONLY_GATES HA
  NOTICE_DEPLOY_WORKFLOW) [[ $v == "$h/fixture-codec.yml" || $v == "$t/notice-deploy-workflow.yml" ]];;
  NODE_OPTIONS) [[ $v == "--require=$h/stock-loopback-proxy.cjs" ]];;
  HARK_WINTER_DIAGNOSTIC_FILE) [[ $v == "$p/winter.diag" ]];;
- HARK_WIDTH_EXPECTED_INDEX) [[ $v =~ ^[a-f0-9]{64}$ ]];;
+ HARK_WIDTH_EXPECTED_INDEX|HARK_SG_BASELINE_INDEX) [[ $v =~ ^[a-f0-9]{64}$ ]];;
  WINTER_ONLINE) [[ $v == true || $v == false ]];;
  *) [[ $v == 0 || $v == 1 ]];;
  esac

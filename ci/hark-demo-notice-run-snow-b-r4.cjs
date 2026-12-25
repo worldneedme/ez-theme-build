@@ -190,7 +190,7 @@ async function open(browser, base, opts, imports = false) {
 const OUT=path.join(runner,'hark-notice-ink-evidence');
 assert(process.env.GITHUB_ACTIONS==='true' && process.env.HARK_UI_ONLY==='1');
 assert(!online && !process.env.NOTICE_BASE_URL && !process.env.IMAGE_OUTPUT);
-const source='e576d9ebaa8473ed5166ff199e1a25415aa2b616';
+const source='2afa1e2e92ea78de552cabcb848e5b036c9f4680';
 const defs=[[1440,900],[390,1000]], themes=['light','dark'];
 const sampleIds=['fixture-inherited','fixture-inline','fixture-normal','fixture-dark-panel','fixture-link'];
 const authoredStyles=[null,'color:#fff','color:#1f2937','color:white','color:#075985'];
@@ -451,7 +451,7 @@ async function pair(browser,engine,w,h,theme,pre,post){
  const wide=2*w+24,tall=h+80,c=await browser.newContext({viewport:{width:wide,height:tall},deviceScaleFactor:1,serviceWorkers:'block'});
  try{
   await c.route('**/*',r=>r.abort());const p=await c.newPage(),data=x=>'data:image/png;base64,'+x.toString('base64');
-  await p.setContent('<!doctype html><meta charset=utf-8><style>body{margin:0;background:#e9edf3;font:22px sans-serif;color:#172b4a}.title{height:40px;padding-left:10px;line-height:40px;font-weight:600}.row{display:flex;gap:24px}.label{height:40px;line-height:40px;font-size:20px;padding-left:10px}img{display:block;width:'+w+'px;height:'+h+'px}</style><div class=title>EZ Announcement | synthetic fixture | '+engine+' '+w+'x'+h+' '+theme+'</div><div class=row><section><div class=label>BEFORE: fixed DEMO e576d9eb</div><img src="'+data(pre)+'"></section><section><div class=label>AFTER: local candidate / legible text</div><img src="'+data(post)+'"></section></div>',{waitUntil:'load'});
+  await p.setContent('<!doctype html><meta charset=utf-8><style>body{margin:0;background:#e9edf3;font:22px sans-serif;color:#172b4a}.title{height:40px;padding-left:10px;line-height:40px;font-weight:600}.row{display:flex;gap:24px}.label{height:40px;line-height:40px;font-size:20px;padding-left:10px}img{display:block;width:'+w+'px;height:'+h+'px}</style><div class=title>EZ Announcement | synthetic fixture | '+engine+' '+w+'x'+h+' '+theme+'</div><div class=row><section><div class=label>BEFORE: SG production 54f55ad9</div><img src="'+data(pre)+'"></section><section><div class=label>AFTER: local candidate / legible text</div><img src="'+data(post)+'"></section></div>',{waitUntil:'load'});
   await p.evaluate(()=>Promise.all([...document.images].map(x=>x.decode())));await take(p,[engine,w+'x'+h,theme,'comparison'].join('-'),wide,tall);
  }finally{await c.close()}
 }
@@ -470,6 +470,6 @@ async function pair(browser,engine,w,h,theme,pre,post){
  assert.equal(rows.length,8);
  const names=[];for(const e of ['chromium','webkit'])for(const [w,h] of defs)for(const t of themes)for(const side of ['before','after','comparison'])names.push([e,w+'x'+h,t,side].join('-')+'.png');names.sort();
  assert.deepEqual(fs.readdirSync(OUT).sort(),names);
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:4,deployed:false,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:3,deployed:false,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_NOTICE_INK_PREVIEW rows=8 screenshots=24 synthetic=1 deployed=0 production=0');
 })().catch(e=>{const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';console.error('HARK_NOTICE_BLOCKED '+stage+' '+kind+' '+JSON.stringify(where));process.exitCode=1;});

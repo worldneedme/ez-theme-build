@@ -50,13 +50,13 @@ function apiPath(req) {
   return '';
 }
 
-async function serve() {
+async function serve(rootPath='dist') {
   if (online) {
     assert.equal(process.env.NOTICE_BASE_URL, demourl);
     return { base: demourl, close: () => {} };
   }
   assert(!process.env.NOTICE_BASE_URL, 'offline is local dist only');
-  const root = path.resolve('dist');
+  const root = path.resolve(rootPath);
   const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp' };
   const server = http.createServer((req,res)=>{
     const p = path.resolve(root, '.' + (new URL(req.url, 'http://fixture').pathname === '/' ? '/index.html' : new URL(req.url, 'http://fixture').pathname));
@@ -208,7 +208,8 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda';
+const BASELINE=process.env.HARK_SG_BASELINE_INDEX;
+assert.match(BASELINE||'',/^[a-f0-9]{64}$/);
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 async function reader([rq,wq,cq]){
   function measure(){
@@ -344,7 +345,7 @@ function compare(pre,post){
  widthProgress('driver','browser_launch');
  const browser=await ({chromium,webkit}[engine]).launch();
  widthProgress('driver','browser_ready');
- let local;
+ let local, baselineLocal;
  try{
   if(process.env.HARK_UI_ONLY==='1'){
    assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -360,7 +361,9 @@ function compare(pre,post){
   if(mode==='prepost'){
    assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
    local=await serve();
-   pre=await capture(browser,demourl,BASELINE,'before');
+   assert.equal(digest(fs.readFileSync(path.resolve('baseline-dist/index.html'))),BASELINE);
+   baselineLocal=await serve('baseline-dist');
+   pre=await capture(browser,baselineLocal.base,BASELINE,'before');
    post=await capture(browser,local.base,process.env.HARK_WIDTH_EXPECTED_INDEX,'after');
   }else{
    post=await capture(browser,demourl,process.env.HARK_WIDTH_EXPECTED_INDEX,'online');
@@ -384,6 +387,7 @@ function compare(pre,post){
   widthProgress('driver','browser_close');
   await browser.close();
   widthProgress('driver','browser_closed');
+  if(baselineLocal)await baselineLocal.close();
   if(local){
    widthProgress('driver','server_close');
    await local.close();

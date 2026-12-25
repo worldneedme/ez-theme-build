@@ -69,7 +69,7 @@ for f in p.iterdir():
  if f.suffix=='.png':
   b=f.open('rb').read(24);assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==sizes[f.name]
 r=json.loads((p/'receipt.json').read_text());assert set(r)=={'source','rows','screenshots','synthetic','sourceDiffPaths','deployed','production'}
-assert r['source']=='e576d9ebaa8473ed5166ff199e1a25415aa2b616' and r['screenshots']==24 and r['synthetic'] is True and r['sourceDiffPaths']==4 and r['deployed'] is False and r['production'] is False
+assert r['source']=='2afa1e2e92ea78de552cabcb848e5b036c9f4680' and r['screenshots']==24 and r['synthetic'] is True and r['sourceDiffPaths']==3 and r['deployed'] is False and r['production'] is False
 assert len(r['rows'])==8 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}==pairs
 for x in r['rows']:
  assert set(x)=={'engine','w','h','theme','before','after','stackPath','dashboardPath','themeRoundtrip','closePaths','linkImage','noOverflow','modalBox','headerContrast','darkVisualExact','authoredIntegrity','normalDarkInlineExact','runtimeThemeEvents','runtimeThemeComplete','visibleToggleClicks','visibleToggleReopens'}
