@@ -6,17 +6,18 @@ paths=sys.argv[2:] if partial else sys.argv[1:]
 assert len(paths)==2
 scope_path=Path(paths[0]).parent/'sg-compat/views/compat-scope.json'
 scope=json.loads(scope_path.read_text())
-assert set(scope['index'])=={'old','current','new'}
-assert set(scope['indexBytes'])=={'old','current','new'}
+assert set(scope['index'])=={'old','previous','current','new'}
+assert set(scope['indexBytes'])=={'old','previous','current','new'}
 assert set(scope['css'])=={'current','new'}
-assert type(scope['files']) is int and 357<=scope['files']<=700
+assert type(scope['files']) is int and 424<=scope['files']<=700
 assert all(isinstance(v,str) and re.fullmatch('[a-f0-9]{64}',v) for v in list(scope['index'].values())+list(scope['css'].values()))
 assert all(type(v) is int and 0<v<=131072 for v in scope['indexBytes'].values())
 assert scope['index']['old']=='f65c5abb7bf52a43c84fc8d37d3d478df2eb7731f27982b3b121f4528487e3cf'
-assert scope['index']['current']=='22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6'
+assert scope['index']['previous']=='22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6'
+assert scope['index']['current']=='000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231'
 assert scope['index']['new']!=scope['index']['current']
 assert scope['css']['new']==scope['css']['current']=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
-universe={(s,e,v) for s in ('new','current') for e in ('new','current','old') for v in ('1440x900','390x844')}
+universe={(s,e,v) for s in ('new','current') for e in ('new','current','previous','old') for v in ('1440x900','390x844')}
 phases={'member','guest-login','guest-register','guest-forgot-password'}
 def sha(v):return isinstance(v,str) and bool(re.fullmatch('[a-f0-9]{64}',v))
 def substage(v):return isinstance(v,str) and bool(re.fullmatch('[a-z0-9-]{1,80}',v))
@@ -34,10 +35,10 @@ def shop(r,entry,viewport):
  assert isinstance(r['rows'],list) and sum(r['rows'])==6 and all(type(n) is int and 1<=n<=6 for n in r['rows'])
  assert all(type(r[k]) in (float,int) and 0<r[k]<1000 for k in ('minWidth','maxWidth','minHeight'))
  assert r['minWidth']>=63.85 and r['minHeight']>=43.85 and r['maxWidth']>=r['minWidth']
- if entry=='new':
+ if entry in ('new','current'):
   assert r['checks']==1 and r['inactiveChecks']==0 and r['grid'] is True and r['rows']==[3,3] and r['maxWidth']-r['minWidth']<=1
  else:
-  assert entry=='current' and r['checks']==6 and r['inactiveChecks']==5
+  assert entry=='previous' and r['checks']==6 and r['inactiveChecks']==5
   if viewport=='390x844':assert r['grid'] is True and r['rows']==[3,3] and r['maxWidth']-r['minWidth']<=1
   else:assert viewport=='1440x900' and r['grid'] is False and r['rows']==[4,2]
 for path,engine in zip(paths,('chromium','webkit')):
@@ -71,12 +72,12 @@ for path,engine in zip(paths,('chromium','webkit')):
  subcases=read('HARK_SG_COMPAT_SUBCASE ')
  seen={key(r) for r in rs}
  assert len(rs)==len(seen) and seen<=universe
- if not partial:assert len(rs)==12 and seen==universe
- http_rows=[re.fullmatch(r'HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(new|current) entry=(new|current|old) files=([0-9]+) result=pass',l) for l in lines if l.startswith('HARK_SG_COMPAT_HTTP ')]
+ if not partial:assert len(rs)==16 and seen==universe
+ http_rows=[re.fullmatch(r'HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(new|current) entry=(new|current|previous|old) files=([0-9]+) result=pass',l) for l in lines if l.startswith('HARK_SG_COMPAT_HTTP ')]
  assert all(http_rows)
  http_seen={(m[2],m[3]) for m in http_rows}
  assert len(http_rows)==len(http_seen) and all(m[1]==engine and int(m[4])==scope['files'] for m in http_rows)
- if not partial:assert http_seen=={(s,e) for s in ('new','current') for e in ('new','current','old')}
+ if not partial:assert http_seen=={(s,e) for s in ('new','current') for e in ('new','current','previous','old')}
  lazy=read('HARK_SG_GRID_ROLLBACK ')
  lazy_seen={r['viewport'] for r in lazy}
  assert len(lazy)==len(lazy_seen) and lazy_seen<={'1440x900','390x844'}
@@ -145,5 +146,5 @@ for path,engine in zip(paths,('chromium','webkit')):
   assert len(ctx)==4 and {n['phase'] for n in ctx}==phases and all(n['staticFailures']==n['pageErrors']==n['fixtureErrors']==n['pending']==0 for n in ctx)
   assert r['cancelled']==sum(n['browserCancelled'] for n in ctx)
   print(('HARK_SG_COMPAT_PARTIAL ' if partial else 'HARK_SG_COMPAT_EVIDENCE ')+'engine='+engine+' side='+r['side']+' entry='+r['entry']+' viewport='+r['viewport']+' routes=17 guest=3 max=2 reload=1 assets='+str(r['assets'])+' files='+str(r['httpFiles'])+' shop_checks='+str(r['shop']['checks'] if r['shop'] is not None else -1)+' failures=0 upstreamWrites=0')
- if partial:print('HARK_SG_COMPAT_PARTIAL_COUNT engine='+engine+' pass='+str(len(rs))+' planned=12')
-if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=3 engines=2 viewports=2 rows=24 lazy_rollback=4 warm_cache=4 cold_lazy=4 missing_chunk_negative=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')
+ if partial:print('HARK_SG_COMPAT_PARTIAL_COUNT engine='+engine+' pass='+str(len(rs))+' planned=16')
+if not partial:print('HARK_SG_COMPAT_VERDICT result=pass roots=2 entries=4 engines=2 viewports=2 rows=32 lazy_rollback=4 warm_cache=4 cold_lazy=4 missing_chunk_negative=4 files_per_root='+str(scope['files'])+' production=0 upstreamWrites=0')

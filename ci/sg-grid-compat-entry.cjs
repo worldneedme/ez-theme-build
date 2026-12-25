@@ -228,24 +228,25 @@ async function open(browser, base, opts, imports = false) {
 
 const scopeDir=path.resolve('views'),engine=process.env.HARK_PARITY_ENGINE;
 const scope=JSON.parse(fs.readFileSync(path.join(scopeDir,'compat-scope.json'),'utf8'));
-assert(Number.isSafeInteger(scope.files)&&scope.files>=357&&scope.files<=700);
-assert.deepEqual(Object.keys(scope.index).sort(),['current','new','old']);
-assert.deepEqual(Object.keys(scope.indexBytes).sort(),['current','new','old']);
+assert(Number.isSafeInteger(scope.files)&&scope.files>=424&&scope.files<=700);
+assert.deepEqual(Object.keys(scope.index).sort(),['current','new','old','previous']);
+assert.deepEqual(Object.keys(scope.indexBytes).sort(),['current','new','old','previous']);
 assert.deepEqual(Object.keys(scope.css).sort(),['current','new']);
 for(const d of [...Object.values(scope.index),...Object.values(scope.css)])assert(/^[a-f0-9]{64}$/.test(d));
 for(const n of Object.values(scope.indexBytes))assert(Number.isSafeInteger(n)&&n>0&&n<=131072);
 assert.equal(scope.index.old,'f65c5abb7bf52a43c84fc8d37d3d478df2eb7731f27982b3b121f4528487e3cf');
-assert.equal(scope.index.current,'22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6');
+assert.equal(scope.index.previous,'22919f788608784afca7dd71f81f8a5808b3d8f58949a9ea4baf0164e8bcfbd6');
+assert.equal(scope.index.current,'000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231');
 assert.equal(scope.css.current,'1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c');
 assert.equal(scope.css.new,scope.css.current);
 assert.notEqual(scope.index.current,scope.index.new);
-const modern=entry=>entry==='new'||entry==='current';
+const modern=entry=>entry==='new'||entry==='current'||entry==='previous';
 const cacheProof=JSON.parse(fs.readFileSync(path.join(scopeDir,'CACHE_COMPAT.json'),'utf8'));
-assert.equal(cacheProof.source,'54f55ad9146dbf16a9d2552875ab79fd7452670a');
-for(const e of ['old','current','new'])assert.equal(cacheProof.index[e],scope.index[e]);
-const shopJs=Object.keys(cacheProof.rollback_extra).filter(p=>/^static\/js\/Shop\.[A-Za-z0-9_-]{8,}\.js$/.test(p));
+assert.equal(cacheProof.source,'2afa1e2e92ea78de552cabcb848e5b036c9f4680');
+for(const e of ['old','previous','current','new'])assert.equal(cacheProof.index[e],scope.index[e]);
+const shopJs=Object.keys(cacheProof.candidate_shop).filter(p=>/^static\/js\/Shop\.[A-Za-z0-9_-]{8,}\.js$/.test(p));
 assert.equal(shopJs.length,1);
-const exactShopPath='/'+shopJs[0],exactShopMeta=cacheProof.rollback_extra[shopJs[0]];
+const exactShopPath='/'+shopJs[0],exactShopMeta=cacheProof.candidate_shop[shopJs[0]];
 assert(/^[a-f0-9]{64}$/.test(exactShopMeta.sha256)&&Number.isSafeInteger(exactShopMeta.bytes)&&exactShopMeta.bytes>0);
 const sha=buf=>crypto.createHash('sha256').update(buf).digest('hex');
 const opaqueStorageMessage="Failed to read the 'localStorage' property from 'Window': Access is denied for this document.";
@@ -276,7 +277,7 @@ async function serveCompat(side,entry){
  let root,manifest,file,omitExact=false;
  const verified=new Set(),transports=[];
  const assign=(nextSide,nextEntry)=>{
-  assert(['current','new'].includes(nextSide)&&['old','current','new'].includes(nextEntry));
+  assert(['current','new'].includes(nextSide)&&['old','previous','current','new'].includes(nextEntry));
   root=path.join(scopeDir,nextSide);
   manifest=JSON.parse(fs.readFileSync(path.join(scopeDir,nextSide+'-manifest.json'),'utf8'));
   file=path.join(scopeDir,nextEntry,'index.html');
@@ -663,7 +664,7 @@ async function checkShop(p,entry,prefix='shop-period'){
  stage=prefix+'-aria';assert(r.ariaMatch);
  stage=prefix+'-overflow';assert(!r.overflow);
  stage=prefix+'-touch-size';assert(r.minWidth>=63.85&&r.minHeight>=43.85);
- if(entry==='new'){
+ if(entry==='new'||entry==='current'){
   stage=prefix+'-check';assert(r.checks===1&&r.checkedInactive===0);
   stage=prefix+'-grid';assert(r.grid);
   stage=prefix+'-rows';assert.deepEqual(r.rows,[3,3]);
@@ -1017,7 +1018,7 @@ async function lazyRollback(browser,w,h){
  const browser=await ({chromium,webkit})[engine].launch();let failures=0;
  try{
   stage='init-boundary';try{if(!await proveInitBoundary(browser))failures++}catch(e){fail(e);failures++}
-  for(const side of ['new','current'])for(const entry of ['new','current','old']){
+  for(const side of ['new','current'])for(const entry of ['new','current','previous','old']){
    sideName=side;entryName=entry;sizeName='-';stage='http';let site;
    try{
     site=await serveCompat(side,entry);await verifyAll(site,entry);

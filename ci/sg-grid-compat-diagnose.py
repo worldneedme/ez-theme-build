@@ -14,7 +14,7 @@ log=Path(sys.argv[1])
 assert not log.is_symlink() and log.resolve(strict=True)==runner/('sg-compat-'+engine+'-private.log')
 assert log.is_file() and log.stat().st_size<=16*1024*1024
 sides={'new','current','-'}
-entries={'new','current','old','-'}
+entries={'new','current','previous','old','-'}
 viewports={'1440x900','390x844','-'}
 routes={'dashboard','profile','more','shop','invite','docs','docs-71003','nodes','orders','order-confirm','payment','trafficlog','wallet-deposit','tickets','mobile-tickets','lucky','ios-account'}
 guests={'login','register','forgot-password'}
@@ -70,7 +70,7 @@ for line in log.read_text(errors='replace').splitlines():
     malformed+=1;continue
    failures[(m[2],m[3],m[4],m[5],m[6],m[7])]+=1
   elif line.startswith('HARK_SG_COMPAT_HTTP '):
-   m=re.fullmatch(r'HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(new|current) entry=(new|current|old) files=([0-9]{3}) result=pass',line)
+   m=re.fullmatch(r'HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(new|current) entry=(new|current|previous|old) files=([0-9]{3}) result=pass',line)
    if not m or m[1]!=engine or not 357<=int(m[4])<=700:
     malformed+=1;continue
    http.add((m[2],m[3]))
@@ -131,7 +131,7 @@ for k,phase,counts in net[:12]:
  out.append('HARK_SG_GRID_DIAG_NET '+engine+' '+' '.join(k)+' '+phase+' static/cancel/page/fixture/pending='+','.join(map(str,counts)))
 for k,phase,category,kind,resource,begin,end,pathhash,nums,transport in static[:16]:
  out.append('HARK_SG_GRID_DIAG_STATIC '+engine+' '+' '.join(k)+' '+phase+' '+category+' '+kind+' '+resource+' begin='+begin+' end='+end+' path_sha='+pathhash+' status/known/browser200/unloaded/recheckStatus/sha/mime/bytes/recheckBytes/serverCount/completed/lastStatus/lastBytes/expected='+','.join(map(str,nums))+' transport='+transport)
-for k,phase,actual,counts,nums,rows in shops[:24]:
+for k,phase,actual,counts,nums,rows in shops[:32]:
  mobile=k[2]=='390x844'
  grid=(actual=='new' or mobile)
  expect_rows=(3,3) if grid else (4,2)

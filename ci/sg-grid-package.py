@@ -31,7 +31,7 @@ def html_guard(path):
 root,out,scope_path,tutorial_path=map(Path,sys.argv[1:5])
 source,manifest,index=sys.argv[5:8]
 compat,candidate_view,grid_receipt,compat_receipt=map(Path,sys.argv[8:12])
-must(source=='54f55ad9146dbf16a9d2552875ab79fd7452670a')
+must(source=='2afa1e2e92ea78de552cabcb848e5b036c9f4680')
 must(re.fullmatch('[a-f0-9]{64}',manifest) and re.fullmatch('[a-f0-9]{64}',index))
 must(digest(root/'index.html')==index)
 must(digest(scope_path)=='6e4d669969403cb9e58e3ae202be289121960c063aa5a199566ed7b2ac701be5')
@@ -58,7 +58,7 @@ for f in sorted(root.rglob('*')):
 must(len(picked)==159 and set(ROOT)<=set(picked))
 # Carry only exact verified hashed predecessor files from the tested candidate union.
 c=json.loads(compat.read_text())
-must(c['source']==source and c['current_source']=='304eed04dfa6ab646cf27b639011cab85539c996' and c['index']['new']==index and c['production']==0)
+must(c['source']==source and c['current_source']=='54f55ad9146dbf16a9d2552875ab79fd7452670a' and c['previous_source']=='304eed04dfa6ab646cf27b639011cab85539c996' and c['index']['new']==index and c['production']==0)
 must(c['candidate_original_files']==266 and c['predecessor_only_for_candidate']==len(c['candidate_extra']) and c['root_files']==266+len(c['candidate_extra']))
 hashed=re.compile(r'^static/(?:js|css|img)/[^/]+\.[A-Za-z0-9_-]{8,}\.(?:js|css|webp|png|jpg|jpeg|svg|ico|woff2?|ttf|eot)$')
 for n,v in sorted(c['candidate_extra'].items()):
@@ -72,8 +72,11 @@ must(len(picked)==159+len(c['candidate_extra'])==c['root_files']-107)
 # match the exact tested candidate compatibility root.
 must(all(digest(staged/n)==digest(candidate_view/n) for n in picked))
 g=json.loads(grid_receipt.read_text())
-must(g['source']=='304eed04dfa6ab646cf27b639011cab85539c996' and g['layoutGrid']=='3+3' and len(g['rows'])==20 and g['screenshots']==24 and g['production'] is False and g['deployed'] is False)
-must(compat_receipt.is_file() and compat_receipt.stat().st_size<=10000)
+must(g['source']==source and g['layoutGrid']=='3+3' and len(g['rows'])==20 and g['screenshots']==24 and g['production'] is False and g['deployed'] is False)
+must(compat_receipt.is_file() and compat_receipt.stat().st_size<=16000)
+must(sum(l.startswith('HARK_SG_COMPAT_EVIDENCE ') for l in compat_receipt.read_text().splitlines())==32)
+must(sum(l.startswith('HARK_SG_GRID_ROLLBACK_EVIDENCE ') for l in compat_receipt.read_text().splitlines())==4)
+must(c['live_preflight']['files_per_root']==424 and c['live_preflight']['hashed_count']==282 and c['root_files']==424+c['new_only_for_rollback'])
 
 must(not any(x.startswith(('theme/','Wxqq123/')) or 'demo-overlap' in x for x in picked))
 for p in (staged/'index.html',staged/'landing01.html'):html_guard(p)
@@ -86,13 +89,15 @@ shutil.copyfile(root/'SMOKE_RESULT.txt',out/'SMOKE_RESULT.txt')
 scope=json.loads(scope_path.read_text())
 must(scope['candidate']=='304eed04dfa6ab646cf27b639011cab85539c996')
 scope['baseline_candidate']=scope['candidate'];scope['baseline_scope_sha256']=digest(scope_path)
-scope['candidate']=source;scope['chain'].append(source)
+scope['candidate']=source;scope['chain'].extend(['54f55ad9146dbf16a9d2552875ab79fd7452670a',source])
+scope['approved_demo']='7b7318f5debc84ae59ad3f319092f1d4b35aea87'
+scope['notice_snow']={'live_demo_run':51652698295,'changed_paths':['src/views/dashboard/Dashboard.vue','src/components/common/WinterCardSnow.vue','src/assets/styles/components/_winter-snow.scss'],'production_registration_preserved':True,'period_grid_preserved':True}
 scope['shop_period']={'changed_path':'src/views/shop/Shop.vue','before_blob':'3f064f1801b0c6bd5478c9069f17f02ec42c9144','after_blob':'f4343d0ae904de773f96124fe54a4cc62b7af9dd','additions':4,'deletions':5,'grid':'3+3','selected_check_only':True,'disabled_x_retained':True,'prior_preview_run':51516325772}
 (out/'FEATURE_SCOPE.json').write_text(json.dumps(scope,sort_keys=True)+'\n')
 shutil.copyfile(compat,out/'CACHE_COMPAT.json')
 shutil.copyfile(grid_receipt,out/'GRID_RECEIPT.json')
 shutil.copyfile(compat_receipt,out/'COMPAT_RECEIPT.txt')
 shutil.copyfile(tutorial_path,out/'TUTORIAL_GIT_BLOBS.txt')
-(out/'INFO.txt').write_text(f'source_commit={source}\napproved_demo=e576d9ebaa8473ed5166ff199e1a25415aa2b616\nrun={os.environ["GITHUB_RUN_ID"]}\ncontrol={os.environ["GITHUB_SHA"]}\nmanifest_sha256={manifest}\nindex_sha256={index}\ncompiled_files=412\nfiles={len(picked)}\nproduction=0\n',encoding='ascii')
+(out/'INFO.txt').write_text(f'source_commit={source}\napproved_demo=7b7318f5debc84ae59ad3f319092f1d4b35aea87\nrun={os.environ["GITHUB_RUN_ID"]}\ncontrol={os.environ["GITHUB_SHA"]}\nmanifest_sha256={manifest}\nindex_sha256={index}\ncompiled_files=412\nfiles={len(picked)}\nproduction=0\n',encoding='ascii')
 (out/'TUTORIAL_POLICY.json').write_text(json.dumps({'files':107,'source_git_blob_manifest_sha256':'f10742652b86ed3b19a2bec1a8c3cdb2a1715d91b83282229949aa07d4ede634','sg_existing_sha256_manifest':'357d020c7324dce9858993d1801bb35f4bf0c53f59d953c13e2b665edce6d411','copy_old_root_only':True,'packaged':False},sort_keys=True)+'\n')
-print('HARK_SG_STATIC_ALLOWLIST result=pass base_files=159 packaged_files='+str(len(picked))+' theme_writes=0 tutorial_verified_git_blobs=107 triple_hash_union=1')
+print('HARK_SG_STATIC_ALLOWLIST result=pass base_files=159 packaged_files='+str(len(picked))+' theme_writes=0 tutorial_verified_git_blobs=107 quadruple_hash_union=1')
