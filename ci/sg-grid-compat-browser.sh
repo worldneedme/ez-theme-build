@@ -5,7 +5,7 @@ umask 077
 case "$1" in chromium|webkit) ;; *) exit 78;; esac
 w="$(realpath "$GITHUB_WORKSPACE")";t="$(realpath "$RUNNER_TEMP")"
 p="$t/sg-compat"
-test -d "$p/views/new" && test -d "$p/views/current"
+test -d "$p/views/new" && test -d "$p/views/current" && test -d "$p/views/previous" && test -d "$p/views/old"
 test -f "$w/ci/sg-grid-compat-entry.cjs" && test -d "$t/ez-faq-playwright" && test -f "$t/notice-deploy-workflow.yml"
 image=mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2
 test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" = 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64'

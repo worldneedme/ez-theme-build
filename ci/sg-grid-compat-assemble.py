@@ -107,9 +107,14 @@ def write_root(target,label,base,allhash,locations):
  require(reread==inventory)
  (target/(label+'-manifest.json')).write_text(json.dumps({p:{'sha256':x[0],'bytes':x[1]} for p,x in sorted(reread.items())},sort_keys=True)+'\n')
  return reread
-def assemble(current_dist,new_dist,fixture,target,tutorial,new_index):
- require(re.fullmatch('[a-f0-9]{64}',new_index) and new_index!=OLD_ENTRY and new_index!=NEW_ENTRY)
- current=select_new(current_dist,tutorial,NEW_ENTRY);new=select_new(new_dist,tutorial,new_index)
+E2_ENTRY='000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231'
+E2_LIVE_MANIFEST='916ba1702bee565cadc969e6058e65d743e14725f37d42a7b039b7f5bf6c5ea4'
+E2_ROLLBACK_MANIFEST='ec5deeb550ea6911f68b43d18e9510052fb116c467c04e8258882df0bbe34dc2'
+E2_NGINX='ccf0db705f56d3980c7cb97f35383e1cab4b00a43ee44118d62653b1721617b7'
+CANDIDATE='2afa1e2e92ea78de552cabcb848e5b036c9f4680'
+def assemble(previous_dist,current_dist,new_dist,fixture,target,tutorial,new_index):
+ require(re.fullmatch('[a-f0-9]{64}',new_index) and new_index not in (OLD_ENTRY,NEW_ENTRY,E2_ENTRY))
+ current=select_new(previous_dist,tutorial,NEW_ENTRY);new=select_new(current_dist,tutorial,E2_ENTRY)
  require(fullcanon(current)==BASE_FULL and current['index.html'][1]==6391 and current['css/hark-ios-fade.css'][1]==2365)
  ch={p:v for p,v in current.items() if FILE.fullmatch(p)}
  nh={p:v for p,v in new.items() if FILE.fullmatch(p)}
@@ -134,36 +139,51 @@ def assemble(current_dist,new_dist,fixture,target,tutorial,new_index):
  live_tutorial={p:v for p,v in live_current.items() if p.startswith('theme/metron/img/tutorial/') and p.lower().endswith('.webp')}
  require(len(live_hashed)==215 and fullcanon(live_hashed)=='2b6b4293ae0ad15a9306d0356bc476284a40ccfb07c3fd93768583da7c82cf85')
  require(len(live_tutorial)==107 and fullcanon(live_tutorial)=='e89351069bd24fa263dd2fec6c2f65aec92fbbb34872bdb24fd583382f7591f6')
- # Every non-hashed static/tut path except index is strictly identical. Collision
- # by a hashed basename is reusable only when both digest and size agree.
- require({p:v for p,v in current.items() if p not in ch and p!='index.html'}=={p:v for p,v in new.items() if p not in nh and p!='index.html'})
- allhash=dict(old);unite(allhash,ch);unite(allhash,nh)
- newextra={p:v for p,v in allhash.items() if p not in set(old)|set(ch)}
+ # Reconstruct the exact E2 active and E1 backward-compatible deployment roots.
+ prior=current;ph=ch;current=new;ch=nh
+ new=select_new(new_dist,tutorial,new_index)
+ nh={p:v for p,v in new.items() if FILE.fullmatch(p)}
+ def plain(d,h):return {p:v for p,v in d.items() if p not in h and p!='index.html'}
+ require(len(nh)==124 and all(ch.get(p)==v and nh.get(p)==v for p,v in common.items()))
+ require(plain(prior,ph)==plain(current,ch)==plain(new,nh))
+ livehash=dict(old);unite(livehash,ph);unite(livehash,ch)
+ require(len(livehash)==282 and len(set(ch)-set(old)-set(ph))==67)
+ e2=dict(current);unite(e2,livehash)
+ e1=dict(prior);unite(e1,livehash)
+ require(len(e1)==len(e2)==424 and set(e1)==set(e2))
+ require(fullcanon(e2)==E2_LIVE_MANIFEST and fullcanon(e1)==E2_ROLLBACK_MANIFEST)
+ require({p for p in e2 if e2[p]!=e1[p]}=={'index.html'})
+ allhash=dict(livehash);unite(allhash,nh)
+ newextra={p:v for p,v in allhash.items() if p not in livehash}
  currentextra={p:v for p,v in allhash.items() if p not in nh}
- require(len(newextra)>0 and len(currentextra)>0 and len(allhash)==len(set(old)|set(ch)|set(nh)))
+ require(len(newextra)>0 and len(currentextra)>0 and len(allhash)==len(set(livehash)|set(nh)))
  locations={p:fixture/p for p in old}
- for p in current:
-  if p not in locations:locations[p]=current_dist/p
- for p in new:
-  if p not in locations:locations[p]=new_dist/p
+ for d,dist in ((prior,previous_dist),(current,current_dist),(new,new_dist)):
+  for p in d:
+   if p not in locations:locations[p]=dist/p
  for lbl,dist in [('current',current_dist),('new',new_dist)]:
   locations['@'+lbl+'-index']=dist/'index.html';locations['@'+lbl+'-css']=dist/'css/hark-ios-fade.css'
  require(not target.exists());target.mkdir(mode=0o700)
- # old is entry-only; actual rollback target is a clone of current, not E0.
  (target/'old').mkdir(mode=0o700);shutil.copyfile(fixture/'index.html',target/'old/index.html')
  require(info(target/'old/index.html')==legacy['index.html'])
+ (target/'previous').mkdir(mode=0o700);shutil.copyfile(previous_dist/'index.html',target/'previous/index.html')
+ require(info(target/'previous/index.html')==prior['index.html'])
  views={label:write_root(target,label,base,allhash,locations) for label,base in [('current',current),('new',new)]}
  require(set(views['current'])==set(views['new']) and {k for k in views['new'] if views['new'][k]!=views['current'][k]}=={'index.html'})
- require(len(views['new'])==266+len(currentextra)==357+len(newextra))
- scope={'files':len(views['new']),'index':{'old':OLD_ENTRY,'current':NEW_ENTRY,'new':new_index},'indexBytes':{'old':OLD_INDEX_SIZE,'current':current['index.html'][1],'new':new['index.html'][1]},'css':{'current':NEW_CSS,'new':NEW_CSS}}
+ require(len(views['new'])==266+len(currentextra)==424+len(newextra))
+ scope={'files':len(views['new']),'index':{'old':OLD_ENTRY,'previous':NEW_ENTRY,'current':E2_ENTRY,'new':new_index},'indexBytes':{'old':OLD_INDEX_SIZE,'previous':prior['index.html'][1],'current':current['index.html'][1],'new':new['index.html'][1]},'css':{'current':NEW_CSS,'new':NEW_CSS}}
  (target/'compat-scope.json').write_text(json.dumps(scope,sort_keys=True)+'\n')
- proof={'source':'54f55ad9146dbf16a9d2552875ab79fd7452670a','current_source':'304eed04dfa6ab646cf27b639011cab85539c996','legacy_original_manifest_sha256':LEGACY_FULL,'current_original_manifest_sha256':BASE_FULL,'live_preflight':{'legacy_merged_manifest_sha256':fullcanon(live_legacy),'current_merged_manifest_sha256':fullcanon(live_current),'files_per_root':357,'hashed_count':215,'hashed_manifest_sha256':fullcanon(live_hashed),'tutorial_count':107,'tutorial_manifest_sha256':fullcanon(live_tutorial),'origin_8447_8448_index_sha256':NEW_ENTRY,'nginx_config_sha256':'a797e355391dfecd9ac35ee083f4f7c8c7c82e0c1e9d3e441a05e7c036364106'},
-  'root_files':scope['files'],'candidate_original_files':266,'old_hashed_extra':len(old),'current_hashed':len(ch),'candidate_hashed':len(nh),'hashed_union':len(allhash),'new_only_for_rollback':len(newextra),'predecessor_only_for_candidate':len(currentextra),
-  'index':scope['index'],'index_bytes':scope['indexBytes'],'css':scope['css'],
-  'current_rollback_manifest_sha256':fullcanon(views['current']),'candidate_compat_manifest_sha256':fullcanon(views['new']),
-  'rollback_extra':{p:{'sha256':v[0],'bytes':v[1]} for p,v in sorted(newextra.items())},'candidate_extra':{p:{'sha256':v[0],'bytes':v[1]} for p,v in sorted(currentextra.items())},'production':0}
+ # Bind the exact candidate Shop chunk, even when it is reused by E2, so the
+ # isolated omission negative control always targets an actual E3 module.
+ shops={p:{'sha256':v[0],'bytes':v[1]} for p,v in nh.items() if re.fullmatch(r'static/js/Shop\.[A-Za-z0-9_-]{8,}\.js',p)}
+ require(len(shops)==1)
+ proof={'source':CANDIDATE,'current_source':'54f55ad9146dbf16a9d2552875ab79fd7452670a','previous_source':'304eed04dfa6ab646cf27b639011cab85539c996','legacy_original_manifest_sha256':LEGACY_FULL,'previous_original_manifest_sha256':BASE_FULL,'current_original_manifest_sha256':fullcanon(current),'live_preflight':{'previous_merged_manifest_sha256':E2_ROLLBACK_MANIFEST,'current_merged_manifest_sha256':E2_LIVE_MANIFEST,'files_per_root':424,'hashed_count':282,'hashed_manifest_sha256':fullcanon(livehash),'tutorial_count':107,'tutorial_manifest_sha256':fullcanon(live_tutorial),'origin_8447_8448_index_sha256':E2_ENTRY,'nginx_config_sha256':E2_NGINX},
+ 'root_files':scope['files'],'candidate_original_files':266,'old_hashed_extra':len(old),'previous_hashed':len(ph),'current_hashed':len(ch),'candidate_hashed':len(nh),'hashed_union':len(allhash),'new_only_for_rollback':len(newextra),'predecessor_only_for_candidate':len(currentextra),
+ 'index':scope['index'],'index_bytes':scope['indexBytes'],'css':scope['css'],
+ 'current_rollback_manifest_sha256':fullcanon(views['current']),'candidate_compat_manifest_sha256':fullcanon(views['new']),
+ 'candidate_shop':shops,'rollback_extra':{p:{'sha256':v[0],'bytes':v[1]} for p,v in sorted(newextra.items())},'candidate_extra':{p:{'sha256':v[0],'bytes':v[1]} for p,v in sorted(currentextra.items())},'production':0}
  (target/'CACHE_COMPAT.json').write_text(json.dumps(proof,sort_keys=True)+'\n')
- print('HARK_SG_GRID_COMPAT_MERGE roots=2 entry_docs=3 root_files='+str(scope['files'])+' new_hashes_for_rollback='+str(len(newextra))+' prior_hashes_for_candidate='+str(len(currentextra))+' old_current_verified=1 same_path_collision_identical=1 production=0')
+ print('HARK_SG_GRID_COMPAT_MERGE roots=2 entry_docs=4 root_files='+str(scope['files'])+' new_hashes_for_rollback='+str(len(newextra))+' prior_hashes_for_candidate='+str(len(currentextra))+' old_current_verified=1 same_path_collision_identical=1 production=0')
 if sys.argv[1]=='fetch':fetch(Path(sys.argv[3]),Path(sys.argv[4]))
-elif sys.argv[1]=='assemble':assemble(*map(Path,sys.argv[3:8]),sys.argv[8])
+elif sys.argv[1]=='assemble':assemble(*map(Path,sys.argv[3:9]),sys.argv[9])
 else:raise SystemExit(78)
