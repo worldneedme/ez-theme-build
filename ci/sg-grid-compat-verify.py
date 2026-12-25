@@ -100,7 +100,7 @@ for path,engine in zip(paths,('chromium','webkit')):
   assert type(n['heldPrefetch']) is int and 0<=n['heldPrefetch']<=3
   assert count(n['postSwitch404']) and count(n['serverCompleted404']) and 0<n['serverCompleted404']<=n['postSwitch404']
   assert count(n['expectedDynamicErrors']) and all(n[k]==0 for k in ('preSwitchServerShopRequests','serverResponseBytes','shopMounted','unexpectedStatic','upstreamWrites'))
-  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' warm_cache=1 warm_mode='+str(r['warm']['warmMode'])+' cold_lazy_on_E1=1 held_prefetch='+str(r['cold']['heldPrefetch'])+' cold_server_before=0 cold_server_after='+str(r['cold']['postSwitchServerShopRequests'])+' negative_actual404='+str(n['postSwitch404'])+' negative_completed='+str(n['serverCompleted404'])+' negative_mount=0 both_refresh_E1=1 same_origin=1 network_errors=0 upstreamWrites=0')
+  print('HARK_SG_GRID_ROLLBACK_EVIDENCE engine='+engine+' viewport='+r['viewport']+' warm_cache=1 warm_mode='+str(r['warm']['warmMode'])+' cold_lazy_on_E2=1 held_prefetch='+str(r['cold']['heldPrefetch'])+' cold_server_before=0 cold_server_after='+str(r['cold']['postSwitchServerShopRequests'])+' negative_actual404='+str(n['postSwitch404'])+' negative_completed='+str(n['serverCompleted404'])+' negative_mount=0 both_refresh_E2=1 same_origin=1 network_errors=0 upstreamWrites=0')
  for e in events:
   schema(e,engine);assert e['phase'] in phases
   common={'engine','side','entry','viewport','phase','event'}

@@ -59,10 +59,21 @@ lazy=[]
 lane_fail=[]
 passed=set()
 rollback=set()
+negative=set()
+browser_stages=[]
+entry_locations=[]
 http=set()
 init=collections.Counter()
 malformed=0
 for line in log.read_text(errors='replace').splitlines():
+ m=re.fullmatch(r'HARK_SG_GRID_BROWSER stage=(hosted_scope|engine|view_new|view_current|view_previous|view_old|scope_files|entry_script|playwright|fixture_path|fixture_mode|fixture_sha|image_identity|node_version|host_preflight|container) result=(begin|pass|fail) rc=([0-9]{1,3})',line)
+ if m:
+  browser_stages.append((m[1],m[2],int(m[3])))
+  continue
+ m=re.search(r'/sg-grid-compat-entry\.cjs:(\d{1,5}):(\d{1,5})\b',line)
+ if m:
+  entry_locations.append((int(m[1]),int(m[2])))
+  continue
  try:
   if line.startswith('HARK_SG_COMPAT_FAIL '):
    m=re.fullmatch(r'HARK_SG_COMPAT_FAIL engine=(chromium|webkit) side=([a-z-]+) entry=([a-z-]+) viewport=([0-9x-]+) stage=([a-z0-9-]+) kind=(timeout|assert|type|other) detail=([a-z-]+)',line)
@@ -71,7 +82,7 @@ for line in log.read_text(errors='replace').splitlines():
    failures[(m[2],m[3],m[4],m[5],m[6],m[7])]+=1
   elif line.startswith('HARK_SG_COMPAT_HTTP '):
    m=re.fullmatch(r'HARK_SG_COMPAT_HTTP engine=(chromium|webkit) side=(new|current) entry=(new|current|previous|old) files=([0-9]{3}) result=pass',line)
-   if not m or m[1]!=engine or not 357<=int(m[4])<=700:
+   if not m or m[1]!=engine or not 424<=int(m[4])<=700:
     malformed+=1;continue
    http.add((m[2],m[3]))
   elif line.startswith('HARK_SG_COMPAT '):
@@ -83,7 +94,12 @@ for line in log.read_text(errors='replace').splitlines():
    r=json.loads(line.split(' ',1)[1])
    if not isinstance(r,dict) or r.get('engine')!=engine or r.get('viewport') not in viewports-{'-'}:
     malformed+=1;continue
+   if not all(isinstance(r.get(x),dict) for x in ('warm','cold','negative')):
+    malformed+=1;continue
    rollback.add(r['viewport'])
+   n=r['negative']
+   if type(n.get('postSwitch404')) is int and n['postSwitch404']>0 and type(n.get('serverCompleted404')) is int and 0<n['serverCompleted404']<=n['postSwitch404'] and n.get('shopMounted')==0 and n.get('upstreamWrites')==0:
+    negative.add(r['viewport'])
   elif line.startswith('HARK_SG_COMPAT_NETWORK '):
    r=json.loads(line.split(' ',1)[1])
    fields=('staticFailures','browserCancelled','pageErrors','fixtureErrors','pending')
@@ -103,7 +119,7 @@ for line in log.read_text(errors='replace').splitlines():
    r=json.loads(line.split(' ',1)[1])
    counts=('cards','buttons','active','pressed','disabled','checks','inactiveChecks','xIcons','grid','overflow','ariaMatch','labelMatch')
    nums=('minWidth','maxWidth','minHeight')
-   if not isinstance(r,dict) or not ctx(r) or r.get('phase') not in shop_phases or r.get('actualEntry') not in {'new','current'} or not all(allowed_num(r.get(k),-1,1000) for k in counts) or not all(allowed_float(r.get(k)) for k in nums) or not isinstance(r.get('rows'),list) or len(r['rows'])>6 or not all(allowed_num(x,-1,1000) for x in r['rows']):
+   if not isinstance(r,dict) or not ctx(r) or r.get('phase') not in shop_phases or r.get('actualEntry') not in {'new','current','previous'} or not all(allowed_num(r.get(k),-1,1000) for k in counts) or not all(allowed_float(r.get(k)) for k in nums) or not isinstance(r.get('rows'),list) or len(r['rows'])>6 or not all(allowed_num(x,-1,1000) for x in r['rows']):
     malformed+=1;continue
    shops.append((key(r),r['phase'],r['actualEntry'],tuple(r[k] for k in counts),tuple(r[k] for k in nums),tuple(r['rows'])))
   elif line.startswith('HARK_SG_GRID_LANE_FAIL '):
@@ -124,7 +140,11 @@ for line in log.read_text(errors='replace').splitlines():
  except (ValueError,TypeError,KeyError,OverflowError):
   malformed+=1
 # Compact fixed-vocabulary only. Never emit raw log lines.
-out=['HARK_SG_GRID_DIAG engine='+engine+' http_pass='+str(len(http))+'/6 matrix_pass='+str(len(passed))+'/12 rollback_pass='+str(len(rollback))+'/2 init_pass='+str(init['pass'])+' init_fail='+str(init['fail'])+' failure_events='+str(sum(failures.values()))+' malformed='+str(malformed)]
+out=['HARK_SG_GRID_DIAG engine='+engine+' http_pass='+str(len(http))+'/8 matrix_pass='+str(len(passed))+'/16 rollback_triplets='+str(len(rollback))+'/2 negative_pass='+str(len(negative))+'/2 init_pass='+str(init['pass'])+' init_fail='+str(init['fail'])+' failure_events='+str(sum(failures.values()))+' malformed='+str(malformed)]
+for st,res,rc in browser_stages[:16]:
+ out.append('HARK_SG_GRID_DIAG_STARTUP '+engine+' stage='+st+' result='+res+' rc='+str(rc))
+for line,col in entry_locations[:8]:
+ out.append('HARK_SG_GRID_DIAG_ENTRY_LOCATION '+engine+' line='+str(line)+' column='+str(col))
 for k,n in sorted(failures.items())[:32]:
  out.append('HARK_SG_GRID_DIAG_FAIL '+engine+' '+' '.join(k)+' count='+str(n))
 for k,phase,counts in net[:12]:
@@ -133,15 +153,15 @@ for k,phase,category,kind,resource,begin,end,pathhash,nums,transport in static[:
  out.append('HARK_SG_GRID_DIAG_STATIC '+engine+' '+' '.join(k)+' '+phase+' '+category+' '+kind+' '+resource+' begin='+begin+' end='+end+' path_sha='+pathhash+' status/known/browser200/unloaded/recheckStatus/sha/mime/bytes/recheckBytes/serverCount/completed/lastStatus/lastBytes/expected='+','.join(map(str,nums))+' transport='+transport)
 for k,phase,actual,counts,nums,rows in shops[:32]:
  mobile=k[2]=='390x844'
- grid=(actual=='new' or mobile)
+ grid=(actual in ('new','current') or mobile)
  expect_rows=(3,3) if grid else (4,2)
- if counts[0]!=1 or counts[1]!=6 or counts[2]!=1 or counts[3]!=1 or counts[4]!=0 or counts[7]!=0 or counts[9]!=0 or counts[10]!=1 or counts[11]!=1 or nums[0]<63.85 or nums[2]<43.85 or (actual=='new' and (counts[5]!=1 or counts[6]!=0)) or (actual=='current' and (counts[5]!=6 or counts[6]!=5)) or counts[8]!=int(grid) or rows!=expect_rows or (grid and nums[1]-nums[0]>1):
+ if counts[0]!=1 or counts[1]!=6 or counts[2]!=1 or counts[3]!=1 or counts[4]!=0 or counts[7]!=0 or counts[9]!=0 or counts[10]!=1 or counts[11]!=1 or nums[0]<63.85 or nums[2]<43.85 or (actual in ('new','current') and (counts[5]!=1 or counts[6]!=0)) or (actual=='previous' and (counts[5]!=6 or counts[6]!=5)) or counts[8]!=int(grid) or rows!=expect_rows or (grid and nums[1]-nums[0]>1):
   out.append('HARK_SG_GRID_DIAG_SHOP '+engine+' '+' '.join(k)+' '+phase+' '+actual+' cards/buttons/active/pressed/disabled/checks/inactive/x/grid/overflow/aria/labels='+','.join(map(str,counts))+' widthMin/widthMax/heightMin='+','.join(map(str,nums))+' rows='+','.join(map(str,rows)))
 for viewport,lane,st,kind in lane_fail[:8]:
  out.append('HARK_SG_GRID_DIAG_LANE_FAIL '+engine+' '+viewport+' '+lane+' '+st+' '+kind)
 for viewport,lane,phase,counts in lazy[:16]:
  out.append('HARK_SG_GRID_DIAG_LAZY '+engine+' '+viewport+' '+lane+' '+phase+' index/shop/mounted/held='+','.join(map(str,counts)))
-for k in sorted({(s,e,v) for s in ('new','current') for e in ('new','current','old') for v in ('1440x900','390x844')}-passed):
+for k in sorted({(s,e,v) for s in ('new','current') for e in ('new','current','previous','old') for v in ('1440x900','390x844')}-passed):
  out.append('HARK_SG_GRID_DIAG_MISSING '+engine+' '+' '.join(k))
 length=0
 for x in out:
