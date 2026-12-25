@@ -33,7 +33,7 @@ def manifest(path):
 a,ma=manifest(cur/'dist');b,mb=manifest(src/'dist')
 assert len(a)==len(b)==412
 assert a['css/hark-ios-fade.css']==b['css/hark-ios-fade.css']=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
-assert a['index.html']!=b['index.html']
+assert a['index.html']=='000ff4c7c70220e87338210c6c6c58e37086a8f02fe7afe1300ee7d2248f0231' and a['index.html']!=b['index.html']
 pat=re.compile(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)')
 def logical(k):
  m=pat.fullmatch(k);return ('compiled',m.group(1),m.group(2)) if m else ('stable',k)
