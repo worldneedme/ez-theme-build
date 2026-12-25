@@ -63,6 +63,15 @@ cp -a "$h/." "$route_h/"
 chmod u+w "$route_h"/{paper-winter-inspect,smoke-hark-notice-route,smoke-hark-winter-composition,smoke-demo-oldlayout-calendar}.cjs
 python3 "$ctl/adapt-hark-route.py" "$route_h"
 printf '%s  %s\n' 5acca8013b13704feeaf890daef7e0f14d26449e1434ddab6061f762ae8ce8df "$route_h/smoke-demo-oldlayout-calendar.cjs" aac6f5479e92a915cf85cf77a77437109fbe1d69a9d6f973944cdd7863d5052f "$route_h/smoke-hark-notice-route.cjs" 4d3cac5712c4de6d99cce3a5c0ac0ef77fc6a62aded2802d05122f804bc07c98 "$route_h/smoke-hark-winter-composition.cjs" | sha256sum --strict --status -c
+python3 - "$route_h/smoke-demo-oldlayout-calendar.cjs" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); data=p.read_bytes()
+a=b'/seasonal-pointer-20261210-demo-overlap-r7.js'; b=b'/seasonal-pointer-20261210-sg-tilt-r9.js'
+assert data.count(a)==2 and data.count(b)==0
+p.write_bytes(data.replace(a,b))
+print('HARK_SG_CALENDAR_SCRIPT_IDENTITY_ASSERTIONS exact=2')
+PY
 python3 "$ctl/hark-adapt-classic-snow-b-r4.py" "$route_h"
 run route 1140 smoke-hark-notice-route.cjs
 printf '%s  %s\n' f70b4f8d05a4f0c9abc9cccbfc10f83f82f9dee90816910bc58cd035a4c9cd4b "$ctl/hark-demo-notice-touch-snow-b-r4.py" | sha256sum --strict --status -c
