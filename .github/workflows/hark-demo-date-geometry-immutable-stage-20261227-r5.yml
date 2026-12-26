@@ -1,0 +1,73 @@
+name: Stage sealed Christmas date and geometry immutable candidate only R5
+on:
+  push:
+    branches: [ci/hark-demo-date-geometry-immutable-stage-20261227-r5]
+    paths: [ci/hark-demo-date-geometry-immutable-stage-20261227-r5.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  admission:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' && github.event.repository.private == false &&
+      github.sha == vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_CONTROL_SHA &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_TRIGGER_SHA }}
+          VERIFY_FULL_RECEIPT: '1'
+          GH_READ_TOKEN: ${{ github.token }}
+        run: bash ci/hark-demo-date-geometry-immutable-stage-20261227-r5-admit.sh
+      - name: Confirm fixed DEMO still owns exact prior production target (read-only)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.parse
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+           def redirect_request(self,*args,**kwargs):return None
+          url='https://api.vercel.com/v13/deployments/ez1105-hark-demo.vercel.app?'+urllib.parse.urlencode({'teamId':'team_roW16jzAbMJ9OtqETdQUYhKH'})
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['VERCEL_TOKEN'],'Accept':'application/json','User-Agent':'ez-demo-admission'})
+          with urllib.request.build_opener(NoRedirect()).open(req,timeout=25) as r:
+           assert r.status==200 and r.geturl()==url;obj=json.load(r)
+          assert (obj.get('id') or obj.get('uid'))=='dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk'
+          assert (obj.get('projectId') or (obj.get('project') or {}).get('id'))=='prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+          assert (obj.get('readyState') or obj.get('state'))=='READY' and obj.get('target')=='production'
+          expected={'ezHarkRelease':'b589ac416bfb0d99e1678b9d975646bebc2f87032608e918b65e2ee0e14610ae','ezHarkSource':'7b7318f5debc84ae59ad3f319092f1d4b35aea87','ezHarkDist':'8fd68e2ed752ba9744f5d6f216b2040e9cef9a40','ezHarkManifest':'ad2f0a83509d8093aab85326de9eec431c235caa99f9c2571d2606ec2bd628bc'}
+          assert all((obj.get('meta') or {}).get(k)==v for k,v in expected.items())
+          print('HARK_IMMUTABLE_STAGE_R5_OLD_ADMISSION alias_exact=1 old_provenance=1 alias_write=0')
+          PY
+          python3 ci/hark-fixed-old-anchor-bytes.py "$RUNNER_TEMP/hark-r2-old-admission.json"
+  stage-candidate:
+    needs: admission
+    permissions: {contents: read, actions: read}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-stage-20261227-r5-stage.yml
+    with:
+      dist_branch: '332022b3858d8c9b37f6ff85443a95e5d227ca7a'
+      expected_build_run_id: '51993504788'
+      expected_dist_index_sha: 'a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47'
+      expected_dist_wire_sha: 'b92d63cbb93eac700b6615e9ca9a7ae6cb482155502e46fa39712386ced77f05'
+      blocked_prior_release_key: 'b589ac416bfb0d99e1678b9d975646bebc2f87032608e918b65e2ee0e14610ae'
+      reconcile_since_ms: 1798310700000
+      expected_source_commit: 'de8a5faba80e11a6c713b44f7e5b1cfab2129603'
+      expected_previous_deploy_id: 'dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk'
+      expected_previous_index_sha: '915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2'
+      vercel_project_id: 'prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS'
+      vercel_project_name: 'ez1105-hark-demo'
+      demo_url: 'https://ez1105-hark-demo.vercel.app'
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
