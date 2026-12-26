@@ -1,0 +1,100 @@
+name: Exact real old DEMO single native static arm, no deploy
+on:
+  workflow_call:
+    inputs:
+      engine: {type: string, required: true}
+      arm: {type: string, required: true}
+      old_job: {type: string, required: true}
+    secrets:
+      SOURCE_READ_KEY: {required: true}
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read}
+    env:
+      HARK_PARITY_ENGINE: ${{ inputs.engine }}
+      OLD_SPLIT_ARM: ${{ inputs.arm }}
+      OLD_SPLIT_JOB: ${{ inputs.old_job }}
+    outputs:
+      proof: ${{ steps.run.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: v2-control
+          fetch-depth: 12
+          persist-credentials: false
+      - name: Exact old-arm one-shot scope before read-only key
+        working-directory: v2-control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_FIXED_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_FIXED_R3_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_JOB" == arm && ( "$HARK_PARITY_ENGINE" == chromium || "$HARK_PARITY_ENGINE" == webkit ) ]]
+          case "$OLD_SPLIT_ARM" in global|320-light|390-dark|390-light|1440-light|1440-dark|ordinary) ;; *) exit 78;; esac
+          [[ "$OLD_SPLIT_JOB" == old_${HARK_PARITY_ENGINE}_${OLD_SPLIT_ARM//-/_} ]]
+          bash ci/hark-demo-date-geometry-fixed-release-20261227-r3-guard.sh
+      - name: Verify exact private read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash v2-control/ci/hark-parity-fingerprint.sh
+      - name: Read frozen fixture codec only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read frozen historical synthetic fixture only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify both pinned fixture commits and removed authentication
+        run: |
+          set -euo pipefail
+          [[ "$(git -C v2-proof rev-parse HEAD)" == c3f7cdf13e6921867ebf55c4c3610bd3af82c997 ]]
+          [[ "$(git -C v2-historic rev-parse HEAD)" == 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 ]]
+          for d in v2-control v2-proof v2-historic; do
+            if git -C "$d" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$d" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 78; fi
+          done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.24.0'
+      - name: Provision exact existing OCI and pinned Playwright only
+        timeout-minutes: 9
+        run: bash v2-control/ci/hark-live-oci-prepare-r4.sh
+      - name: Resolve exact native browser engines without product access
+        timeout-minutes: 3
+        run: bash v2-control/ci/hark-fixed-live-oci-r4.sh 90 v2-control/ci/hark-live-oci-resolver-r5.cjs
+      - name: Real old fixed alias single exact arm, no candidate or alias writes
+        id: run
+        timeout-minutes: 5
+        run: bash v2-control/ci/hark-fixed-old-static-one-arm-r3.sh
+      - name: Delete runner-only private fixture material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic"
+          for p in "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic"; do [[ ! -e "$p" && ! -L "$p" ]]; done
+          printf 'HARK_OLD_SPLIT_CLEANUP result=pass alias_write=0\n'
