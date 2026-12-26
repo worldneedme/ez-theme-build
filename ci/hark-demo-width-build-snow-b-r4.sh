@@ -97,4 +97,4 @@ wire=hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(',',':')).enco
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=30b41888af7080c6dff8793ecd0c6e49819456c1 exact_files=413 scoped_six_combined_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f exact_files=413 scoped_six_combined_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"

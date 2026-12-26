@@ -76,5 +76,5 @@ for name,vals,root in [('before',a,sys.argv[1]),('after',b,sys.argv[2])]:
   print('HARK_NOTICE_DEMO_MANIFEST '+digest+' '+vals['index.html']+' wire='+wd)
   assert all(re.fullmatch('[a-f0-9]{64}',x) for x in (digest,vals['index.html'],wd)) and digest!='94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67'
   with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+digest+'\nindex='+vals['index.html']+'\nwire='+wd+'\n')
-print('HARK_NOTICE_BUILD result=pass both=413 source_diff_paths=2 combined_scope=1 prior_notice_readability_preserved=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_NOTICE_BUILD result=pass both=413 source_diff_paths=6 combined_scope=1 prior_notice_readability_preserved=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY

@@ -22,8 +22,8 @@ timeout 480 npm ci --ignore-scripts --no-audit --no-fund >"$t/period-npm-private
 timeout 420 npm run build -- --outDir "$t/shop-period-before" >"$t/period-before-private.log" 2>&1 || fail before
 candidate="$w/.ez-period-candidate"
 python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope
-[[ "$(git -C "$candidate" rev-parse HEAD)" == "30b41888af7080c6dff8793ecd0c6e49819456c1" ]] || fail exact_candidate
-[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "ee1bc542bbf825f4166ef8c40175b803b3b95829" ]] || fail parent
+[[ "$(git -C "$candidate" rev-parse HEAD)" == "dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f" ]] || fail exact_candidate
+[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "30b41888af7080c6dff8793ecd0c6e49819456c1" ]] || fail parent
 git -C "$candidate" ls-tree -r HEAD >"$t/period-candidate-private.log"
 git -C "$src" ls-tree -r HEAD >"$t/period-base-private.log"
 python3 - "$t/period-base-private.log" "$t/period-candidate-private.log" <<'PY'
@@ -88,7 +88,7 @@ assert (am,a['index.html'],aw)==('94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7
 assert bm!=am and all(re.fullmatch('[a-f0-9]{64}',x) for x in (bm,b['index.html'],bw))
 with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+bm+'\nindex='+b['index.html']+'\nwire='+bw+'\n')
 print('HARK_COMBINED_COMPARE_MANIFEST '+bm+' index='+b['index.html']+' wire='+bw)
-print('HARK_DOC_BUILD result=pass both=413 source_diff_paths=2 exact_candidate=1 doc_scope=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_DOC_BUILD result=pass both=413 source_diff_paths=6 exact_candidate=1 doc_scope=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY
 
 python3 - "$w/ci/hark-doc-carousel-fixture-r4.json" "$t/shop-period-before" "$t/shop-period-after" <<'PY'

@@ -61,7 +61,7 @@ import json,pathlib,sys,struct,math
 p=pathlib.Path(sys.argv[1]);assert p.is_dir() and not p.is_symlink()
 r=json.loads((p/'receipt.json').read_text())
 assert set(r)=={'source','candidate','rows','screenshots','synthetic','sourceDiffPaths','oldStripeCases','forcedIOSRows','normalRows','toastDetachedCases','deployed','production'}
-assert r['source']=='7b7318f5debc84ae59ad3f319092f1d4b35aea87' and r['candidate']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['screenshots']==160 and r['synthetic'] is True and r['sourceDiffPaths']==6 and r['oldStripeCases']==8 and r['toastDetachedCases']==80 and r['deployed'] is False and r['production'] is False
+assert r['source']=='7b7318f5debc84ae59ad3f319092f1d4b35aea87' and r['candidate']=='dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f' and r['screenshots']==160 and r['synthetic'] is True and r['sourceDiffPaths']==6 and r['oldStripeCases']==8 and r['toastDetachedCases']==80 and r['deployed'] is False and r['production'] is False
 defs=((1440,900,None),(390,1000,None),(390,1000,0),(390,1000,47),(430,932,59))
 cases={(e,w,h,i,t,s) for e in ('chromium','webkit') for w,h,i in defs for t in ('light','dark') for s in ('top','scrolled')}
 assert len(r['rows'])==40 and {(x['engine'],x['w'],x['h'],x['inset'],x['theme'],x['phase']) for x in r['rows']}==cases

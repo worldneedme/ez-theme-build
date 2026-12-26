@@ -193,7 +193,7 @@ const OUT=path.join(runner,'hark-seam-evidence');
 assert(process.env.GITHUB_ACTIONS==='true' && process.env.HARK_UI_ONLY==='1');
 assert(!online && !process.env.NOTICE_BASE_URL && !process.env.IMAGE_OUTPUT);
 const defs=[[1440,900,null],[390,1000,null],[390,1000,0],[390,1000,47],[430,932,59]], themes=['light','dark'], phases=['top','scrolled'];
-const source='7b7318f5debc84ae59ad3f319092f1d4b35aea87', candidate='30b41888af7080c6dff8793ecd0c6e49819456c1';
+const source='7b7318f5debc84ae59ad3f319092f1d4b35aea87', candidate='dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f';
 const themeHex={light:'#3f6fa6',dark:'#0f1c2e'}, themeRGB={light:[63,111,166],dark:[15,28,46]};
 let stage='start',where={};
 const pngdim=b=>[b.readUInt32BE(16),b.readUInt32BE(20)];
