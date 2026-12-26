@@ -1,0 +1,88 @@
+name: Geometry WebKit runtime diagnostic only — old HTTPS and private exact local ABBA
+on:
+  push:
+    branches: [ci/hark-demo-geometry-oci-diagnostic-20261226]
+    paths: [ci/hark-demo-geometry-oci-diagnostic-20261226.request]
+permissions: {}
+concurrency:
+  group: hark-demo-geometry-diagnostic-one-shot
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' && github.event.repository.private == false &&
+      github.sha == vars.HARK_DEMO_GEOMETRY_OCI_DIAG_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_GEOMETRY_OCI_DIAG_APPROVED_CONTROL_SHA &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 34
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 5, persist-credentials: false}
+      - name: Verify one-shot marker and exact previous failure before any private checkout
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_GEOMETRY_OCI_DIAG_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_GEOMETRY_OCI_DIAG_APPROVED_TRIGGER_SHA }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: bash ci/hark-demo-geometry-oci-diagnostic-admit.sh
+      - name: Verify existing read-only checkout credential fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read immutable verified old fixed distribution
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 8fd68e2ed752ba9744f5d6f216b2040e9cef9a40
+          path: .diag-old
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Read immutable sealed candidate distribution
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .diag-candidate
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Read immutable canonical 413-file proof only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .diag-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Read immutable synthetic codec fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .diag-fixture
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Verify exact distributions and provision pinned preinstalled browser OCI
+        run: bash ci/hark-demo-geometry-oci-diagnostic-prepare.sh
+      - name: Old real HTTPS versus separated local ABBA diagnostics — no alias or deployment writes
+        run: bash ci/hark-demo-geometry-oci-diagnostic-run.sh
+      - name: Remove private inputs and diagnostics raw logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- .diag-old .diag-candidate .diag-proof .diag-fixture "$RUNNER_TEMP/hark-cold-oci-diagnostic"
+          for p in .diag-old .diag-candidate .diag-proof .diag-fixture "$RUNNER_TEMP/hark-cold-oci-diagnostic"; do [[ ! -e "$p" && ! -L "$p" ]]; done
+          printf 'HARK_COLD_DIAG_CLEANUP pass=1 deployment=0 production=0\n'
