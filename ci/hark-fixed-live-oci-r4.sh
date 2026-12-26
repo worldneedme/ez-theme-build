@@ -9,7 +9,7 @@ case "$script" in
  "$t"/hark-sleigh-baseline.cjs|"$t"/hark-sleigh-early.cjs|"$t"/hark-sleigh-live.cjs|\
  "$t"/v2-online-harness/smoke-hark-notice-route.cjs|"$t"/v2-online-harness/smoke-hark-real-announcement-recovery4.cjs|\
  "$t"/v2-online-harness/smoke-hark-winter-composition.cjs|"$t"/v2-online-harness/smoke-demo-oldlayout-calendar.cjs|\
- "$w"/v2-control/ci/hark-static-browser-ready-r3.cjs|"$w"/v2-control/ci/hark-full-micro.cjs|\
+ "$w"/v2-control/ci/hark-static-browser-ready-r3.cjs|"$w"/v2-control/ci/hark-live-oci-resolver-r5.cjs|"$w"/v2-control/ci/hark-full-micro.cjs|\
  "$w"/v2-control/ci/hark-demo-width-matrix-snow-b-r4.cjs|"$w"/v2-control/ci/hark-demo-snow-live-notice-release.cjs|\
  "$w"/v2-control/ci/hark-demo-snow-live-shop-release.cjs|"$w"/v2-control/ci/hark-snow-b-live-run.cjs|\
  "$w"/v2-control/ci/hark-combined-topbar-live.cjs|"$w"/v2-control/ci/hark-combined-doc-live.cjs|\
