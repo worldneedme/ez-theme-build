@@ -1,0 +1,90 @@
+name: Hark background seam comparison only, no deploy
+on:
+  push:
+    branches: [ci/hark-bg-seam-preview-20261226-r2]
+    paths: [ci/hark-bg-seam-preview-r2.request]
+permissions: {}
+jobs:
+  screenshot:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_BG_SEAM_PREVIEW_R2_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_BG_SEAM_PREVIEW_R2_TRIGGER_SHA }}
+        run: bash ci/hark-bg-seam-admit-r2.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact parent source, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 2afa1e2e92ea78de552cabcb848e5b036c9f4680
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 7d7f5f0e540f930f25f39d2f374b56235c144cc1
+          path: .ez-period-candidate
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build before and after on Actions only
+        run: bash ci/hark-bg-seam-build-r2.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-bg-seam-oci-r2.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-bg-seam-oci-r2.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-bg-seam-oci-r2.sh cleanup
+      - name: Upload allowlisted PNG and numeric receipt only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-bg-seam-synthetic-preview-r2-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-seam-evidence/*.png
+            ${{ runner.temp }}/hark-seam-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-seam-evidence"
