@@ -1,0 +1,15 @@
+spec=hark-demo-geometry-oci-diagnostic-20261226-r2
+mode=diagnostic-only
+old_deploy=dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk
+old_dist=8fd68e2ed752ba9744f5d6f216b2040e9cef9a40
+candidate_deploy=dpl_4W2GPP3uPEMuvT4fXmhBtrgBFSBQ
+candidate_dist=693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+candidate_access=protected_no_browser
+old_https=3
+local_ABBA=4
+gate_ms=2500
+consecutive_frames=6
+geometry_tolerance_px=.2
+previous_run=51960098334
+deployment=0
+production=0
