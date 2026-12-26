@@ -1,0 +1,11 @@
+spec=hark-demo-candidate-transport-diagnostic-20261227-r1
+mode=anonymous-native-h1-transport-diagnostic
+candidate=dpl_4C4B6MqFG5nG5nJ6y9cbY4DdJR2j
+candidate_host=ez1105-hark-demo-oplh2rowy-tw02.vercel.app
+prior_run=52014596190
+prior_trigger=b91d7ffef5ac770411611b3b3194044f9d3827cb
+token=0
+private_fixture=0
+settings_write=0
+alias_write=0
+production=0
