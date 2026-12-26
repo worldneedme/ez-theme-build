@@ -1,0 +1,36 @@
+name: Exact anonymous full Chromium policy transport diagnostic R3
+on:
+  push:
+    branches: [ci/hark-demo-candidate-chromium-policy-diagnostic-20261227-r3]
+    paths: [ci/hark-demo-candidate-chromium-policy-diagnostic-20261227-r3.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    name: chromium-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact diagnostic-only one-shot control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_CANDIDATE_CHROMIUM_POLICY_DIAGNOSTIC_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_CANDIDATE_CHROMIUM_POLICY_DIAGNOSTIC_R3_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-candidate-chromium-policy-diagnostic-20261227-r3-guard.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Provision exact same pinned public browser OCI and Node dependency
+        timeout-minutes: 9
+        run: bash ci/hark-live-oci-prepare-r4.sh
+      - name: Anonymous exact candidate protected native transport, no access rule or alias
+        timeout-minutes: 3
+        env:
+          ENGINE: chromium
+        run: bash ci/hark-chromium-policy-diag-run-r3.sh "$ENGINE"
