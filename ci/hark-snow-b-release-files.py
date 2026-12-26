@@ -24,13 +24,13 @@ def key(n):
     return ('compiled',m[1],m[2]) if m else ('stable',n)
 assert collections.Counter(key(k) for k in actual)==collections.Counter(key(k) for k in expected)
 patch='css/hark-ios-fade.css'
-assert actual["index.html"]=="b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb"
+assert actual["index.html"]=="a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47"
 assert actual[patch]=='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c'
 changed={'landing01.html':'36169506449312ac94932d0c923bfe4c24768c850dd9ab5c84def0038d9977f8','seasonal-pointer-20261210-demo-overlap-r7.js':'1a952acc5f2ab978e40bdd9f829bf92a4e6d8cdc27e6bbe621bf0afd2d8d58fe'}
 assert all(actual.get(n)==sha for n,sha in changed.items())
 assert all(actual.get(n)==s for n,s in expected.items() if key(n)[0]=='stable' and n not in ({patch,'index.html'}|set(changed)))
 manifest=sha(''.join(digest+'  ./'+name+'\n' for name,digest in sorted(actual.items())).encode())
-assert manifest=='1c422f0114524765e31baae47a585d662b00dbf7c12407bac908b88599fe46cd'
+assert manifest=='de9221699e8b592e23cb4bdabcc37af5b14e104e75833e2f1f44cf9768f63fcd'
 exclude={'theme/Wxqq123/password.php','Wxqq123/pass.php'}
 archives=('.zip','.rar','.7z','.tar.gz')
 rows=[]
@@ -43,7 +43,7 @@ for path in sorted(files.values()):
     rows.append([rel,actual[rel],path.stat().st_size])
 assert len(rows)==409
 wire=sha(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))
-assert wire=='eaf0cb4d1b7e5297e7bc80dcef561add204d67f20a9f1eb8ef166c2ee31fec70'
+assert wire=='b92d63cbb93eac700b6615e9ca9a7ae6cb482155502e46fa39712386ced77f05'
 if len(sys.argv)==5: print(wire)
 else: print('HARK_SCREEN_EDGE_RELEASE_BYTES result=pass exact_files=413 manifest='+manifest+' wire_files=409 wire='+wire)
 

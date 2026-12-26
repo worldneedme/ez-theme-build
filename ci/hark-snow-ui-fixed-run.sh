@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb && $(node --version) == v22.24.0 ]]
+[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47 && $(node --version) == v22.24.0 ]]
 ctl=$(realpath -- "$GITHUB_WORKSPACE/v2-control/ci")
 [[ $ctl == "$GITHUB_WORKSPACE/v2-control/ci" ]]
 printf '%s  %s\n' 27b3243f8b8fe11c010da640d6758c3112121b72820b1c661e13803752ecea4b "$ctl/hark-demo-width-matrix-snow-b-r4.cjs" 211339ab5e6f340a50a266721afafde390d32ea5f76b5ba66546f09cb82e3104 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c

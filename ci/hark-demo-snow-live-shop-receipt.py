@@ -6,7 +6,7 @@ for f in p.iterdir():
  assert f.is_file() and not f.is_symlink() and f.stat().st_size<=8388608
  if f.suffix=='.png': assert f.open('rb').read(8)==b'\x89PNG\r\n\x1a\n'
 r=json.loads((p/'receipt.json').read_text());assert set(r)=={'source','rows','screenshots','synthetic','candidateScopePaths','candidate','comparisonBaseline','layoutGrid','deployed','production'}
-assert r['source']=='e576d9ebaa8473ed5166ff199e1a25415aa2b616' and r['screenshots']==24 and r['synthetic'] is True and r['candidateScopePaths']==6 and r['candidate']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['comparisonBaseline']=='historical-e576d9eb' and r['layoutGrid']=='3+3' and r['deployed'] is True and r['production'] is False
+assert r['source']=='e576d9ebaa8473ed5166ff199e1a25415aa2b616' and r['screenshots']==24 and r['synthetic'] is True and r['candidateScopePaths']==4 and r['candidate']=='de8a5faba80e11a6c713b44f7e5b1cfab2129603' and r['comparisonBaseline']=='historical-e576d9eb' and r['layoutGrid']=='3+3' and r['deployed'] is True and r['production'] is False
 assert len(r['rows'])==20
 assert {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}=={(e,w,h,t) for e in ('chromium','webkit') for w,h in ((1440,900),(390,1000),(320,1000),(768,1024),(769,1024)) for t in ('light','dark')}
 for row in r['rows']:
