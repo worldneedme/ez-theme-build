@@ -1,0 +1,633 @@
+name: Hark WebKit route and geometry diagnostic R1, no deploy
+on:
+  push:
+    branches: [ci/hark-demo-webkit-diagnostic-20261227-r1]
+    paths: [ci/hark-demo-webkit-diagnostic-r1.request]
+permissions: {}
+jobs:
+  admission:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-demo-webkit-diagnostic.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  geometry_webkit_old_normal:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: old
+      HARK_GEOMETRY_MODE: normal
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Verify exact sealed old geometry negative control, no product build
+        id: build
+        run: bash ci/hark-geometry-old-prepare.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Deterministic bounded host readiness before browser, no product warmup
+        run: timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
+      - name: Native transform and geometry regression, strict old negative control and candidate
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-geometry-regression-oci-webkit-split.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_webkit_candidate_normal:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: normal
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior and candidate bytes
+        id: build
+        run: bash ci/hark-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Deterministic bounded host readiness before browser, no product warmup
+        run: timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
+      - name: Native transform and geometry regression, strict old negative control and candidate
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-geometry-regression-oci-webkit-split.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_webkit_old_reduced:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: old
+      HARK_GEOMETRY_MODE: cold-reduced
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Verify exact sealed old geometry negative control, no product build
+        id: build
+        run: bash ci/hark-geometry-old-prepare.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Deterministic bounded host readiness before browser, no product warmup
+        run: timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
+      - name: Native transform and geometry regression, strict old negative control and candidate
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-geometry-regression-oci-webkit-split.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_webkit_candidate_reduced:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: cold-reduced
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior and candidate bytes
+        id: build
+        run: bash ci/hark-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Deterministic bounded host readiness before browser, no product warmup
+        run: timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
+      - name: Native transform and geometry regression, strict old negative control and candidate
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-geometry-regression-oci-webkit-split.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  theme_route_old:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: old
+      HARK_GEOMETRY_MODE: normal
+      HARK_THEME_ROUTE_LANE: old
+      GATE_START: ${{ needs.admission.outputs.start }}
+      GATE_END: ${{ needs.admission.outputs.end }}
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify exact sealed old geometry negative control, no product build
+        id: build
+        run: bash ci/hark-geometry-old-prepare.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Exact ordered WebKit route, passive theme diagnostic without retries
+        env:
+          HARK_THEME_ROUTE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-theme-route-diagnostic-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  theme_route_candidate:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: normal
+      HARK_THEME_ROUTE_LANE: candidate
+      GATE_START: ${{ needs.admission.outputs.start }}
+      GATE_END: ${{ needs.admission.outputs.end }}
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_WEBKIT_DIAG_R1_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-webkit-diagnostic.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build candidate once on this isolated runner, prove exact prior and candidate bytes
+        id: build
+        run: bash ci/hark-geometry-single-candidate-build.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Exact ordered WebKit route, passive theme diagnostic without retries
+        env:
+          HARK_THEME_ROUTE_INDEX: ${{ steps.build.outputs.index }}
+        run: bash ci/hark-theme-route-diagnostic-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  diagnostic_summary:
+    if: ${{ always() }}
+    needs: [admission, geometry_webkit_old_normal, geometry_webkit_candidate_normal, geometry_webkit_old_reduced, geometry_webkit_candidate_reduced, theme_route_old, theme_route_candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - env:
+          ADMIT_RESULT: ${{ needs.admission.result }}
+          GEOMETRY_WEBKIT_OLD_NORMAL_RESULT: ${{ needs.geometry_webkit_old_normal.result }}
+          GEOMETRY_WEBKIT_OLD_NORMAL_MANIFEST: ${{ needs.geometry_webkit_old_normal.outputs.manifest }}
+          GEOMETRY_WEBKIT_OLD_NORMAL_INDEX: ${{ needs.geometry_webkit_old_normal.outputs.index }}
+          GEOMETRY_WEBKIT_OLD_NORMAL_WIRE: ${{ needs.geometry_webkit_old_normal.outputs.wire }}
+          GEOMETRY_WEBKIT_CANDIDATE_NORMAL_RESULT: ${{ needs.geometry_webkit_candidate_normal.result }}
+          GEOMETRY_WEBKIT_CANDIDATE_NORMAL_MANIFEST: ${{ needs.geometry_webkit_candidate_normal.outputs.manifest }}
+          GEOMETRY_WEBKIT_CANDIDATE_NORMAL_INDEX: ${{ needs.geometry_webkit_candidate_normal.outputs.index }}
+          GEOMETRY_WEBKIT_CANDIDATE_NORMAL_WIRE: ${{ needs.geometry_webkit_candidate_normal.outputs.wire }}
+          GEOMETRY_WEBKIT_OLD_REDUCED_RESULT: ${{ needs.geometry_webkit_old_reduced.result }}
+          GEOMETRY_WEBKIT_OLD_REDUCED_MANIFEST: ${{ needs.geometry_webkit_old_reduced.outputs.manifest }}
+          GEOMETRY_WEBKIT_OLD_REDUCED_INDEX: ${{ needs.geometry_webkit_old_reduced.outputs.index }}
+          GEOMETRY_WEBKIT_OLD_REDUCED_WIRE: ${{ needs.geometry_webkit_old_reduced.outputs.wire }}
+          GEOMETRY_WEBKIT_CANDIDATE_REDUCED_RESULT: ${{ needs.geometry_webkit_candidate_reduced.result }}
+          GEOMETRY_WEBKIT_CANDIDATE_REDUCED_MANIFEST: ${{ needs.geometry_webkit_candidate_reduced.outputs.manifest }}
+          GEOMETRY_WEBKIT_CANDIDATE_REDUCED_INDEX: ${{ needs.geometry_webkit_candidate_reduced.outputs.index }}
+          GEOMETRY_WEBKIT_CANDIDATE_REDUCED_WIRE: ${{ needs.geometry_webkit_candidate_reduced.outputs.wire }}
+          THEME_ROUTE_OLD_RESULT: ${{ needs.theme_route_old.result }}
+          THEME_ROUTE_OLD_MANIFEST: ${{ needs.theme_route_old.outputs.manifest }}
+          THEME_ROUTE_OLD_INDEX: ${{ needs.theme_route_old.outputs.index }}
+          THEME_ROUTE_OLD_WIRE: ${{ needs.theme_route_old.outputs.wire }}
+          THEME_ROUTE_CANDIDATE_RESULT: ${{ needs.theme_route_candidate.result }}
+          THEME_ROUTE_CANDIDATE_MANIFEST: ${{ needs.theme_route_candidate.outputs.manifest }}
+          THEME_ROUTE_CANDIDATE_INDEX: ${{ needs.theme_route_candidate.outputs.index }}
+          THEME_ROUTE_CANDIDATE_WIRE: ${{ needs.theme_route_candidate.outputs.wire }}
+        run: python3 ci/hark-webkit-diagnostic-summary.py
