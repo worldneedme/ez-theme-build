@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-[[ $# == 2 && $1 =~ ^[0-9]{1,4}$ && $1 -ge 30 && $1 -le 1200 ]]
+[[ $# == 2 && $1 =~ ^[0-9]{1,4}$ && $1 -ge 1 && $1 -le 1200 ]]
 sec=$1; script="$(realpath -- "$2")"; base="$(basename "$script")"; w="$GITHUB_WORKSPACE"; t="$RUNNER_TEMP"
 [[ -f "$script" && ! -L "$2" ]]
 case "$script" in
@@ -16,6 +16,12 @@ case "$script" in
  "$w"/notice-ci/ci/smoke-hark-qr-focus-pressure.cjs|/tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs) ;;
  *) echo 'HARK_OCI_SCOPE rejected_script'; exit 78;;
 esac
+if [[ -v HARK_STATIC_ARM ]];then
+ case "$base" in hark-sleigh-baseline.cjs|hark-sleigh-early.cjs|hark-sleigh-live.cjs) ;;*) exit 78;;esac
+ case "$HARK_STATIC_ARM" in global|320-light|390-dark|390-light|1440-light|1440-dark|ordinary) ;;*) exit 78;;esac
+else
+ ((sec>=30))
+fi
 image='mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2'
 [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]]
 nodebin=$(readlink -f "$(command -v node)"); [[ -x "$nodebin" && "$("$nodebin" --version)" == v22.24.0 ]]
@@ -59,10 +65,11 @@ if [[ -v NOTICE_DEPLOY_WORKFLOW ]];then
  esac
  args+=(--env "NOTICE_DEPLOY_WORKFLOW=$codec")
 fi
-for k in ENGINE HARK_PARITY_ENGINE HARK_MORE_ENGINE HARK_DOC_ENGINE NOTICE_ONLINE NOTICE_BASELINE HARK_ROUTE_LATENCY_ONLY WINTER_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY HARK_WIDTH_EXPECTED_INDEX EXPECTED_COMBINED_INDEX_SHA NOTICE_BASE_URL DEMO_URL DEPLOY_ID QR_LOCAL_ROUNDS QR_LOCAL_EXPECT_PATCH QR_LOCAL_CASE; do
+for k in ENGINE HARK_PARITY_ENGINE HARK_MORE_ENGINE HARK_DOC_ENGINE HARK_STATIC_ARM NOTICE_ONLINE NOTICE_BASELINE HARK_ROUTE_LATENCY_ONLY WINTER_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY HARK_WIDTH_EXPECTED_INDEX EXPECTED_COMBINED_INDEX_SHA NOTICE_BASE_URL DEMO_URL DEPLOY_ID QR_LOCAL_ROUNDS QR_LOCAL_EXPECT_PATCH QR_LOCAL_CASE; do
  [[ -v "$k" ]] || continue; v="${!k}"
  case "$k" in
   ENGINE|HARK_PARITY_ENGINE|HARK_MORE_ENGINE|HARK_DOC_ENGINE) [[ "$v" == chromium || "$v" == webkit ]] ;;
+  HARK_STATIC_ARM) case "$v" in global|320-light|390-dark|390-light|1440-light|1440-dark|ordinary) ;;*) exit 78;;esac ;;
   NOTICE_BASE_URL|DEMO_URL) [[ "$v" == https://ez1105-hark-demo.vercel.app ]] ;;
   HARK_WIDTH_EXPECTED_INDEX|EXPECTED_COMBINED_INDEX_SHA) [[ "$v" == b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb ]] ;;
   DEPLOY_ID) [[ "$v" == dpl_4W2GPP3uPEMuvT4fXmhBtrgBFSBQ ]] ;;
