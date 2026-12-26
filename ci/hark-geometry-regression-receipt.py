@@ -3,7 +3,7 @@ import json,sys,re,math
 p,engine,lane,mode,rc=sys.argv[1:];rc=int(rc)
 assert engine in ('chromium','webkit') and lane in ('old','candidate') and mode in ('normal','cold-reduced')
 path=Path(p);assert path.is_file() and not path.is_symlink() and path.stat().st_size<=4*1024*1024
-allowed={'old','candidate','normal','cold-reduced','chromium','webkit','cold','seed','transition-frame','transition-result','route-reentry','cleanup-reentry','arm-pass','other','parse','frame-deadline','deadline','board','card','body','visible','block','relative','static','transitionrun','transitionstart','transitionend','transitioncancel','aligned','expected_stale','bad_transition_start','setup_deadline','identity_or_art','missing_real_cancel','missing_real_end'}
+allowed={'old','candidate','normal','cold-reduced','chromium','webkit','cold','seed','transition-frame','transition-result','route-reentry','cleanup-reentry','listener-lifecycle','add','remove','arm-pass','other','parse','frame-deadline','deadline','board','card','body','visible','block','relative','static','transitionrun','transitionstart','transitionend','transitioncancel','aligned','expected_stale','bad_transition_start','setup_deadline','identity_or_art','missing_real_cancel','missing_real_end'}
 def clean(x,depth=0):
  assert depth<24
  if x is None or type(x) is bool:return x
@@ -48,4 +48,13 @@ if rc==0:
  if lane=='candidate':
   assert phase('cold')[0]['passed']==1 and len(phase('route-reentry'))==1 and phase('route-reentry')[0]['passed']==1
   assert len(phase('cleanup-reentry'))==1 and phase('cleanup-reentry')[0]['oldDetached'] and phase('cleanup-reentry')[0]['newCard']
+  assert len(phase('listener-lifecycle'))==1
+  ll=phase('listener-lifecycle')[0];assert ll['passed'] and ll['restored'] and ll['errors']==0 and len(ll['pairs'])==2
+  one,two=ll['pairs'];assert one['callback']!=two['callback']
+  for x in (one,two):
+   a=[e for e in ll['rows'] if e['kind']=='add' and e['target']==x['target'] and e['callback']==x['callback'] and not e['capture']]
+   assert len(a)==2 and {e['type'] for e in a}=={'transitionend','transitioncancel'}
+  a=[e for e in ll['rows'] if e['kind']=='remove' and e['target']==one['target'] and e['callback']==one['callback'] and not e['capture']]
+  assert len(a)==2 and {e['type'] for e in a}=={'transitionend','transitioncancel'}
+  assert not any(e['kind']=='remove' and e['target']==two['target'] and e['callback']==two['callback'] for e in ll['rows'])
 print('HARK_GEOMETRY_ARM_RECEIPT engine=%s lane=%s mode=%s rc=%d rows=%d deployment=0 production=0'%(engine,lane,mode,rc,len(data)))

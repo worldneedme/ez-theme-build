@@ -134,6 +134,57 @@
       await runCold(p,'route-reentry');
       const newCard=await p.locator('.dashboard-container .welcome-card').elementHandle();assert(newCard);assert.equal(await newCard.evaluate(n=>n===window.__harkGeometryControl?.card),false);
       report('cleanup-reentry',{oldDetached:true,newCard:true});
+
+      // Independent lifecycle instrumentation only after the original cold and first natural reentry gates.
+      // Preserve actual EventTarget behavior, record numeric IDs of real own-wrapper registrations, restore exact descriptors.
+      await p.evaluate(()=>{
+        const proto=EventTarget.prototype,ad=Object.getOwnPropertyDescriptor(proto,'addEventListener'),rd=Object.getOwnPropertyDescriptor(proto,'removeEventListener');
+        const ids=new WeakMap();let next=0;const rows=[];let errors=0;
+        const id=x=>{if(!ids.has(x))ids.set(x,++next);return ids.get(x)};
+        const record=(kind,target,args)=>{
+          try{const [type,cb,opt]=args;if((type!=='transitionend'&&type!=='transitioncancel')||!(target instanceof Element)||!target.classList.contains('view-wrapper')||!cb||!['object','function'].includes(typeof cb))return;
+          if(rows.length>=128){errors++;return;}
+          rows.push({kind,target:id(target),callback:id(cb),type,capture:typeof opt==='boolean'?opt:!!opt?.capture,stamp:performance.now()});
+          }catch{errors++}
+        };
+        const add=function(...args){const result=Reflect.apply(ad.value,this,args);record('add',this,args);return result};
+        const rem=function(...args){const result=Reflect.apply(rd.value,this,args);record('remove',this,args);return result};
+        Object.defineProperty(proto,'addEventListener',{...ad,value:add});Object.defineProperty(proto,'removeEventListener',{...rd,value:rem});
+        window.__harkLifecycle={rows,id,errorCount:()=>errors,restore:()=>{Object.defineProperty(proto,'addEventListener',ad);Object.defineProperty(proto,'removeEventListener',rd);return proto.addEventListener===ad.value&&proto.removeEventListener===rd.value}};
+      });
+      let lifecycleFailed=false,pairs=[];
+      const navigate=async(route)=>{await p.evaluate(r=>{location.hash='#/'+r},route);await p.waitForURL(new RegExp('#/'+route+'(?:\\?|$)'));};
+      const leave=async()=>{await navigate('profile');await p.locator('.dashboard-container .welcome-card').waitFor({state:'detached',timeout:7000})};
+      const enterPair=async()=>{
+        await navigate('dashboard');
+        const h=await p.waitForFunction(()=>{
+          const l=window.__harkLifecycle,card=document.querySelector('.dashboard-container .welcome-card'),w=card?.closest('.view-wrapper');
+          if(!w||l.errorCount())return false;
+          const target=l.id(w),adds=l.rows.filter(x=>x.kind==='add'&&x.target===target&&!x.capture);
+          const callbacks=[...new Set(adds.filter(x=>x.type==='transitionend').map(x=>x.callback))].filter(cb=>adds.some(x=>x.type==='transitioncancel'&&x.callback===cb));
+          const current=callbacks.filter(cb=>!l.rows.some(x=>x.kind==='remove'&&x.target===target&&x.callback===cb&&(x.type==='transitionend'||x.type==='transitioncancel')));
+          if(current.length!==1)return false;
+          const callback=current[0],exact=adds.filter(x=>x.callback===callback);if(exact.length!==2)return false;
+          return {target,callback};
+        },undefined,{timeout:7000});
+        return await h.jsonValue();
+      };
+      try{
+        await leave();
+        const first=await enterPair();pairs.push(first);
+        await leave();
+        await p.waitForFunction(({target,callback})=>{
+          const l=window.__harkLifecycle,r=l.rows.filter(x=>x.kind==='remove'&&x.target===target&&x.callback===callback&&!x.capture);
+          return !l.errorCount()&&r.length===2&&r.some(x=>x.type==='transitionend')&&r.some(x=>x.type==='transitioncancel');
+        },first,{timeout:7000});
+        const second=await enterPair();pairs.push(second);
+        assert(first.callback!==second.callback,'listener callback must be rebound after detach');
+      }catch(e){lifecycleFailed=true;throw e}
+      finally{
+        const ledger=await p.evaluate(()=>{const l=window.__harkLifecycle;return {rows:l.rows,errors:l.errorCount(),restored:l.restore()}});report('listener-lifecycle',{...ledger,pairs,passed:!lifecycleFailed});
+        assert(ledger.restored&&ledger.errors===0);
+      }
+
     }
     report('arm-pass',{negative:lane==='old',controlled:1,routeReentry:lane==='candidate',coldPassed,gateMs:2500,consecutive:6,tolerance:.2});
   }finally{await ctx.close();}
