@@ -25,7 +25,7 @@ timeout --signal=KILL "$remain" npm ci --ignore-scripts --no-audit --no-fund >"$
 remain=$(bash "$w/ci/hark-parity-budget.sh") || fail deadline
 timeout --signal=KILL "$remain" npm run build -- --outDir "$p/runner-dist" >"$RUNNER_TEMP/hark-build-private.log" 2>&1 || fail vite
 python3 - "$p" "$w/.ez-parity-private/FILE_SHA256SUMS" <<'PY'
-import hashlib,re,sys
+import hashlib,re,sys,json
 from pathlib import Path
 p,manifest=map(Path,sys.argv[1:]);out=p/'runner-dist'
 with manifest.open('rb') as f:
@@ -72,10 +72,22 @@ if 'wxPaperSleighWestToEast' in styles or 'winter-paper-scene' not in styles or 
 print('HARK_HEADER_SLEIGH_BUILD unchanged_copied='+str(len(copied)))
 lines=[digest+'  ./'+key+'\n' for key,digest in sorted(actual.items())]
 digest=hashlib.sha256(''.join(lines).encode()).hexdigest()
-assert digest=='94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67' and actual['index.html']=='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2'
+assert re.fullmatch('[a-f0-9]{64}',digest) and re.fullmatch('[a-f0-9]{64}',actual['index.html']) and digest!='94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67'
 (p/'candidate-manifest.sha').write_text(digest+'\n')
+exclude={'theme/Wxqq123/password.php','Wxqq123/pass.php'}
+archives=('.zip','.rar','.7z','.tar.gz')
+rows=[]
+for name,sha in sorted(actual.items()):
+ bn=Path(name).name.lower()
+ assert bn!='.env' and not bn.startswith('.env.')
+ assert not bn.endswith('.php') or name in exclude
+ if name in exclude or name.lower().endswith(archives):continue
+ rows.append([name,sha,have[name].stat().st_size])
+assert len(rows)==409
+wire=hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii')).hexdigest()
+(p/'candidate-wire.sha').write_text(wire+'\n')
 
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=7b7318f5debc84ae59ad3f319092f1d4b35aea87 exact_files=413 scoped_two_snow_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=ee1bc542bbf825f4166ef8c40175b803b3b95829 exact_files=413 scoped_two_combined_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"

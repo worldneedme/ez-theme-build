@@ -114,13 +114,13 @@ grep -E '^HARK_(STATIC_OPEN |STATIC_OPEN_QUERY |STATIC_ATOMIC_READY )' "$p/sleig
 grep '^HARK_SLEIGH_STATIC engine=.* result=pass$' "$p/sleigh-loop.raw"
 ended="$(date -u +%s)"
 ((harness_failed==0 && ended<=10#$GATE_END)) || exit 1
-python3 - "$began" "$ended" "$(cat "$p/candidate-manifest.sha")" "$(sha256sum "$p/dist/index.html" | cut -d' ' -f1)" <<'PY'
+python3 - "$began" "$ended" "$(cat "$p/candidate-manifest.sha")" "$(sha256sum "$p/dist/index.html" | cut -d' ' -f1)" "$(cat "$p/candidate-wire.sha")" <<'PY'
 import os,json,sys
 env=os.environ
 p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
    'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
-   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'7b7318f5debc84ae59ad3f319092f1d4b35aea87',
-   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':sys.argv[3],'index':sys.argv[4]}
+   'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'ee1bc542bbf825f4166ef8c40175b803b3b95829',
+   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':sys.argv[3],'index':sys.argv[4],'wire':sys.argv[5]}
 assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
 with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

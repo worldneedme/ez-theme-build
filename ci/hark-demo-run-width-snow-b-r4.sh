@@ -27,10 +27,10 @@ if ((rc!=0)); then
   LC_ALL=C grep -E '^HARK_WIDTH_ASSET side=(before|after|online) asset=(index|seam) expected=[a-f0-9]{64} actual=([a-f0-9]{64}|missing)$' "$p/width.raw" | head -2 || true
   printf 'HARK_WIDTH result=fail phase=matrix\n'; exit 1
 fi
-python3 - "$began" "$(date -u +%s)" "$(cat candidate-manifest.sha)" "$p/width.raw" <<'PY'
+python3 - "$began" "$(date -u +%s)" "$(cat candidate-manifest.sha)" "$p/width.raw" "$(cat "$p/candidate-wire.sha")" <<'PY'
 import json,os,re,sys
 from pathlib import Path
-start,end,manifest,raw=sys.argv[1:]
+start,end,manifest,raw,wire=sys.argv[1:]
 e=os.environ
 s,t=int(e['GATE_START']),int(e['GATE_END'])
 assert s<=int(start)<=int(end)<=t
@@ -55,7 +55,7 @@ for line in data:
 print('HARK_WIDTH_RESULT '+json.dumps(dict(r,fixes=fixes),separators=(',',':')))
 p={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':int(e['GITHUB_RUN_ATTEMPT']),'sha':e['GITHUB_SHA'],
    'start':s,'end':t,'began':int(start),'ended':int(end),'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997',
-   'source':'7b7318f5debc84ae59ad3f319092f1d4b35aea87','engine':r['engine'],'mode':'paired_width_no_deploy',
-   'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'rows':208}
+   'source':'ee1bc542bbf825f4166ef8c40175b803b3b95829','engine':r['engine'],'mode':'paired_width_no_deploy',
+   'phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'],'build_manifest':manifest,'index':r['index'],'wire':wire,'rows':208}
 with open(e['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY

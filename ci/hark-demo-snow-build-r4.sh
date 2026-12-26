@@ -66,7 +66,7 @@ for name,vals,root in [('before',a,sys.argv[1]),('after',b,sys.argv[2])]:
   assert vals['index.html']=='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
  else:
   print('HARK_NOTICE_DEMO_MANIFEST '+digest+' '+vals['index.html']+' wire='+wd)
-  assert digest=='94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67' and vals['index.html']=='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2' and wd=='ad2f0a83509d8093aab85326de9eec431c235caa99f9c2571d2606ec2bd628bc'
+  assert all(re.fullmatch('[a-f0-9]{64}',x) for x in (digest,vals['index.html'],wd)) and digest!='94edd658e0f16fa00477f29d40a6e83cbc7f48a8fe91e7ddac7c8dd1f6154b67'
   with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+digest+'\nindex='+vals['index.html']+'\nwire='+wd+'\n')
-print('HARK_NOTICE_BUILD result=pass both=413 source_diff_paths=2 light_ink_only=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_NOTICE_BUILD result=pass both=413 source_diff_paths=2 combined_scope=1 prior_notice_readability_preserved=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY

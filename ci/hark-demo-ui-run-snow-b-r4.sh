@@ -12,7 +12,7 @@ bash "$ctl/hark-demo-playwright-oci-run-snow-b-r4.sh" "$left" "$ctl/hark-demo-wi
   grep -E '^HARK_UI_BLOCKED (init|dashboard|menu-focus|menu-open|menu-tab-first|menu-tab-next|menu-esc|menu-restore|shop-mount|shop-notice-open|shop-notice-dismiss|shop-notice-settle|shop-targets|shop-tab|shop-activate|shop-scroll|shop-hit|shop-input|shop-events|shop-state|shop-price|billing|max-direct|max-ornament|contrast|register-opt-in|register-missing|auth-eye) (stage|timeout|assert|type|other)$' "$p/ui.raw" | head -1 || true
   printf 'HARK_UI result=fail engine=%s\n' "$HARK_PARITY_ENGINE"; exit 1
 }
-python3 - "$p/ui.raw" "$p/candidate-manifest.sha" <<'VERIFY_UI'
+python3 - "$p/ui.raw" "$p/candidate-manifest.sha" "$p/candidate-wire.sha" <<'VERIFY_UI'
 import os,re,sys,json,pathlib
 text=pathlib.Path(sys.argv[1]).read_text()
 lines=[s[15:] for s in text.splitlines() if s.startswith('HARK_UI_RESULT ')]
@@ -32,9 +32,9 @@ for row in rows:
 print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 manifest=pathlib.Path(sys.argv[2]).read_text().strip()
 assert re.fullmatch('[a-f0-9]{64}',manifest)
-rec=dict(r,source='7b7318f5debc84ae59ad3f319092f1d4b35aea87',sha=os.environ['GITHUB_SHA'],
+rec=dict(r,source='ee1bc542bbf825f4166ef8c40175b803b3b95829',sha=os.environ['GITHUB_SHA'],
  run=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
- build_manifest=manifest,core=len(rows))
+ build_manifest=manifest,wire=pathlib.Path(sys.argv[3]).read_text().strip(),core=len(rows))
 assert rec['attempt']==1
 with open(os.environ['GITHUB_OUTPUT'],'a',encoding='ascii') as f: f.write('proof='+json.dumps(rec,separators=(',',':'))+'\n')
 VERIFY_UI
