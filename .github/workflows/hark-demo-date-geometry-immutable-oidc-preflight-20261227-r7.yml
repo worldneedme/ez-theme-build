@@ -1,0 +1,221 @@
+name: Exact immutable DEMO candidate OIDC preflight R7 (one temporary rule, no alias)
+on:
+  push:
+    branches: [ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7]
+    paths: [ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: No-secret exact push and pin diagnostics
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_TRIGGER_SHA }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re
+          from pathlib import Path
+          e=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          g=os.environ;repo=e.get('repository') or {};sender=e.get('sender') or {}
+          c=g.get('APPROVED_CONTROL','');t=g.get('APPROVED_TRIGGER','')
+          ref='refs/heads/ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7';rn='worldneedme/ez-theme-build'
+          valid=lambda v: isinstance(v,str) and bool(re.fullmatch('[0-9a-f]{40}',v))
+          checks={
+            'github_actions':g.get('GITHUB_ACTIONS')=='true','hosted':g.get('RUNNER_ENVIRONMENT')=='github-hosted',
+            'repo_context':g.get('GITHUB_REPOSITORY')==rn,'repo_id_context':g.get('GITHUB_REPOSITORY_ID')=='1472863925',
+            'repo_event':repo.get('full_name')==rn,'repo_id_event':repo.get('id')==1472863925,
+            'public_event':repo.get('private') is False,'actor':g.get('GITHUB_ACTOR')=='worldneedme',
+            'triggering_actor':g.get('GITHUB_TRIGGERING_ACTOR')=='worldneedme','sender_event':sender.get('login')=='worldneedme',
+            'event_name':g.get('GITHUB_EVENT_NAME')=='push','ref_context':g.get('GITHUB_REF')==ref,'ref_event':e.get('ref')==ref,
+            'workflow_ref':g.get('GITHUB_WORKFLOW_REF')==rn+'/.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7.yml@'+ref,
+            'control_pin_format':valid(c),'trigger_pin_format':valid(t),'sha_context_matches_trigger':valid(t) and g.get('GITHUB_SHA')==t,
+            'after_event_matches_trigger':valid(t) and e.get('after')==t,'before_event_matches_control':valid(c) and e.get('before')==c,
+            'attempt_one':g.get('GITHUB_RUN_ATTEMPT')=='1','number_one':g.get('GITHUB_RUN_NUMBER')=='1',
+            'not_created':e.get('created') is False,'not_deleted':e.get('deleted') is False,'not_forced':e.get('forced') is False}
+          print('HARK_IMMUTABLE_PREFLIGHT_PIN_DIAGNOSTIC '+json.dumps({'checks':checks,'control_length':len(c),'trigger_length':len(t),'all_ok':all(checks.values()),'secret_access':0,'settings_write':0},sort_keys=True,separators=(',',':')),flush=True)
+          if not all(checks.values()):raise SystemExit(78)
+          PY
+  admission:
+    needs: [preflight]
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot immutable OIDC scope before private or Vercel credentials
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-guard.sh
+      - name: Verify prior stage and install only exact one-shot temporary Trusted Sources rule
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-admit.py install
+  candidate_access:
+    name: candidate_access
+    needs: [admission]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'access'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_early:
+    name: candidate_early
+    needs: [admission, candidate_access]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'early'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_https:
+    name: candidate_https
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'https'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_e2e:
+    name: candidate_e2e
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'e2e'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_classic_route:
+    name: candidate_classic_route
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'classic_route'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_qr:
+    name: candidate_qr
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'qr'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_classic_matrix:
+    name: candidate_classic_matrix
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'classic_matrix'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_width_ui:
+    name: candidate_width_ui
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'width_ui'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_notice_shop:
+    name: candidate_notice_shop
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'notice_shop'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  candidate_snow:
+    name: candidate_snow
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-worker.yml
+    with:
+      lane: 'snow'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  verdict:
+    needs: [preflight, admission, candidate_access, candidate_early, candidate_https, candidate_e2e, candidate_classic_route, candidate_qr, candidate_classic_matrix, candidate_width_ui, candidate_notice_shop, candidate_snow]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot immutable scope before verdict
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-guard.sh
+      - name: Verify all actual immutable candidate gates and unchanged fixed alias before cleanup
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-verdict.py
+  cleanup:
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    if: ${{ always() && needs.preflight.result == 'success' && needs.admission.result != 'skipped' }}
+    needs: [preflight, admission, candidate_access, candidate_early, candidate_https, candidate_e2e, candidate_classic_route, candidate_qr, candidate_classic_matrix, candidate_width_ui, candidate_notice_shop, candidate_snow, verdict]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {contents: read, actions: read}
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot scope before cleanup credential
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_OIDC_R7_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-guard.sh
+      - name: Revoke only exact original-run Trusted Sources rule and confirm restored absent baseline
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r7-admit.py cleanup
