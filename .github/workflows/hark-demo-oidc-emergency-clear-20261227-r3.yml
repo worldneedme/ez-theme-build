@@ -1,0 +1,67 @@
+name: Emergency exact temporary trusted source clear R3
+on:
+  push:
+    branches: [ci/hark-demo-oidc-emergency-clear-20261227-r3]
+    paths: [ci/hark-demo-oidc-emergency-clear-20261227-r3.request]
+permissions: {}
+jobs:
+  emergency_clear:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - name: Nonsecret exact event predicate diagnostics before checkout or credentials
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R3_APPROVED_TRIGGER_SHA }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json,os,re,sys
+          e=json.load(open(os.environ["GITHUB_EVENT_PATH"],encoding="utf-8"))
+          repo=e.get("repository",{})
+          c=os.environ.get("APPROVED_CONTROL","")
+          t=os.environ.get("APPROVED_TRIGGER","")
+          checks={
+              "repository":os.environ.get("GITHUB_REPOSITORY")=="worldneedme/ez-theme-build" and repo.get("full_name")=="worldneedme/ez-theme-build",
+              "public":repo.get("private") is False,
+              "actor":os.environ.get("GITHUB_ACTOR")=="worldneedme",
+              "triggering_actor":os.environ.get("TRIGGERING_ACTOR")=="worldneedme",
+              "sender":e.get("sender",{}).get("login")=="worldneedme",
+              "push":os.environ.get("GITHUB_EVENT_NAME")=="push",
+              "branch":os.environ.get("GITHUB_REF")==e.get("ref")=="refs/heads/ci/hark-demo-oidc-emergency-clear-20261227-r3",
+              "control_pin":bool(re.fullmatch(r"[0-9a-f]{40}",c)),
+              "trigger_pin":bool(re.fullmatch(r"[0-9a-f]{40}",t)),
+              "pins_distinct":c!=t,
+              "head":os.environ.get("GITHUB_SHA")==e.get("after")==t,
+              "before":e.get("before")==c,
+              "nonforced_existing_ref":e.get("created") is False and e.get("deleted") is False and e.get("forced") is False,
+              "attempt":os.environ.get("GITHUB_RUN_ATTEMPT")=="1",
+              "run_number":os.environ.get("GITHUB_RUN_NUMBER")=="1"
+          }
+          report={"checks":checks,"control_length":len(c),"trigger_length":len(t),"production":0}
+          print("HARK_DEMO_OIDC_EMERGENCY_NO_KEY_DIAGNOSTICS "+json.dumps(report,sort_keys=True,separators=(",",":")),flush=True)
+          sys.exit(0 if all(checks.values()) else 78)
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+          submodules: false
+      - name: Authorize one exact emergency marker and immutable original main tree
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R3_APPROVED_TRIGGER_SHA }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: bash ci/hark-demo-oidc-emergency-clear-20261227-r3-guard.sh
+      - name: Verify one exact main run and perform authorized emergency cleanup only
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B ci/hark-demo-oidc-emergency-clear-20261227-r3-clear.py
