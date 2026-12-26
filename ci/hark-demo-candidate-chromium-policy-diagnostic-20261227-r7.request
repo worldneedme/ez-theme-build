@@ -1,0 +1,14 @@
+spec=hark-demo-candidate-chromium-policy-diagnostic-20261227-r7
+mode=anonymous-full-chromium-managed-policy-h1-diagnostic
+candidate=dpl_4C4B6MqFG5nG5nJ6y9cbY4DdJR2j
+candidate_host=ez1105-hark-demo-oplh2rowy-tw02.vercel.app
+prior_policy_run=52024708873
+prior_policy_trigger=233217533d10373a3520617250b6d3bc37621cfa
+prior_transport_trigger=945a6036bd5a3b24afacb85f3cb578be113903c8
+policy=EncryptedClientHelloEnabled-false
+chrome_version=141.0.7390.37
+token=0
+private_fixture=0
+settings_write=0
+alias_write=0
+production=0
