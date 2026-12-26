@@ -87,6 +87,7 @@ for row in r['rows']:
       assert s['paint']['samples']>=8 and s['paint']['median']<=16 and s['paint']['p90']<=64 and s['paint']['reference']=='native-css-raster-exact-fractional-box'
       assert set(s['paint']['legacy'])=={'samples','median','p90','match'} and s['paint']['legacy']['samples']==s['paint']['samples']
       if s['rawFile']:
+       assert all(any(.005<a<1 for a in q['overlayAlpha']) for q in s['originalPaint']['paint']['diagnosticPoints'] if q['nativeDelta']>64)
        assert s['originalPaint']['paint']['overlayConflict'] and s['originalPaint']['paint']['match'] is False and len(s['originalPaint']['paint']['diagnosticPoints'])>=8 and s['paint']['samples']==64 and s['originalPaint']['center']['performed']
       else:assert s['originalPaint'] is None
       img=s['images'][i];assert img['complete'] and min(img['natural'])>0 and min(img['intersection'])>20

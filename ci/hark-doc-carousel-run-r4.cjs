@@ -288,8 +288,8 @@ async function painted(g,i,p,shot,reference,side,preCapture){
   const left=box.left+parseFloat(cs.borderLeftWidth)+parseFloat(cs.paddingLeft),top=box.top+parseFloat(cs.borderTopWidth)+parseFloat(cs.paddingTop);
   const width=box.width-parseFloat(cs.borderLeftWidth)-parseFloat(cs.borderRightWidth)-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),height=box.height-parseFloat(cs.borderTopWidth)-parseFloat(cs.borderBottomWidth)-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
   if(width<=0||height<=0||!['fill','contain'].includes(cs.objectFit))return null;
-  const board=el.closest('.main-board'),fadeTop=board?.querySelector('.hark-ios-fade-top'),fadeBottom=board?.querySelector('.hark-ios-fade-bottom');const bounds=e=>{const r=e?.getBoundingClientRect();return r?{y:r.y,h:r.height,display:getComputedStyle(e).display}:null};
-  const pseudo=n=>{const c=getComputedStyle(board,n);return {display:c.display,height:c.height,top:c.top,bottom:c.bottom,opacity:c.opacity}};
+  const board=el.closest('.main-board'),fadeTop=board?.querySelector('.hark-ios-fade-top'),fadeBottom=board?.querySelector('.hark-ios-fade-bottom');const bounds=e=>{const r=e?.getBoundingClientRect();if(!r)return null;const st=getComputedStyle(e),ink=e.querySelector('b'),paint=ink&&getComputedStyle(ink);return {y:r.y,h:r.height,display:st.display,opacity:Number(st.opacity)*Number(paint?.opacity??0),gradient:paint?.backgroundImage||'none'};};
+  const pseudo=n=>{const c=getComputedStyle(board,n);return {display:c.display,height:c.height,top:c.top,bottom:c.bottom,opacity:c.opacity,gradient:c.backgroundImage}};
   const points=[];for(let iy=1;iy<9;iy++)for(let ix=1;ix<9;ix++){const x=Math.floor(left+width*ix/9),y=Math.floor(top+height*iy/9);if(x<0||y<0||x>=innerWidth||y>=innerHeight||x<sc.left+2||x>=sc.right-2||y<sc.top+2||y>=sc.bottom-2)continue;if(document.elementFromPoint(x,y)!==el)continue;points.push([x,y]);}
   const scroll=el.closest('.img-scroll,[aria-label="img-scroll"]').scrollLeft;
   return {viewportHeight:innerHeight,src:new URL(el.currentSrc||el.src,location.href).pathname,dims:[el.naturalWidth,el.naturalHeight],box:{x:box.x,y:box.y,w:box.width,h:box.height},scroll,left,top,width,height,fit:cs.objectFit,position:cs.objectPosition,rendering:cs.imageRendering,transform:cs.transform,points,overlay:{fadeTop:bounds(fadeTop),fadeBottom:bounds(fadeBottom),before:pseudo('::before'),after:pseudo('::after')}};
@@ -316,13 +316,40 @@ async function painted(g,i,p,shot,reference,side,preCapture){
   return {native:metrics('nativeDelta'),legacy:metrics('legacyDelta'),points};
  },{actual:shot.toString('base64'),ref:refShot.toString('base64'),spec});
  
+
  const activeBands=[];const o=spec.overlay;
- if(o.fadeTop&&o.fadeTop.display!=='none')activeBands.push([Math.max(0,o.fadeTop.y),o.fadeTop.y+o.fadeTop.h]);
- if(o.fadeBottom&&o.fadeBottom.display!=='none')activeBands.push([Math.max(0,o.fadeBottom.y),o.fadeBottom.y+o.fadeBottom.h]);
- if(o.before.display!=='none'&&Number(o.before.opacity)>.01&&Number.isFinite(parseFloat(o.before.top)))activeBands.push([Math.max(0,parseFloat(o.before.top)),parseFloat(o.before.top)+parseFloat(o.before.height)]);
- if(o.after.display!=='none'&&Number(o.after.opacity)>.01&&Number.isFinite(parseFloat(o.after.bottom)))activeBands.push([spec.viewportHeight-parseFloat(o.after.bottom)-parseFloat(o.after.height),spec.viewportHeight-parseFloat(o.after.bottom)]);
+ const addBand=(paint,start,end)=>{
+   if(paint.display==='none'||!(paint.opacity>0)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;
+   const grad=paint.gradient||'';
+   if(!grad.startsWith('linear-gradient(')||grad.includes('calc('))return;
+   const colorRe=/rgba?\(([^)]+)\)\s+([+-]?\d+(?:\.\d+)?)%/g;
+   const stops=[];
+   for(const m of grad.matchAll(colorRe)){
+    let alpha=1;const val=m[1];
+    if(val.includes('/')){const a=val.split('/').at(-1).trim();alpha=a.endsWith('%')?parseFloat(a)/100:Number(a);}
+    else {const pieces=val.split(',').map(x=>x.trim());if(pieces.length===4)alpha=pieces[3].endsWith('%')?parseFloat(pieces[3])/100:Number(pieces[3]);}
+    stops.push([Number(m[2]),alpha]);
+   }
+   // Conservative: an unknown/computed non-percent gradient, multiple gradients,
+   // or missing positions is never evidence for exempting a sample.
+   if(stops.length<2||stops[0][0]!==0||stops.at(-1)[0]!==100||!stops.every((v,i)=>Number.isFinite(v[1])&&v[1]>=0&&v[1]<=1&&(i===0||v[0]>stops[i-1][0])))return;
+   if((grad.match(/linear-gradient\(/g)||[]).length!==1)return;
+   const direction=/to top|0deg/.test(grad)?'up':(/to bottom|180deg/.test(grad)?'down':null);if(!direction)return;
+   activeBands.push({start,end,opacity:Number(paint.opacity),direction,stops,gradient:grad});
+ };
+ if(o.fadeTop)addBand(o.fadeTop,o.fadeTop.y,o.fadeTop.y+o.fadeTop.h);
+ if(o.fadeBottom)addBand(o.fadeBottom,o.fadeBottom.y,o.fadeBottom.y+o.fadeBottom.h);
+ if(Number.isFinite(parseFloat(o.before.top)))addBand(o.before,parseFloat(o.before.top),parseFloat(o.before.top)+parseFloat(o.before.height));
+ if(Number.isFinite(parseFloat(o.after.bottom))){const end=spec.viewportHeight-parseFloat(o.after.bottom);addBand(o.after,end-parseFloat(o.after.height),end);}
+ const alphaAt=(band,y)=>{
+  if(y+.5<band.start||y+.5>band.end)return 0;
+  let pct=100*(y+.5-band.start)/(band.end-band.start);if(band.direction==='up')pct=100-pct;
+  for(let j=1;j<band.stops.length;j++){const [a,aa]=band.stops[j-1],[b,bb]=band.stops[j];if(pct>=a&&pct<=b)return band.opacity*(aa+(bb-aa)*(pct-a)/(b-a));}
+  return 0;
+ };
+ for(const q of out.points)q.overlayAlpha=activeBands.map(b=>alphaAt(b,q.y)).filter(a=>a>.005&&a<1);
  const bad=out.points.filter(q=>q.nativeDelta>64);
- const overlayConflict=bad.length>0&&bad.every(q=>activeBands.some(([a,b])=>q.y>=a&&q.y<=b));
+ const overlayConflict=bad.length>0&&bad.every(q=>q.overlayAlpha.length>0);
  const diag={stage,side,spec,reference:refRect,metrics:{native:out.native,legacy:out.legacy},overlayConflict,activeBands,points:out.points};
  if(!out.native.match)console.log('HARK_DOC_PIXEL_DIAG '+JSON.stringify(diag));
  else if(!out.legacy.match)console.log('HARK_DOC_LEGACY_DIFF '+JSON.stringify({stage,side,native:out.native,legacy:out.legacy}));
