@@ -6,7 +6,7 @@ w="$GITHUB_WORKSPACE"
 src="$w/.ez-full-source"
 f="$w/.ez-full-historic-fixture"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
-python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$src" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail exact_demo_four_file_date_only_source
+python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$src" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail exact_demo_four_file_date_geometry_source
 test "$(git -C "$f" rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 || fail historic_ref
 printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c "$src/public/css/hark-ios-fade.css" | sha256sum --strict --status -c || fail patched_css_sha
 for d in "$src" "$f" "$w/.ez-parity-private"; do
@@ -97,4 +97,4 @@ wire=hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(',',':')).enco
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=9ba382d6830a255d796a7c0bf8d8f745c6d6b0f7 exact_files=413 scoped_four_date_only_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=de8a5faba80e11a6c713b44f7e5b1cfab2129603 exact_files=413 scoped_four_date_geometry_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"

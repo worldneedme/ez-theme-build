@@ -32,7 +32,7 @@ for row in rows:
 print('HARK_UI_EVIDENCE '+json.dumps(dict(r,rows=rows),separators=(',',':')))
 manifest=pathlib.Path(sys.argv[2]).read_text().strip()
 assert re.fullmatch('[a-f0-9]{64}',manifest)
-rec=dict(r,source='9ba382d6830a255d796a7c0bf8d8f745c6d6b0f7',sha=os.environ['GITHUB_SHA'],
+rec=dict(r,source='de8a5faba80e11a6c713b44f7e5b1cfab2129603',sha=os.environ['GITHUB_SHA'],
  run=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
  build_manifest=manifest,wire=pathlib.Path(sys.argv[3]).read_text().strip(),core=len(rows))
 assert rec['attempt']==1
