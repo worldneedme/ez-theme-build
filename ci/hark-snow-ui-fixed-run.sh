@@ -2,10 +2,10 @@
 set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == 915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2 && $(node --version) == v22.24.0 ]]
+[[ ${HARK_WIDTH_EXPECTED_INDEX:-} == b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb && $(node --version) == v22.24.0 ]]
 ctl=$(realpath -- "$GITHUB_WORKSPACE/v2-control/ci")
 [[ $ctl == "$GITHUB_WORKSPACE/v2-control/ci" ]]
-printf '%s  %s\n' dfc24ca9b23022c7f7b207195d28107639a1f2c7e0fb43c7ae1f123228878414 "$ctl/hark-demo-width-matrix-snow-b-r4.cjs" 211339ab5e6f340a50a266721afafde390d32ea5f76b5ba66546f09cb82e3104 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
+printf '%s  %s\n' 27b3243f8b8fe11c010da640d6758c3112121b72820b1c661e13803752ecea4b "$ctl/hark-demo-width-matrix-snow-b-r4.cjs" 211339ab5e6f340a50a266721afafde390d32ea5f76b5ba66546f09cb82e3104 "$ctl/hark-ui-gates.cjs" 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict --status -c
 node - "$RUNNER_TEMP/ez-faq-playwright/node_modules" <<'NODE'
 const a=require('node:assert/strict'),d=process.argv[2];a.equal(require(d+'/playwright/package.json').version,'1.56.1');
 const b=require(d+'/playwright-core/browsers.json').browsers;
@@ -18,7 +18,7 @@ mkdir -m 700 -- "$root"
 for HARK_PARITY_ENGINE in chromium webkit; do
     export HARK_PARITY_ENGINE
     log="$RUNNER_TEMP/hark-ui-fixed-$HARK_PARITY_ENGINE.raw"
-    timeout --signal=KILL 270 node "$ctl/hark-demo-width-matrix-snow-b-r4.cjs" >"$log" 2>&1 || {
+    bash "$ctl/hark-fixed-live-oci-r4.sh" 270 "$ctl/hark-demo-width-matrix-snow-b-r4.cjs" >"$log" 2>&1 || {
       grep -Em1 '^HARK_UI_BLOCKED [a-z-]{1,32} (stage|timeout|assert|type|other)$|^HARK_SHOP_HIT engine=(chromium|webkit) viewport=(1440x900|390x1000) theme=(light|dark) result=(outside-layout|outside-visual|dialog|fixed-nav|other-period|other|unstable|absent)$' "$log" || true
       printf 'HARK_UI_FIXED engine=%s result=fail\n' "$HARK_PARITY_ENGINE"
       exit 1

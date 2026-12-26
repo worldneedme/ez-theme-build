@@ -348,10 +348,15 @@ function compare(pre,post){
  try{
   if(process.env.HARK_UI_ONLY==='1'){
    assert.equal(process.env.GITHUB_ACTIONS,'true');
-   assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
-   local=await serve();
+   const realFixed=mode==='online';
+   if(!realFixed){
+    assert.equal(digest(fs.readFileSync(path.resolve('dist/index.html'))),process.env.HARK_WIDTH_EXPECTED_INDEX);
+    local=await serve();
+   }
+   const uiBase=realFixed?demourl:local.base;
+   assert(!realFixed||uiBase==='https://ez1105-hark-demo.vercel.app');
    await require('./hark-ui-gates.cjs')({
-    browser,base:local.base,open,engine,index:process.env.HARK_WIDTH_EXPECTED_INDEX,
+    browser,base:uiBase,open,engine,index:process.env.HARK_WIDTH_EXPECTED_INDEX,
     seam:CSS_DIGEST,digest,runTemp:runner
    });
    return;

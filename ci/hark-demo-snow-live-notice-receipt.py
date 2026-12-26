@@ -10,8 +10,8 @@ for f in p.iterdir():
  assert f.is_file() and not f.is_symlink() and 0<f.stat().st_size<=8388608
  if f.suffix=='.png':
   b=f.open('rb').read(24);assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==sizes[f.name]
-r=json.loads((p/'receipt.json').read_text());assert set(r)=={'source','rows','screenshots','synthetic','sourceDiffPaths','deployed','production'}
-assert r['source']=='e576d9ebaa8473ed5166ff199e1a25415aa2b616' and r['screenshots']==24 and r['synthetic'] is True and r['sourceDiffPaths']==4 and r['deployed'] is True and r['production'] is False
+r=json.loads((p/'receipt.json').read_text());assert set(r)=={'source','rows','screenshots','synthetic','candidateScopePaths','candidate','comparisonBaseline','deployed','production'}
+assert r['source']=='e576d9ebaa8473ed5166ff199e1a25415aa2b616' and r['screenshots']==24 and r['synthetic'] is True and r['candidateScopePaths']==6 and r['candidate']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['comparisonBaseline']=='historical-e576d9eb' and r['deployed'] is True and r['production'] is False
 assert len(r['rows'])==8 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}==pairs
 for x in r['rows']:
  assert set(x)=={'engine','w','h','theme','before','after','stackPath','dashboardPath','themeRoundtrip','closePaths','linkImage','noOverflow','modalBox','headerContrast','darkVisualExact','authoredIntegrity','normalDarkInlineExact','runtimeThemeEvents','runtimeThemeComplete','visibleToggleClicks','visibleToggleReopens'}

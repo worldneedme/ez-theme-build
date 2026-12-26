@@ -477,6 +477,6 @@ async function pair(browser,engine,w,h,theme,pre,post){
  assert.equal(rows.length,8);
  const names=[];for(const e of ['chromium','webkit'])for(const [w,h] of defs)for(const t of themes)for(const side of ['before','after','comparison'])names.push([e,w+'x'+h,t,side].join('-')+'.png');names.sort();
  assert.deepEqual(fs.readdirSync(OUT).sort(),names);
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:4,deployed:true,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,candidateScopePaths:6,candidate:"30b41888af7080c6dff8793ecd0c6e49819456c1",comparisonBaseline:"historical-e576d9eb",deployed:true,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_NOTICE_INK_PREVIEW rows=8 screenshots=24 synthetic=1 deployed=1 production=0');
 })().catch(e=>{const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';console.error('HARK_NOTICE_BLOCKED '+stage+' '+kind+' '+JSON.stringify(where));process.exitCode=1;});
