@@ -1,0 +1,4 @@
+operation=read_only_exact_r8_revocation_metadata
+control=191417b983e7f96a3bec1e66719024050ad2fc42
+main_trigger=b91d7ffef5ac770411611b3b3194044f9d3827cb
+main_run=52014596190
