@@ -1,7 +1,7 @@
 name: Hark background seam comparison only, no deploy
 on:
   push:
-    branches: [ci/hark-bg-seam-preview-20261226-r1]
+    branches: [ci/hark-bg-seam-preview-20261226-r1b]
     paths: [ci/hark-bg-seam-preview-r1.request]
 permissions: {}
 jobs:
@@ -17,8 +17,8 @@ jobs:
         with: { fetch-depth: 3, persist-credentials: false }
       - name: Exact one-shot guard before scoped key
         env:
-          APPROVED_CONTROL: ${{ vars.HARK_BG_SEAM_PREVIEW_R1_CONTROL_SHA }}
-          APPROVED_TRIGGER: ${{ vars.HARK_BG_SEAM_PREVIEW_R1_TRIGGER_SHA }}
+          APPROVED_CONTROL: ${{ vars.HARK_BG_SEAM_PREVIEW_R1B_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_BG_SEAM_PREVIEW_R1B_TRIGGER_SHA }}
         run: bash ci/hark-bg-seam-admit-r1.sh
       - name: Verify existing read-only ingress fingerprint
         env:

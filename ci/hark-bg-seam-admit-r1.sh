@@ -3,7 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 die(){ printf 'HARK_BG_ADMISSION result=fail stage=%s\n' "$1"; exit 1; }
 repo=worldneedme/ez-theme-build
-ref=refs/heads/ci/hark-bg-seam-preview-20261226-r1
+ref=refs/heads/ci/hark-bg-seam-preview-20261226-r1b
 marker=ci/hark-bg-seam-preview-r1.request
 [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == "$ref" &&
    "$GITHUB_EVENT_NAME" == push && "$GITHUB_ACTOR" == worldneedme &&
@@ -19,5 +19,5 @@ jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --
 [[ "$(git rev-parse HEAD)" == "$APPROVED_TRIGGER" ]] || die checkout
 [[ "$(git rev-list --parents -n1 "$APPROVED_TRIGGER")" == "$APPROVED_TRIGGER $APPROVED_CONTROL" ]] || die ancestry
 [[ "$(git diff-tree --no-commit-id --name-status --no-renames -r "$APPROVED_CONTROL" "$APPROVED_TRIGGER")" == "A"$'\t'"$marker" ]] || die diff
-cmp -s "$marker" <(printf '%s\n' 'spec=hark-bg-seam-preview-20261226-r1' 'mode=exact-private-parent-bg-seam-synthetic-data-png-no-deploy' 'source=2afa1e2e92ea78de552cabcb848e5b036c9f4680' 'candidate=7d7f5f0e540f930f25f39d2f374b56235c144cc1') || die marker
+cmp -s "$marker" <(printf '%s\n' 'spec=hark-bg-seam-preview-20261226-r1b' 'mode=exact-private-parent-bg-seam-synthetic-data-png-no-deploy' 'source=2afa1e2e92ea78de552cabcb848e5b036c9f4680' 'candidate=7d7f5f0e540f930f25f39d2f374b56235c144cc1') || die marker
 printf 'HARK_BG_ADMISSION result=pass\n'

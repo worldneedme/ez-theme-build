@@ -232,8 +232,8 @@ async function capture(browser,base,engine,w,h,theme,side){
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  const res={};
  for(const phase of phases){stage=phase;
-  if(phase==='top'){await p.evaluate(()=>window.scrollTo(0,0));await calm(p);}
-  else {await p.evaluate(()=>window.scrollTo(0,Math.min(160,Math.max(0,document.documentElement.scrollHeight-innerHeight))));await p.waitForFunction(()=>document.querySelector('.main-board')?.classList.contains('is-scrolled'));await calm(p);}
+  if(phase==='top'){await p.evaluate(()=>{window.scrollTo(0,0);document.body.scrollTop=0;document.documentElement.scrollTop=0;});await calm(p);}
+  else {await p.evaluate(()=>{const y=Math.min(160,Math.max(document.documentElement.scrollHeight-innerHeight,document.body.scrollHeight-document.body.clientHeight,0));window.scrollTo(0,y);if(Math.max(window.scrollY,document.documentElement.scrollTop,document.body.scrollTop)<=12){document.body.scrollTop=y;document.documentElement.scrollTop=y;}});await p.waitForFunction(()=>document.querySelector('.main-board')?.classList.contains('is-scrolled'));await calm(p);}
   const shot=await p.screenshot({animations:'disabled',scale:'css',caret:'hide'});const m=await measure(p,shot,w,h);
   assert.equal(m.geometry.dark,theme==='dark');assert.equal(m.geometry.scrolled,phase==='scrolled');if(phase==='scrolled')assert(m.geometry.scrollY>12);else assert(m.geometry.scrollY<=12);
   const cropHeight=Math.min(h,Math.max(180,m.geometry.edge+32));const crop=Buffer.from(await p.evaluate(async ([s,w,h])=>{const img=new Image();img.src='data:image/png;base64,'+s;await img.decode();const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0);return c.toDataURL('image/png').split(',')[1]},[shot.toString('base64'),w,cropHeight]),'base64');
