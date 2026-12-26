@@ -1,0 +1,42 @@
+name: Emergency exact temporary trusted source clear R1
+on:
+  push:
+    branches: [ci/hark-demo-oidc-emergency-clear-20261227-r1]
+    paths: [ci/hark-demo-oidc-emergency-clear-20261227-r1.request]
+permissions: {}
+jobs:
+  emergency_clear:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false &&
+      github.actor == 'worldneedme' && github.triggering_actor == 'worldneedme' &&
+      github.event_name == 'push' &&
+      github.sha == vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R1_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R1_APPROVED_CONTROL_SHA &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+          submodules: false
+      - name: Authorize one exact emergency marker and immutable original main tree
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_OIDC_EMERGENCY_CLEAR_R1_APPROVED_TRIGGER_SHA }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: bash ci/hark-demo-oidc-emergency-clear-20261227-r1-guard.sh
+      - name: Verify one exact main run and perform authorized emergency cleanup only
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B ci/hark-demo-oidc-emergency-clear-20261227-r1-clear.py
