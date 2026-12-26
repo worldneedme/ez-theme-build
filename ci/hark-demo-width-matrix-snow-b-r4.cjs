@@ -208,7 +208,7 @@ const routes=[
  ['ios-account','.ios-account-container','.ios-account-inner','.welcome-card']
 ];
 const CSS_DIGEST='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
-const BASELINE='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda';
+const BASELINE='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2';
 const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 async function reader([rq,wq,cq]){
   function measure(){

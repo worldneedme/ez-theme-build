@@ -76,6 +76,18 @@ for x in r['rows']:
  for side in (a,b):
   f=side['perf']; assert f['elapsed']>=9200 and f['wallSpan']>=9000 and f['firstDelay']>=0 and f['timeout'] is False and f['nonpositive']==0 and f['frames']>0 and f['fps']>0 and 0<f['median']<=f['p95']<=f['max']
   assert 0<=f['over50']<=f['over33']<=f['frames'] and ((f['longTaskSupported'] and f['longTasks']>=0) or (not f['longTaskSupported'] and f['longTasks'] is None))
+  def check_raw(q, invalid):
+   import math
+   raw=q['rawIntervals'];assert len(raw)==q['frames'] and q['visibilityLost'] is False
+   assert all(len(z)==2 and all(type(v) in (float,int) and math.isfinite(v) for v in z) and z[0]>=0 and z[1]>0 for z in raw)
+   assert sum(z[0]==0 for z in raw)==q['nonpositive'] and (q['nonpositive']>0 if invalid else q['nonpositive']==0)
+   assert abs(sum(z[0] for z in raw)-q['elapsed'])<=.02 and abs(sum(z[1] for z in raw)-q['wallSpan'])<=.02
+   assert q['elapsed']>=9200 and q['wallSpan']>=9000 and q['firstDelay']>=0 and q['timeout'] is False and q['median']>0 and q['fps']>0 and 0<=q['over50']<=q['over33']<=q['frames']
+  check_raw(f,False)
+  invalid=f['invalidFirst']
+  if invalid is not None:
+   assert 'invalidFirst' not in invalid
+   check_raw(invalid,True)
  if w!=320:
   assert a['trustedTextHit']==1
   pause=a['pause']; proofs=pause.pop('proofs')

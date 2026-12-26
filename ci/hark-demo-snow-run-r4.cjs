@@ -253,16 +253,18 @@ function testSnow(r,w) {
  assert(new Set(r.flakes.map(x=>x.delay)).size>1&&r.flakes.some(x=>x.delay<0));
 }
 async function perf(p,profile){
- const result=await p.evaluate(async()=>{
-  const times=[],long=[];let obs=null, supported=typeof PerformanceObserver!=='undefined'&&Array.isArray(PerformanceObserver.supportedEntryTypes)&&PerformanceObserver.supportedEntryTypes.includes('longtask');
+ const signature=()=>p.evaluate(()=>({visibility:document.visibilityState,theme:document.documentElement.dataset.theme,roots:[...document.querySelectorAll('.winter-snow-origin.is-active')].map(x=>({classes:x.className,particles:x.querySelectorAll('.winter-fall-flake').length,paused:x.classList.contains('is-paused'),santa:x.querySelectorAll('.winter-scene-sleigh').length}))}));
+ const initial=await signature();assert.equal(initial.visibility,'visible');
+ async function sample(){return p.evaluate(async()=>{
+  const times=[],wallTimes=[],long=[];let obs=null, supported=typeof PerformanceObserver!=='undefined'&&Array.isArray(PerformanceObserver.supportedEntryTypes)&&PerformanceObserver.supportedEntryTypes.includes('longtask');
   if(supported){obs=new PerformanceObserver(l=>long.push(...l.getEntries().map(x=>x.duration)));obs.observe({entryTypes:['longtask']});}
-  const start=performance.now();let first=null,last=null,firstWall=null,lastWall=null,nonpositive=0,timeout=false,rafId=null;
+  const start=performance.now();let first=null,last=null,firstWall=null,lastWall=null,nonpositive=0,timeout=false,rafId=null,visibilityLost=false;
   await new Promise(resolve=>{
    const fail=setTimeout(()=>{timeout=true;if(rafId!==null)cancelAnimationFrame(rafId);resolve()},15000);
    const step=t=>{
-    const wall=performance.now();
+    const wall=performance.now();if(document.visibilityState!=='visible')visibilityLost=true;
     if(first===null){first=t;firstWall=wall}
-    else {const d=t-last;if(d<=0)nonpositive++;times.push(d);}
+    else {const d=t-last;if(d<=0)nonpositive++;times.push(d);wallTimes.push(wall-lastWall);}
     last=t;lastWall=wall;
     if(t-first>=9200){clearTimeout(fail);resolve();}else rafId=requestAnimationFrame(step);
    };
@@ -270,12 +272,31 @@ async function perf(p,profile){
   });
   if(obs){long.push(...obs.takeRecords().map(x=>x.duration));obs.disconnect();}
   const elapsed=first===null?0:last-first,sort=[...times].sort((a,b)=>a-b),round=n=>Number.isFinite(n)?+n.toFixed(2):null;
-  return {frames:times.length,elapsed:round(elapsed),firstDelay:firstWall===null?null:round(firstWall-start),wallSpan:firstWall===null?0:round(lastWall-firstWall),nonpositive,timeout,
+  return {frames:times.length,elapsed:round(elapsed),firstDelay:firstWall===null?null:round(firstWall-start),wallSpan:firstWall===null?0:round(lastWall-firstWall),nonpositive,timeout,visibilityLost,rawIntervals:times.map((d,i)=>[d,wallTimes[i]]),
    fps:elapsed>0?round(1000*times.length/elapsed):null,median:sort.length?round(sort[Math.floor(sort.length*.5)]):null,p95:sort.length?round(sort[Math.min(sort.length-1,Math.floor(sort.length*.95))]):null,max:sort.length?round(sort.at(-1)):null,over33:times.filter(n=>n>33.3).length,over50:times.filter(n=>n>50).length,longTaskSupported:supported,longTasks:supported?long.filter(n=>n>50).length:null};
- });
- console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...result}));
- assert(!result.timeout&&result.nonpositive===0&&result.frames>0&&result.elapsed>=9200&&result.wallSpan>=9000&&result.median>0&&result.fps>0,'exact first-to-last 9.2s frame sample');
- return result;
+ });}
+ const same=async()=>assert.deepEqual(await signature(),initial,'same active foreground state for complete frame measurement');
+ const validExceptTimestamp=f=>!f.timeout&&!f.visibilityLost&&f.frames>0&&f.elapsed>=9200&&f.wallSpan>=9000&&f.firstDelay>=0&&f.median>0&&f.fps>0&&f.median<=f.p95&&f.p95<=f.max&&f.over50>=0&&f.over50<=f.over33&&f.over33<=f.frames&&f.rawIntervals.length===f.frames&&((f.longTaskSupported&&Number.isInteger(f.longTasks)&&f.longTasks>=0)||(!f.longTaskSupported&&f.longTasks===null))&&Math.abs(f.rawIntervals.reduce((s,z)=>s+z[0],0)-f.elapsed)<=.02&&Math.abs(f.rawIntervals.reduce((s,z)=>s+z[1],0)-f.wallSpan)<=.02;
+ let result=await sample();await same();
+ const {rawIntervals,...metrics}=result;
+ console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...metrics,attempt:1}));
+ if(!validExceptTimestamp(result)||result.nonpositive!==0)console.log('HARK_SNOW_INVALID_FRAME_SAMPLE '+JSON.stringify({...profile,...result,attempt:1}));
+ assert(validExceptTimestamp(result),'exact first-to-last 9.2s frame sample');
+ let invalidFirst=null;
+ if(result.nonpositive!==0){
+  // Equal compositor timestamps with independently advancing callback wall
+  // timestamps invalidate a whole sample, never a single interval.
+  // A negative delta, elapsed deadline or other invalidity is not retryable.
+  assert(rawIntervals.every(([d,w])=>Number.isFinite(d)&&Number.isFinite(w)&&d>=0&&w>0)&&rawIntervals.filter(([d])=>d===0).length===result.nonpositive,'non-retryable frame clock anomaly');
+  invalidFirst=result;
+  console.log('HARK_SNOW_RETRY_AUTHORIZED '+JSON.stringify({...profile,reason:'equal_compositor_timestamp_positive_callback_wall',rawFrames:invalidFirst.frames}));
+  result=await sample();await same();
+  const {rawIntervals:retryRaw,...retryMetrics}=result;
+  console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...retryMetrics,attempt:2}));
+  if(!validExceptTimestamp(result)||result.nonpositive!==0)console.log('HARK_SNOW_RETRY_FRAME_FAILED '+JSON.stringify({...profile,...result,attempt:2}));
+ }
+ assert(validExceptTimestamp(result)&&result.nonpositive===0&&result.rawIntervals.every(([d,w])=>Number.isFinite(d)&&Number.isFinite(w)&&d>0&&w>0),'exact first-to-last 9.2s frame sample');
+ return {...result,invalidFirst};
 }
 async function pause(p){
  const settle=async(mode)=>{

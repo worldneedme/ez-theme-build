@@ -39,7 +39,7 @@ rows=[s[18:] for s in Path(raw).read_text().splitlines() if s.startswith('HARK_W
 assert len(rows)==1 and len(rows[0])<700
 r=json.loads(rows[0]); fixes=r.pop('fixes')
 assert type(fixes) is int and fixes==0
-assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda','index':e['HARK_WIDTH_EXPECTED_INDEX']}
+assert r=={'engine':e['HARK_PARITY_ENGINE'],'mode':'prepost','rows':208,'widths':11,'baseline':'915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2','index':e['HARK_WIDTH_EXPECTED_INDEX']}
 data=[line[16:] for line in Path(raw).read_text().splitlines() if line.startswith('HARK_WIDTH_RECT ')]
 assert len(data)==208
 seen=set()

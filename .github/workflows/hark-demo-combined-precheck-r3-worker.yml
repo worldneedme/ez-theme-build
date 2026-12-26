@@ -1,0 +1,221 @@
+name: Hark UI stored candidate and old motion/geometry gates, no deploy
+on:
+  workflow_call:
+    inputs:
+      engine: { type: string, required: true }
+      suite: { type: string, required: true }
+      gate_start: { type: string, required: true }
+      gate_end: { type: string, required: true }
+    secrets:
+      SOURCE_READ_KEY: { required: true }
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions: { contents: read }
+    outputs:
+      proof: ${{ steps.run.outputs.proof }}
+    env:
+      HARK_PARITY_ENGINE: ${{ inputs.engine }}
+      HARK_WIDTH_SUITE: ${{ inputs.suite }}
+      GATE_START: ${{ inputs.gate_start }}
+      GATE_END: ${{ inputs.gate_end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Recheck exact approval independently before any secret step
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_COMBINED_PRECHECK_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_COMBINED_PRECHECK_R3_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          case "$HARK_PARITY_ENGINE/$HARK_WIDTH_SUITE" in chromium/classic|webkit/classic|chromium/width|webkit/width|chromium/ui|webkit/ui) ;; *) exit 78;; esac
+          bash ci/hark-admit-demo-combined-precheck.sh
+          bash ci/hark-parity-budget.sh >/dev/null
+      - name: Validate existing read-only key identity without printing it
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          bash ci/hark-parity-fingerprint.sh
+      - name: Checkout only the immutable DIST input, not parent source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          fetch-depth: 1
+          path: .ez-parity-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify LOCAL QA provenance and all 413 artifact files
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if git -C .ez-parity-private config --local --get core.sshCommand >/dev/null 2>&1 ||
+             git -C .ez-parity-private config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+          bash ci/hark-verify-parity-bundle.sh
+      - name: Checkout only pinned historical fixture bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          fetch-depth: 1
+          path: .ez-full-historic-fixture
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout pinned candidate for runner-only build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 30b41888af7080c6dff8793ecd0c6e49819456c1
+          fetch-depth: 3
+          path: .ez-full-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build exact source on Actions and verify all compiled bytes
+        run: bash ci/hark-demo-width-build-snow-b-r4.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision exact engine inside shared time
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/ez-faq-playwright"
+          mkdir -m 700 -- "$d"
+          remain=$(bash ci/hark-parity-budget.sh)
+          timeout --signal=KILL "$remain" npm install --prefix "$d" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1 >"$RUNNER_TEMP/ez-npm-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=node-browser-package result=fail\n'; exit 1; }
+          node - "$d" <<'JS'
+          const assert=require('node:assert/strict');
+          const base=process.argv[2]+'/node_modules/';
+          assert.equal(require(base+'playwright/package.json').version,'1.56.1');
+          const browsers=require(base+'playwright-core/browsers.json').browsers;
+          assert.equal(browsers.find(x=>x.name==='chromium').revision,'1194');
+          assert.equal(browsers.find(x=>x.name==='webkit').revision,'2215');
+          JS
+          image=mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2
+          remain=$(bash ci/hark-parity-budget.sh)
+          if ((remain>360)); then remain=360; fi
+          timeout --signal=TERM --kill-after=8s "$remain" docker pull --platform linux/amd64 "$image" >"$RUNNER_TEMP/ez-browser-oci-private.log" 2>&1 ||
+            { printf 'HARK_PARITY_SETUP phase=browser-oci-pull result=fail\n'; exit 1; }
+          [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]] ||
+            { printf 'HARK_PARITY_SETUP phase=browser-oci-identity result=fail\n'; exit 1; }
+          printf 'HARK_PARITY_SETUP engine=%s phase=browser-oci result=pass\n' "$HARK_PARITY_ENGINE"
+      - name: Validate trusted input and real notices on exact compiled bytes, no deployment
+        id: run
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: |
+          set -euo pipefail
+          bash ci/hark-parity-budget.sh >/dev/null
+          if [[ "$HARK_WIDTH_SUITE" == classic ]]; then
+            bash ci/hark-demo-run-classic-snow-b-r4.sh
+          elif [[ "$HARK_WIDTH_SUITE" == width ]]; then
+            bash ci/hark-demo-run-width-snow-b-r4.sh
+          else
+            bash ci/hark-demo-ui-run-snow-b-r4.sh
+          fi
+      - name: Remove private candidate, fixture and raw test files before any screenshot upload
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.ez-parity-private" "$GITHUB_WORKSPACE/.ez-full-source" "$GITHUB_WORKSPACE/.ez-full-historic-fixture" "$RUNNER_TEMP/ez-micro-v2-parity" "$RUNNER_TEMP/notice-deploy-workflow.yml"
+          for p in "$GITHUB_WORKSPACE/.ez-parity-private" "$GITHUB_WORKSPACE/.ez-full-source" "$GITHUB_WORKSPACE/.ez-full-historic-fixture" "$RUNNER_TEMP/ez-micro-v2-parity" "$RUNNER_TEMP/notice-deploy-workflow.yml"; do test ! -e "$p" && test ! -L "$p"; done
+      - name: Pin exact upload_width evidence before transfer
+        if: ${{ inputs.suite == 'width' && success() }}
+        run: python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/upload_width.manifest.json" 12 png
+      - name: Archive only allowlisted inert PNG evidence
+        id: upload_width
+        continue-on-error: true
+        if: ${{ inputs.suite == 'width' && success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-width-synthetic-${{ inputs.engine }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/hark-width-visual/*.png
+          if-no-files-found: error
+          retention-days: 1
+      - name: Archive only allowlisted inert PNG evidence (transport retry once)
+        id: upload_width_retry
+        if: ${{ inputs.suite == 'width' && success() && steps.upload_width.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-width-synthetic-${{ inputs.engine }}-${{ github.run_id }}-retry1
+          path: ${{ runner.temp }}/hark-width-visual/*.png
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify upload_width artifact transport receipt
+        if: ${{ inputs.suite == 'width' && success() }}
+        env:
+          FIRST: ${{ steps.upload_width.outcome }}
+          SECOND: ${{ steps.upload_width_retry.outcome }}
+          FIRST_ID: ${{ steps.upload_width.outputs.artifact-id }}
+          SECOND_ID: ${{ steps.upload_width_retry.outputs.artifact-id }}
+          FIRST_DIGEST: ${{ steps.upload_width.outputs.artifact-digest }}
+          SECOND_DIGEST: ${{ steps.upload_width_retry.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRST/$SECOND" == success/skipped || "$FIRST/$SECOND" == failure/success ]]
+          if [[ "$FIRST" == success ]]; then id="$FIRST_ID"; digest="$FIRST_DIGEST"; else id="$SECOND_ID"; digest="$SECOND_DIGEST"; fi
+          [[ "$id" =~ ^[1-9][0-9]+$ && "$digest" =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+          python3 ci/hark-artifact-transport-snow-b-r4.py verify "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/upload_width.manifest.json" 12 png
+          printf 'HARK_ARTIFACT_TRANSPORT first=%s second=%s artifact=%s digest=%s evidence_unchanged=1\n' "$FIRST" "$SECOND" "$id" "$digest"
+      - name: Pin exact upload_ui evidence before transfer
+        if: ${{ inputs.suite == 'ui' && success() }}
+        run: python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-ui-evidence" "$RUNNER_TEMP/upload_ui.manifest.json" 16 png
+      - name: Archive only authorized synthetic UI PNG evidence
+        id: upload_ui
+        continue-on-error: true
+        if: ${{ inputs.suite == 'ui' && success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-ui-synthetic-${{ inputs.engine }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/hark-ui-evidence/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Archive only authorized synthetic UI PNG evidence (transport retry once)
+        id: upload_ui_retry
+        if: ${{ inputs.suite == 'ui' && success() && steps.upload_ui.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-ui-synthetic-${{ inputs.engine }}-${{ github.run_id }}-retry1
+          path: ${{ runner.temp }}/hark-ui-evidence/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Verify upload_ui artifact transport receipt
+        if: ${{ inputs.suite == 'ui' && success() }}
+        env:
+          FIRST: ${{ steps.upload_ui.outcome }}
+          SECOND: ${{ steps.upload_ui_retry.outcome }}
+          FIRST_ID: ${{ steps.upload_ui.outputs.artifact-id }}
+          SECOND_ID: ${{ steps.upload_ui_retry.outputs.artifact-id }}
+          FIRST_DIGEST: ${{ steps.upload_ui.outputs.artifact-digest }}
+          SECOND_DIGEST: ${{ steps.upload_ui_retry.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRST/$SECOND" == success/skipped || "$FIRST/$SECOND" == failure/success ]]
+          if [[ "$FIRST" == success ]]; then id="$FIRST_ID"; digest="$FIRST_DIGEST"; else id="$SECOND_ID"; digest="$SECOND_DIGEST"; fi
+          [[ "$id" =~ ^[1-9][0-9]+$ && "$digest" =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+          python3 ci/hark-artifact-transport-snow-b-r4.py verify "$RUNNER_TEMP/hark-ui-evidence" "$RUNNER_TEMP/upload_ui.manifest.json" 16 png
+          printf 'HARK_ARTIFACT_TRANSPORT first=%s second=%s artifact=%s digest=%s evidence_unchanged=1\n' "$FIRST" "$SECOND" "$id" "$digest"
