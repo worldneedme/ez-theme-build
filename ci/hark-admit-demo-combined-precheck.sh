@@ -3,13 +3,13 @@ set -euo pipefail
 export LC_ALL=C
 die(){ printf 'HARK_PARITY_ADMISSION result=fail stage=%s\n' "$1"; exit 1; }
 repo=worldneedme/ez-theme-build
-ref=refs/heads/ci/hark-demo-combined-precheck-20261226-r4
-marker=ci/hark-demo-combined-precheck-r4.request
+ref=refs/heads/ci/hark-demo-combined-precheck-20261226-r5
+marker=ci/hark-demo-combined-precheck-r5.request
 [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == "$ref" &&
    "$GITHUB_EVENT_NAME" == push && "$GITHUB_ACTOR" == worldneedme &&
    "$GITHUB_TRIGGERING_ACTOR" == worldneedme &&
    "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_NUMBER" == 1 &&
-   "$GITHUB_WORKFLOW_REF" == "$repo/.github/workflows/validate-hark-demo-combined-precheck-r4.yml@$ref" && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]] || die metadata
+   "$GITHUB_WORKFLOW_REF" == "$repo/.github/workflows/validate-hark-demo-combined-precheck-r5.yml@$ref" && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]] || die metadata
 [[ "$APPROVED_CONTROL" =~ ^[a-f0-9]{40}$ && "$APPROVED_TRIGGER" =~ ^[a-f0-9]{40}$ &&
    "$APPROVED_CONTROL" != "$APPROVED_TRIGGER" && "$GITHUB_SHA" == "$APPROVED_TRIGGER" ]] || die approval
 jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --arg f "$ref" '
@@ -19,5 +19,5 @@ jq -e --arg b "$APPROVED_CONTROL" --arg a "$APPROVED_TRIGGER" --arg r "$repo" --
 [[ "$(git rev-parse HEAD)" == "$APPROVED_TRIGGER" ]] || die checkout
 [[ "$(git rev-list --parents -n1 "$APPROVED_TRIGGER")" == "$APPROVED_TRIGGER $APPROVED_CONTROL" ]] || die ancestry
 [[ "$(git diff-tree --no-commit-id --name-status --no-renames -r "$APPROVED_CONTROL" "$APPROVED_TRIGGER")" == "A"$'\t'"$marker" ]] || die diff
-cmp -s "$marker" <(printf '%s\n' 'spec=hark-demo-combined-precheck-20261226-r4' 'mode=hosted-combined-topbar-tutorial-calendar-geometry-no-deploy' 'candidate=dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f') || die marker
+cmp -s "$marker" <(printf '%s\n' 'spec=hark-demo-combined-precheck-20261226-r5' 'mode=hosted-combined-topbar-tutorial-calendar-geometry-no-deploy' 'candidate=dab8256f0402ef71d8c7e6f498f5d8901d7b1b0f') || die marker
 printf 'HARK_PARITY_ADMISSION result=pass\n'

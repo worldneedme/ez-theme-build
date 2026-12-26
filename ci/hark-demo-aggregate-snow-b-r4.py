@@ -48,4 +48,4 @@ def verdict(e):
 if __name__=='__main__':
     try: verdict(os.environ)
     except (ValueError,TypeError,KeyError,AttributeError): print('HARK_PARITY result=fail scope=compiled_no_deploy');sys.exit(1)
-    print('HARK_WIDTH result=pass rows_per_engine=208 classic_arms=2 ui_arms=2 combined_candidate_precheck=1 geometry_control_negative_old=1 geometry_candidate_native=1 live_untested=1 release_approved=0')
+    print('HARK_WIDTH result=pass rows_per_engine=208 classic_arms=2 ui_arms=2 combined_candidate_precheck=1 geometry_post_end_stale_negative=1 old_deadline_result_separate=1 geometry_candidate_native=1 live_untested=1 release_approved=0')
