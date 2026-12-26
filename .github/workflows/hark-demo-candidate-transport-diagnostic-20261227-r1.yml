@@ -1,0 +1,40 @@
+name: Exact candidate anonymous native transport diagnostic R1
+on:
+  push:
+    branches: [ci/hark-demo-candidate-transport-diagnostic-20261227-r1]
+    paths: [ci/hark-demo-candidate-transport-diagnostic-20261227-r1.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    name: transport-${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [webkit, chromium]
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact diagnostic-only one-shot control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_CANDIDATE_TRANSPORT_DIAGNOSTIC_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_CANDIDATE_TRANSPORT_DIAGNOSTIC_R1_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-candidate-transport-diagnostic-20261227-r1-guard.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Provision exact same pinned public browser OCI and Node dependency
+        timeout-minutes: 9
+        run: bash ci/hark-live-oci-prepare-r4.sh
+      - name: Anonymous exact candidate protected native transport, no access rule or alias
+        timeout-minutes: 3
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: bash ci/hark-transport-diag-run-r1.sh "$ENGINE"
