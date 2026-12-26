@@ -3,7 +3,7 @@ import os,re,json,sys
 phase=sys.argv[1]
 assert phase in ('before-prepare','after-prepare','before-container','after-container')
 lane=os.environ['HARK_GEOMETRY_LANE'];mode=os.environ['HARK_GEOMETRY_MODE'];engine=os.environ['HARK_GEOMETRY_ENGINE']
-assert lane in ('old','candidate') and mode in ('normal','cold-reduced') and engine=='webkit'
+assert lane in ('old','candidate') and mode in ('normal','cold-reduced') and engine in ('chromium','webkit')
 def read(p):
  try:return Path(p).read_text().strip()
  except OSError:return ''

@@ -1,0 +1,938 @@
+name: Hark Christmas date plus geometry R3 precheck, no deploy
+on:
+  push:
+    branches: [ci/hark-demo-date-geometry-precheck-20261227-r3]
+    paths: [ci/hark-demo-date-geometry-precheck-r3.request]
+permissions: {}
+jobs:
+  admission:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    outputs:
+      start: ${{ steps.guard.outputs.start }}
+      end: ${{ steps.guard.outputs.end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - id: guard
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-admit-demo-date-geometry-precheck.sh
+          start=$(date -u +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  chromium:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: classic
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_static:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: static
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  chromium_width:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_width:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: width
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  chromium_ui:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: chromium
+      suite: ui
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  webkit_ui:
+    needs: admission
+    uses: ./.github/workflows/hark-demo-date-geometry-precheck-r3-worker.yml
+    permissions: { contents: read }
+    with:
+      engine: webkit
+      suite: ui
+      gate_start: ${{ needs.admission.outputs.start }}
+      gate_end: ${{ needs.admission.outputs.end }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+  notice:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: d35e8c5a70a16397c5726db8303b3422d98add7a
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO four-file date plus geometry candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-demo-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-notice-build-snow-b-r4.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-notice-oci-snow-b-r4.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-notice-oci-snow-b-r4.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-notice-oci-snow-b-r4.sh cleanup
+      - name: Pin exact upload_notice evidence before transfer
+        if: success()
+        run: python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-notice-ink-evidence" "$RUNNER_TEMP/upload_notice.manifest.json" 25 png,json
+      - name: Upload allowlisted PNG and numeric receipt only
+        id: upload_notice
+        continue-on-error: true
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-notice-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-notice-ink-evidence/*.png
+            ${{ runner.temp }}/hark-notice-ink-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload allowlisted PNG and numeric receipt only (transport retry once)
+        id: upload_notice_retry
+        if: ${{ true && success() && steps.upload_notice.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-notice-${{ github.run_id }}-retry1
+          path: |
+            ${{ runner.temp }}/hark-notice-ink-evidence/*.png
+            ${{ runner.temp }}/hark-notice-ink-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify upload_notice artifact transport receipt
+        if: ${{ true && success() }}
+        env:
+          FIRST: ${{ steps.upload_notice.outcome }}
+          SECOND: ${{ steps.upload_notice_retry.outcome }}
+          FIRST_ID: ${{ steps.upload_notice.outputs.artifact-id }}
+          SECOND_ID: ${{ steps.upload_notice_retry.outputs.artifact-id }}
+          FIRST_DIGEST: ${{ steps.upload_notice.outputs.artifact-digest }}
+          SECOND_DIGEST: ${{ steps.upload_notice_retry.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRST/$SECOND" == success/skipped || "$FIRST/$SECOND" == failure/success ]]
+          if [[ "$FIRST" == success ]]; then id="$FIRST_ID"; digest="$FIRST_DIGEST"; else id="$SECOND_ID"; digest="$SECOND_DIGEST"; fi
+          [[ "$id" =~ ^[1-9][0-9]+$ && "$digest" =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+          python3 ci/hark-artifact-transport-snow-b-r4.py verify "$RUNNER_TEMP/hark-notice-ink-evidence" "$RUNNER_TEMP/upload_notice.manifest.json" 25 png,json
+          printf 'HARK_ARTIFACT_TRANSPORT first=%s second=%s artifact=%s digest=%s evidence_unchanged=1\n' "$FIRST" "$SECOND" "$id" "$digest"
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-notice-ink-evidence"
+  grid:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: d35e8c5a70a16397c5726db8303b3422d98add7a
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO four-file date plus geometry candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-demo-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-notice-build-snow-b-r4.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r4.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r4.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-shop-grid-oci-snow-b-r4.sh cleanup
+      - name: Pin exact upload_grid evidence before transfer
+        if: success()
+        run: python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-shop-period-evidence" "$RUNNER_TEMP/upload_grid.manifest.json" 25 png,json
+      - name: Upload allowlisted PNG and numeric receipt only
+        id: upload_grid
+        continue-on-error: true
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-grid-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-shop-period-evidence/*.png
+            ${{ runner.temp }}/hark-shop-period-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload allowlisted PNG and numeric receipt only (transport retry once)
+        id: upload_grid_retry
+        if: ${{ true && success() && steps.upload_grid.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-grid-${{ github.run_id }}-retry1
+          path: |
+            ${{ runner.temp }}/hark-shop-period-evidence/*.png
+            ${{ runner.temp }}/hark-shop-period-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify upload_grid artifact transport receipt
+        if: ${{ true && success() }}
+        env:
+          FIRST: ${{ steps.upload_grid.outcome }}
+          SECOND: ${{ steps.upload_grid_retry.outcome }}
+          FIRST_ID: ${{ steps.upload_grid.outputs.artifact-id }}
+          SECOND_ID: ${{ steps.upload_grid_retry.outputs.artifact-id }}
+          FIRST_DIGEST: ${{ steps.upload_grid.outputs.artifact-digest }}
+          SECOND_DIGEST: ${{ steps.upload_grid_retry.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRST/$SECOND" == success/skipped || "$FIRST/$SECOND" == failure/success ]]
+          if [[ "$FIRST" == success ]]; then id="$FIRST_ID"; digest="$FIRST_DIGEST"; else id="$SECOND_ID"; digest="$SECOND_DIGEST"; fi
+          [[ "$id" =~ ^[1-9][0-9]+$ && "$digest" =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+          python3 ci/hark-artifact-transport-snow-b-r4.py verify "$RUNNER_TEMP/hark-shop-period-evidence" "$RUNNER_TEMP/upload_grid.manifest.json" 25 png,json
+          printf 'HARK_ARTIFACT_TRANSPORT first=%s second=%s artifact=%s digest=%s evidence_unchanged=1\n' "$FIRST" "$SECOND" "$id" "$digest"
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-shop-period-evidence"
+  snow:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact previously deployed private DEMO dist, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 5e0ae8b25ae98165fa124f1f77d30e7c11cde5b3
+          path: .ez-period-source
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact private DEMO four-file date plus geometry candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-demo-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Verify accepted old dist and build exact candidate on Actions only
+        id: build
+        run: bash ci/hark-demo-snow-build-r4.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-demo-snow-oci-r4.sh setup
+      - name: Two-engine synthetic UI screenshot and behavior proof, isolated network
+        run: bash ci/hark-demo-snow-oci-r4.sh test
+      - name: Remove runner source, dist, private logs and fixture before any artifact
+        if: always()
+        run: bash ci/hark-demo-snow-oci-r4.sh cleanup
+      - name: Pin exact upload_snow evidence before transfer
+        if: success()
+        run: python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-snow-b-evidence" "$RUNNER_TEMP/upload_snow.manifest.json" 25 png,gif,json
+      - name: Upload allowlisted PNG GIF and numeric receipt only
+        id: upload_snow
+        continue-on-error: true
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-snow-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/hark-snow-b-evidence/*.png
+            ${{ runner.temp }}/hark-snow-b-evidence/*.gif
+            ${{ runner.temp }}/hark-snow-b-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload allowlisted PNG GIF and numeric receipt only (transport retry once)
+        id: upload_snow_retry
+        if: ${{ true && success() && steps.upload_snow.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hark-date-only-snow-${{ github.run_id }}-retry1
+          path: |
+            ${{ runner.temp }}/hark-snow-b-evidence/*.png
+            ${{ runner.temp }}/hark-snow-b-evidence/*.gif
+            ${{ runner.temp }}/hark-snow-b-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify upload_snow artifact transport receipt
+        if: ${{ true && success() }}
+        env:
+          FIRST: ${{ steps.upload_snow.outcome }}
+          SECOND: ${{ steps.upload_snow_retry.outcome }}
+          FIRST_ID: ${{ steps.upload_snow.outputs.artifact-id }}
+          SECOND_ID: ${{ steps.upload_snow_retry.outputs.artifact-id }}
+          FIRST_DIGEST: ${{ steps.upload_snow.outputs.artifact-digest }}
+          SECOND_DIGEST: ${{ steps.upload_snow_retry.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRST/$SECOND" == success/skipped || "$FIRST/$SECOND" == failure/success ]]
+          if [[ "$FIRST" == success ]]; then id="$FIRST_ID"; digest="$FIRST_DIGEST"; else id="$SECOND_ID"; digest="$SECOND_DIGEST"; fi
+          [[ "$id" =~ ^[1-9][0-9]+$ && "$digest" =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+          python3 ci/hark-artifact-transport-snow-b-r4.py verify "$RUNNER_TEMP/hark-snow-b-evidence" "$RUNNER_TEMP/upload_snow.manifest.json" 25 png,gif,json
+          printf 'HARK_ARTIFACT_TRANSPORT first=%s second=%s artifact=%s digest=%s evidence_unchanged=1\n' "$FIRST" "$SECOND" "$id" "$digest"
+      - name: Remove runner evidence originals
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/hark-snow-b-evidence"
+  geometry_chromium_normal:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: chromium
+      HARK_GEOMETRY_ENGINE: chromium
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: normal
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior static-byte reference and candidate
+        id: build
+        run: bash ci/hark-date-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Native transform, cancel and lifecycle strict candidate-only proof
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+          HARK_GEOMETRY_CANDIDATE_MANIFEST: ${{ steps.build.outputs.manifest }}
+          HARK_GEOMETRY_CANDIDATE_WIRE: ${{ steps.build.outputs.wire }}
+        run: bash ci/hark-date-geometry-candidate-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_chromium_reduced:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: chromium
+      HARK_GEOMETRY_ENGINE: chromium
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: cold-reduced
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior static-byte reference and candidate
+        id: build
+        run: bash ci/hark-date-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Native transform, cancel and lifecycle strict candidate-only proof
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+          HARK_GEOMETRY_CANDIDATE_MANIFEST: ${{ steps.build.outputs.manifest }}
+          HARK_GEOMETRY_CANDIDATE_WIRE: ${{ steps.build.outputs.wire }}
+        run: bash ci/hark-date-geometry-candidate-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_webkit_normal:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: normal
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior static-byte reference and candidate
+        id: build
+        run: bash ci/hark-date-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Native transform, cancel and lifecycle strict candidate-only proof
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+          HARK_GEOMETRY_CANDIDATE_MANIFEST: ${{ steps.build.outputs.manifest }}
+          HARK_GEOMETRY_CANDIDATE_WIRE: ${{ steps.build.outputs.wire }}
+        run: bash ci/hark-date-geometry-candidate-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  geometry_webkit_reduced:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: cold-reduced
+    permissions: { contents: read }
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      index: ${{ steps.build.outputs.index }}
+      wire: ${{ steps.build.outputs.wire }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 3, persist-credentials: false }
+      - name: Exact one-shot guard before scoped key
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_R3_TRIGGER_SHA }}
+        run: bash ci/hark-admit-demo-date-geometry-precheck.sh
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: de8a5faba80e11a6c713b44f7e5b1cfab2129603
+          path: .ez-period-candidate
+          fetch-depth: 4
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256
+          path: .ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 693ed4577efe8ca05bc4d57ca0f6d4cde2f88e83
+          path: .geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: .geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 ci/hark-geometry-host-snapshot.py before-prepare
+      - name: Build candidate once on this isolated runner, prove exact prior static-byte reference and candidate
+        id: build
+        run: bash ci/hark-date-geometry-single-candidate-build.sh
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: python3 ci/hark-geometry-host-snapshot.py after-prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Native transform, cancel and lifecycle strict candidate-only proof
+        env:
+          HARK_GEOMETRY_CANDIDATE_INDEX: ${{ steps.build.outputs.index }}
+          HARK_GEOMETRY_CANDIDATE_MANIFEST: ${{ steps.build.outputs.manifest }}
+          HARK_GEOMETRY_CANDIDATE_WIRE: ${{ steps.build.outputs.wire }}
+        run: bash ci/hark-date-geometry-candidate-oci.sh
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+          for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+          bash ci/hark-doc-carousel-oci-r4.sh cleanup
+  verdict:
+    if: ${{ always() }}
+    needs: [admission, chromium, webkit, webkit_static, chromium_width, webkit_width, chromium_ui, webkit_ui, notice, grid, snow, geometry_chromium_normal, geometry_chromium_reduced, geometry_webkit_normal, geometry_webkit_reduced]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - env:
+          ADMIT_RESULT: ${{ needs.admission.result }}
+          CHROMIUM_RESULT: ${{ needs.chromium.result }}
+          WEBKIT_RESULT: ${{ needs.webkit.result }}
+          CHROMIUM_PROOF: ${{ needs.chromium.outputs.proof }}
+          WEBKIT_PROOF: ${{ needs.webkit.outputs.proof }}
+          CHROMIUM_WIDTH_RESULT: ${{ needs.chromium_width.result }}
+          WEBKIT_WIDTH_RESULT: ${{ needs.webkit_width.result }}
+          CHROMIUM_WIDTH_PROOF: ${{ needs.chromium_width.outputs.proof }}
+          WEBKIT_WIDTH_PROOF: ${{ needs.webkit_width.outputs.proof }}
+          CHROMIUM_UI_RESULT: ${{ needs.chromium_ui.result }}
+          WEBKIT_UI_RESULT: ${{ needs.webkit_ui.result }}
+          CHROMIUM_UI_PROOF: ${{ needs.chromium_ui.outputs.proof }}
+          WEBKIT_UI_PROOF: ${{ needs.webkit_ui.outputs.proof }}
+          GRID_RESULT: ${{ needs.grid.result }}
+          GRID_MANIFEST: ${{ needs.grid.outputs.manifest }}
+          GRID_INDEX: ${{ needs.grid.outputs.index }}
+          GRID_WIRE: ${{ needs.grid.outputs.wire }}
+          NOTICE_RESULT: ${{ needs.notice.result }}
+          NOTICE_MANIFEST: ${{ needs.notice.outputs.manifest }}
+          NOTICE_INDEX: ${{ needs.notice.outputs.index }}
+          NOTICE_WIRE: ${{ needs.notice.outputs.wire }}
+          SNOW_RESULT: ${{ needs.snow.result }}
+          SNOW_MANIFEST: ${{ needs.snow.outputs.manifest }}
+          SNOW_INDEX: ${{ needs.snow.outputs.index }}
+          SNOW_WIRE: ${{ needs.snow.outputs.wire }}
+          WEBKIT_STATIC_RESULT: ${{ needs.webkit_static.result }}
+          WEBKIT_STATIC_PROOF: ${{ needs.webkit_static.outputs.proof }}
+          GEOMETRY_CHROMIUM_NORMAL_RESULT: ${{ needs.geometry_chromium_normal.result }}
+          GEOMETRY_CHROMIUM_NORMAL_MANIFEST: ${{ needs.geometry_chromium_normal.outputs.manifest }}
+          GEOMETRY_CHROMIUM_NORMAL_INDEX: ${{ needs.geometry_chromium_normal.outputs.index }}
+          GEOMETRY_CHROMIUM_NORMAL_WIRE: ${{ needs.geometry_chromium_normal.outputs.wire }}
+          GEOMETRY_CHROMIUM_REDUCED_RESULT: ${{ needs.geometry_chromium_reduced.result }}
+          GEOMETRY_CHROMIUM_REDUCED_MANIFEST: ${{ needs.geometry_chromium_reduced.outputs.manifest }}
+          GEOMETRY_CHROMIUM_REDUCED_INDEX: ${{ needs.geometry_chromium_reduced.outputs.index }}
+          GEOMETRY_CHROMIUM_REDUCED_WIRE: ${{ needs.geometry_chromium_reduced.outputs.wire }}
+          GEOMETRY_WEBKIT_NORMAL_RESULT: ${{ needs.geometry_webkit_normal.result }}
+          GEOMETRY_WEBKIT_NORMAL_MANIFEST: ${{ needs.geometry_webkit_normal.outputs.manifest }}
+          GEOMETRY_WEBKIT_NORMAL_INDEX: ${{ needs.geometry_webkit_normal.outputs.index }}
+          GEOMETRY_WEBKIT_NORMAL_WIRE: ${{ needs.geometry_webkit_normal.outputs.wire }}
+          GEOMETRY_WEBKIT_REDUCED_RESULT: ${{ needs.geometry_webkit_reduced.result }}
+          GEOMETRY_WEBKIT_REDUCED_MANIFEST: ${{ needs.geometry_webkit_reduced.outputs.manifest }}
+          GEOMETRY_WEBKIT_REDUCED_INDEX: ${{ needs.geometry_webkit_reduced.outputs.index }}
+          GEOMETRY_WEBKIT_REDUCED_WIRE: ${{ needs.geometry_webkit_reduced.outputs.wire }}
+          GATE_START: ${{ needs.admission.outputs.start }}
+          GATE_END: ${{ needs.admission.outputs.end }}
+        run: |
+          set -euo pipefail
+          python3 ci/hark-demo-date-geometry-aggregate-r2.py
