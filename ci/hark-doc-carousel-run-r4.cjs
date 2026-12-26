@@ -334,7 +334,7 @@ async function painted(g,i,p,shot,reference,side,preCapture){
    // or missing positions is never evidence for exempting a sample.
    if(stops.length<2||stops[0][0]!==0||stops.at(-1)[0]!==100||!stops.every((v,i)=>Number.isFinite(v[1])&&v[1]>=0&&v[1]<=1&&(i===0||v[0]>stops[i-1][0])))return;
    if((grad.match(/linear-gradient\(/g)||[]).length!==1)return;
-   const direction=/to top|0deg/.test(grad)?'up':(/to bottom|180deg/.test(grad)?'down':null);if(!direction)return;
+   const direction=/to top|\b0deg\b/.test(grad)?'up':(/to bottom|\b180deg\b/.test(grad)?'down':null);if(!direction)return;
    activeBands.push({start,end,opacity:Number(paint.opacity),direction,stops,gradient:grad});
  };
  if(o.fadeTop)addBand(o.fadeTop,o.fadeTop.y,o.fadeTop.y+o.fadeTop.h);
