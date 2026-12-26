@@ -1,0 +1,43 @@
+name: Read exact fixed DEMO native project metadata only R1
+on:
+  push:
+    branches: [ci/hark-demo-oidc-baseline-read-20261227-r1]
+    paths: [ci/hark-demo-oidc-baseline-read-20261227-r1.request]
+permissions: {}
+concurrency:
+  group: hark-demo-oidc-baseline-read-one-shot
+  cancel-in-progress: false
+jobs:
+  baseline:
+    if: >-
+      github.repository == 'worldneedme/ez-theme-build' &&
+      github.event.repository.private == false &&
+      github.actor == 'worldneedme' && github.triggering_actor == 'worldneedme' &&
+      github.event_name == 'push' &&
+      github.sha == vars.HARK_DEMO_OIDC_BASELINE_READ_R1_APPROVED_TRIGGER_SHA &&
+      github.event.before == vars.HARK_DEMO_OIDC_BASELINE_READ_R1_APPROVED_CONTROL_SHA &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+          submodules: false
+      - name: Authorize exact one-marker read-only request
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_OIDC_BASELINE_READ_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_OIDC_BASELINE_READ_R1_APPROVED_TRIGGER_SHA }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: bash ci/hark-demo-oidc-baseline-read-20261227-r1-guard.sh
+      - name: Synthetic metadata projection checks with no credential
+        run: python3 -I -B ci/hark-demo-oidc-baseline-read-20261227-r1-test.py
+      - name: One native GET exact project and output only metadata
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B ci/hark-demo-oidc-baseline-read-20261227-r1-read.py
