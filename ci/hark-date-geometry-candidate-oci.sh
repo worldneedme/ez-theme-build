@@ -36,7 +36,10 @@ mode="$HARK_GEOMETRY_MODE"; lane="$HARK_GEOMETRY_LANE"
   raw="$work/$lane-$mode.raw"; rc=0
   # All unavoidable byte proof, adapter checks and mount staging are complete.
   # From this point the host gate reads only /proc and cgroup counters; no product/browser warmup.
-  if [[ "$HARK_GEOMETRY_ENGINE" == webkit ]]; then timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$lane" "$mode"; fi
+  if [[ "$HARK_GEOMETRY_ENGINE" == webkit ]]; then
+    bash ci/hark-webkit-infra-prewarm-r4.sh
+    timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$lane" "$mode"
+  fi
   python3 ci/hark-geometry-host-snapshot.py before-container
   timeout --signal=TERM --kill-after=5s 100 docker run --rm --name "$name" --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none --workdir /hark-run \
    --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env CI=true --env GITHUB_ACTIONS=true --env RUNNER_TEMP=/hark-run --env NOTICE_ONLINE=0 --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \

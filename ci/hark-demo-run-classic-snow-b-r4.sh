@@ -42,6 +42,7 @@ run(){
     python3 "$ctl/hark-parity-project.py" "$stage" "$HARK_PARITY_ENGINE" "$log"
     project=$?
   fi
+  if [[ "$stage" == route && "$HARK_PARITY_ENGINE" == webkit ]]; then python3 "$ctl/hark-paper-art-failure-receipt-r4.py" "$log" "$rc" || project=1; fi
   if [[ "$stage" == calendar ]]; then python3 "$ctl/hark-date-only-landing-receipt.py" "$log" "$HARK_PARITY_ENGINE" || project=1; fi
   case "$stage" in latency|route|notices) python3 "$h/hark-emit-recovery4-proof.py" "$log" 2>/dev/null || true;; esac
   if [[ "$stage" == notices && "$HARK_PARITY_ENGINE" == chromium ]]; then
@@ -56,9 +57,11 @@ run(){
   printf 'HARK_PARITY_PHASE engine=%s phase=%s seconds=%s exit=%s receipt=%s\n' "$HARK_PARITY_ENGINE" "$stage" "$((end-start))" "$rc" "$project"
   ((rc==0 && project==0 && end<=10#$GATE_END)) || harness_failed=1
 }
-case "$HARK_PARITY_ENGINE/${HARK_WIDTH_SUITE:-}" in chromium/classic|webkit/classic|webkit/static) ;;*) exit 78;;esac
+case "$HARK_PARITY_ENGINE/${HARK_WIDTH_SUITE:-}" in chromium/classic|webkit/classic|webkit/route|webkit/static) ;;*) exit 78;;esac
 if [[ "$HARK_WIDTH_SUITE" != static ]]; then
+if [[ "$HARK_PARITY_ENGINE" == chromium || "$HARK_WIDTH_SUITE" == route ]]; then
 run latency 240 smoke-hark-notice-route.cjs HARK_ROUTE_LATENCY_ONLY=1
+fi
 # Adapt immutable inputs in the temporary harness only; nothing is shipped.
 route_h="$RUNNER_TEMP/hark-sleigh-retry-route"
 install -d -m 700 "$route_h"
@@ -69,7 +72,11 @@ printf '%s  %s\n' 5acca8013b13704feeaf890daef7e0f14d26449e1434ddab6061f762ae8ce8
 python3 "$ctl/hark-adapt-classic-snow-b-r4.py" "$route_h"
 python3 "$ctl/hark-adapt-combined-calendar-r2.py" "$route_h"
 python3 "$ctl/hark-adapt-date-only-natural-landing-r1.py" "$route_h"
-run route 1140 smoke-hark-notice-route.cjs
+if [[ "$HARK_PARITY_ENGINE" == chromium || "$HARK_WIDTH_SUITE" == route ]]; then
+  if [[ "$HARK_PARITY_ENGINE" == webkit ]]; then python3 "$ctl/hark-adapt-paper-art-failure-r4.py" "$route_h/smoke-hark-notice-route.cjs"; fi
+  run route 1140 smoke-hark-notice-route.cjs
+fi
+if [[ "$HARK_WIDTH_SUITE" != route ]]; then
 printf '%s  %s\n' f70b4f8d05a4f0c9abc9cccbfc10f83f82f9dee90816910bc58cd035a4c9cd4b "$ctl/hark-demo-notice-touch-snow-b-r4.py" | sha256sum --strict --status -c
 chmod u+w "$route_h/smoke-hark-real-announcement-recovery4.cjs"
 python3 "$ctl/hark-demo-notice-touch-snow-b-r4.py" "$route_h"
@@ -87,6 +94,7 @@ env -u NODE_OPTIONS bash "$ctl/hark-demo-playwright-oci-run-snow-b-r4.sh" "$left
 }
 test "$(grep -c '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw")" = 4
 grep '^HARK_SEAM engine=.* result=pass$' "$p/header-seam.raw"
+fi
 fi
 if [[ "$HARK_PARITY_ENGINE" == chromium || "$HARK_WIDTH_SUITE" == static ]]; then
 # Assemble only the immutable demo session fixture prefix, then append the
@@ -131,7 +139,7 @@ env=os.environ
 p={'repo':'worldneedme/ez-theme-build','run':int(env['GITHUB_RUN_ID']),'attempt':int(env['GITHUB_RUN_ATTEMPT']),'sha':env['GITHUB_SHA'],
    'start':int(env['GATE_START']),'end':int(env['GATE_END']),'began':int(sys.argv[1]),'ended':int(sys.argv[2]),
    'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'de8a5faba80e11a6c713b44f7e5b1cfab2129603',
-   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':(['static_sleigh_pose'] if env['HARK_WIDTH_SUITE']=='static' else ['latency','route','notices','eight_width','calendar','micro','header_seam']+(['static_sleigh_pose'] if env['HARK_PARITY_ENGINE']=='chromium' else [])),'build_manifest':sys.argv[3],'index':sys.argv[4],'wire':sys.argv[5]}
+   'engine':env['HARK_PARITY_ENGINE'],'mode':'compiled_no_deploy','phases':(['static_sleigh_pose'] if env['HARK_WIDTH_SUITE']=='static' else ['latency','route'] if env['HARK_WIDTH_SUITE']=='route' else ['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'] if env['HARK_PARITY_ENGINE']=='chromium' else ['notices','eight_width','calendar','micro','header_seam']),'build_manifest':sys.argv[3],'index':sys.argv[4],'wire':sys.argv[5]}
 assert p['attempt']==1 and p['engine'] in ('chromium','webkit')
 with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:f.write('proof='+json.dumps(p,separators=(',',':'))+'\n')
 PY
