@@ -73,5 +73,5 @@ if stage=='latency':ok=ok and cases=={(i,'notice-reduced') for i in [1,2,3]}
 if stage=='route':ok=ok and cases==expected
 if stage=='notices':ok=ok and counts.get('notices')==10
 if stage=='eight_width':ok=ok and counts.get('geometry')==16 and counts.get('preceding')==4 and counts.get('input')==16 and wide_periods==THEME
-if stage=='calendar':ok=ok and counts.get('calendar')==(14 if e=='chromium' else 9) and counts.get('landing')==1
+if stage=='calendar':ok=ok and counts.get('calendar')==(17 if e=='chromium' else 15) and counts.get('landing')==1
 sys.exit(0 if ok else 1)

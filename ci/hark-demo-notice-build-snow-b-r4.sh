@@ -41,7 +41,15 @@ def identity(k):
  m=re.fullmatch(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)',k)
  return ('compiled',m[1],m[2]) if m else ('stable',k)
 assert len(a)==len(b)==413 and Counter(map(identity,a))==Counter(map(identity,b))
-assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k!='index.html')
+assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k not in { 'index.html','seasonal-pointer-20261210-demo-overlap-r7.js','landing01.html' })
+# Exactly two copied holiday assets may change; bind both to the candidate Git blobs.
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'81aa976bd446cfa91efe5fa87a3d2b5543ce89e4','landing01.html':'d5a9befcad13eff43c6b67dfe19bc301e12e7048'}.items():
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
+for name in ('landing01.html','index.html'):
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230' in raw
+
 assert any(k.startswith('static/js/Dashboard.') for k in a) and any(k.startswith('static/js/Dashboard.') for k in b)
 assert a['index.html']!=b['index.html'] or set(a)!=set(b)
 def wire(vals,root):

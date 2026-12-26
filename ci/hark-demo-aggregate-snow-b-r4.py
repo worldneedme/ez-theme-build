@@ -22,7 +22,7 @@ def verdict(e):
         require(type(began) is int and type(ended) is int and s<=began<=ended<=t)
         require(type(d.get('run')) is int and type(d.get('attempt')) is int and type(d.get('start')) is int and type(d.get('end')) is int)
         require(d=={'repo':'worldneedme/ez-theme-build','run':int(e['GITHUB_RUN_ID']),'attempt':1,'sha':e['GITHUB_SHA'],
-          'start':s,'end':t,'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'ee1bc542bbf825f4166ef8c40175b803b3b95829',
+          'start':s,'end':t,'input':'c3f7cdf13e6921867ebf55c4c3610bd3af82c997','source':'30b41888af7080c6dff8793ecd0c6e49819456c1',
           'engine':engine,'mode':'paired_width_no_deploy' if suite=='width' else 'compiled_no_deploy','phases':['fixed_baseline','loopback_candidate','width_geometry','inert_screenshots'] if suite=='width' else ['latency','route','notices','eight_width','calendar','micro','header_seam','static_sleigh_pose'],'build_manifest':digest})
     for engine in ('chromium','webkit'):
         k=engine.upper()+'_UI'
@@ -30,7 +30,7 @@ def verdict(e):
         raw=e[k+'_PROOF']; require(len(raw)<2048)
         d=json.loads(raw,object_pairs_hook=obj)
         wire=d.pop('wire');require(wire==e['NOTICE_WIRE']);idx=d.pop('index'); digest=d.pop('build_manifest')
-        require(d==dict(source='ee1bc542bbf825f4166ef8c40175b803b3b95829',sha=e['GITHUB_SHA'],
+        require(d==dict(source='30b41888af7080c6dff8793ecd0c6e49819456c1',sha=e['GITHUB_SHA'],
              run=int(e['GITHUB_RUN_ID']),attempt=1,core=4,engine=engine,registration=8,otherAuth=4,screenshots=16))
         require(bool(re.fullmatch('[a-f0-9]{64}',idx)) and bool(re.fullmatch('[a-f0-9]{64}',digest)))
         digests.append(digest); indices.append(idx)

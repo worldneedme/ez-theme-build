@@ -22,8 +22,8 @@ timeout 480 npm ci --ignore-scripts --no-audit --no-fund >"$t/period-npm-private
 timeout 420 npm run build -- --outDir "$t/shop-period-before" >"$t/period-before-private.log" 2>&1 || fail before
 candidate="$w/.ez-period-candidate"
 python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope
-[[ "$(git -C "$candidate" rev-parse HEAD)" == "ee1bc542bbf825f4166ef8c40175b803b3b95829" ]] || fail exact_candidate
-[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "7b7318f5debc84ae59ad3f319092f1d4b35aea87" ]] || fail parent
+[[ "$(git -C "$candidate" rev-parse HEAD)" == "30b41888af7080c6dff8793ecd0c6e49819456c1" ]] || fail exact_candidate
+[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "ee1bc542bbf825f4166ef8c40175b803b3b95829" ]] || fail parent
 git -C "$candidate" ls-tree -r HEAD >"$t/period-candidate-private.log"
 git -C "$src" ls-tree -r HEAD >"$t/period-base-private.log"
 python3 - "$t/period-base-private.log" "$t/period-candidate-private.log" <<'PY'
@@ -37,7 +37,7 @@ def parse(f):
  return out
 a,b=map(parse,sys.argv[1:])
 assert a.keys()==b.keys()
-assert {k for k in a if a[k]!=b[k]}=={'src/views/docs/DocDetail.vue','src/views/layout/MainBoard.vue'}
+assert {k for k in a if a[k]!=b[k]}=={'src/views/docs/DocDetail.vue','src/views/layout/MainBoard.vue','src/components/common/WinterCardSnow.vue','public/seasonal-pointer-20261210-demo-overlap-r7.js','index.html','public/landing01.html'}
 PY
 test "$(git -C "$candidate" hash-object "$file")" = 83729e80c17e7334b22cca803fe7d958295c0a83 || fail exact_candidate_blob
 test "$(git hash-object src/views/layout/MainBoard.vue)" = 8903e245ce15539e8f175cdf0e88ccf82ba5d0d4 || fail exact_before_topbar_blob
@@ -59,7 +59,15 @@ def identity(k):
  m=re.fullmatch(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)',k)
  return ('compiled',m[1],m[2]) if m else ('stable',k)
 assert len(a)==len(b)==413 and Counter(map(identity,a))==Counter(map(identity,b))
-assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k!='index.html')
+assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k not in { 'index.html','seasonal-pointer-20261210-demo-overlap-r7.js','landing01.html' })
+# Exactly two copied holiday assets may change; bind both to the candidate Git blobs.
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'81aa976bd446cfa91efe5fa87a3d2b5543ce89e4','landing01.html':'d5a9befcad13eff43c6b67dfe19bc301e12e7048'}.items():
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
+for name in ('landing01.html','index.html'):
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230' in raw
+
 assert any(identity(k)[0]=='compiled' and (k not in b or a[k]!=b[k]) for k in a)
 assert a['index.html']!=b['index.html'] or set(a)!=set(b)
 def wire(vals,root):

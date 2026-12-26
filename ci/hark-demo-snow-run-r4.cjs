@@ -71,7 +71,7 @@ async function open(browser, base, opts, imports = false) {
   const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureClockDay, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
-  if(fixtureClockDay) await ctx.addInitScript(day=>{const NativeDate=Date, ms=NativeDate.parse('2026-12-'+day+'T04:00:00Z');window.Date=new Proxy(NativeDate,{construct(t,a){return new t(...(a.length?a:[ms]))},apply(){return new NativeDate(ms).toString()},get(t,k){return k==='now'?()=>ms:Reflect.get(t,k)}});},fixtureClockDay);
+  if(fixtureClockDay) await ctx.addInitScript(day=>{const NativeDate=Date, ms=NativeDate.parse(day+(day==='2026-12-30'?'T23:59:59':day==='2026-12-31'?'T00:00:00':'T12:00:00')+'+08:00');window.Date=new Proxy(NativeDate,{construct(t,a){return new t(...(a.length?a:[ms]))},apply(){return new NativeDate(ms).toString()},get(t,k){return k==='now'?()=>ms:Reflect.get(t,k)}});},fixtureClockDay);
   let servedNotices = 0;
   const errors = [];
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>{if(location.protocol==='http:'&&location.pathname!=='/__hark-notice-theme-peer.html')localStorage.setItem('theme',theme)},fixtureInitialTheme);
@@ -374,10 +374,10 @@ async function pause(p){
     rows.push({engine:ename,w,h,theme,before:baseline,after:candidate});
     console.log('HARK_SNOW_B_ROW '+JSON.stringify({engine:ename,w,h,theme,beforeCount:baseline.count,afterCount:candidate.count,crystals:candidate.crystals,beforeFPS:baseline.perf.fps,afterFPS:candidate.perf.fps,p95:candidate.perf.p95,over50:candidate.perf.over50}));
    }
-   for(const d of ['09','10','26','27']){
-    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d},false);
+   for(const d of ['2026-12-09','2026-12-10','2026-12-26','2026-12-27','2026-12-30','2026-12-31','2027-01-01']){
+    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d,timezoneId:'Asia/Shanghai'},false);
     try{await p.locator('.winter-snow-origin.is-active').waitFor({state:'attached',timeout:7000});await p.waitForTimeout(1000);
-     const holiday=await p.locator(active).count();assert.equal(holiday,['10','26'].includes(d)?1:0);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
+     const localDay=await p.evaluate(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')});assert.equal(localDay,d);const expected=['2026-12-10','2026-12-26','2026-12-27','2026-12-30'].includes(d)?1:0;const holiday=await p.locator(active).count();assert.equal(holiday,expected);assert.equal(await p.locator('.winter-snow-origin.is-active img.winter-scene-sleigh').count(),expected);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
     }finally{await ctx.close();}
    }
   }finally{await browser.close();}

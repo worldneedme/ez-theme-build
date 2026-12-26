@@ -67,7 +67,7 @@ r=json.loads((p/'receipt.json').read_text())
 pairs={(e,w,h,t) for e in ('chromium','webkit') for w,h in ((1440,900),(390,844),(320,740)) for t in ('light','dark')}
 assert len(r['rows'])==12 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}==pairs
 assert r['synthetic'] is True and r['production'] is False and r['deployed'] is False and r['perFrameJSProductAdded']==0 and r['frameSamplingMs']==9200
-assert len(r['dates'])==8 and {(x['engine'],x['day'],x['holiday']) for x in r['dates']}=={(e,d,int(d in ('10','26'))) for e in ('chromium','webkit') for d in ('09','10','26','27')}
+assert len(r['dates'])==14 and {(x['engine'],x['day'],x['holiday']) for x in r['dates']}=={(e,d,int(d in ('2026-12-10','2026-12-26','2026-12-27','2026-12-30'))) for e in ('chromium','webkit') for d in ('2026-12-09','2026-12-10','2026-12-26','2026-12-27','2026-12-30','2026-12-31','2027-01-01')}
 sizes={}; gifs={}
 for x in r['rows']:
  w,h=x['w'],x['h'];a,b=x['after'],x['before'];tag=f"{x['engine']}-{w}x{h}-{x['theme']}"
@@ -108,7 +108,7 @@ for tag,size in gifs.items():
 assert set(encodes)==set(gifs) and len(encodes)==8
 r['gifEncodes']=encodes
 (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
-print('HARK_SNOW_B_ARTIFACT png=16 gif=8 frames=13 delay_ms=750 rows=12 calendar=8 production=0')
+print('HARK_SNOW_B_ARTIFACT png=16 gif=8 frames=13 delay_ms=750 rows=12 calendar=14 production=0')
 PY
 [[ ! -e "$t/hark-snow-b-evidence" && ! -L "$t/hark-snow-b-evidence" ]]
 mv -T -- "$out" "$t/hark-snow-b-evidence"

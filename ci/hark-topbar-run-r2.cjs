@@ -193,7 +193,7 @@ const OUT=path.join(runner,'hark-seam-evidence');
 assert(process.env.GITHUB_ACTIONS==='true' && process.env.HARK_UI_ONLY==='1');
 assert(!online && !process.env.NOTICE_BASE_URL && !process.env.IMAGE_OUTPUT);
 const defs=[[1440,900,null],[390,1000,null],[390,1000,0],[390,1000,47],[430,932,59]], themes=['light','dark'], phases=['top','scrolled'];
-const source='7b7318f5debc84ae59ad3f319092f1d4b35aea87', candidate='ee1bc542bbf825f4166ef8c40175b803b3b95829';
+const source='7b7318f5debc84ae59ad3f319092f1d4b35aea87', candidate='30b41888af7080c6dff8793ecd0c6e49819456c1';
 const themeHex={light:'#3f6fa6',dark:'#0f1c2e'}, themeRGB={light:[63,111,166],dark:[15,28,46]};
 let stage='start',where={};
 const pngdim=b=>[b.readUInt32BE(16),b.readUInt32BE(20)];
@@ -379,6 +379,6 @@ function compare(a,b,phase,inset){
  assert.equal(rows.length,40);assert.equal(rows.filter(x=>x.inset!==null).length,24);
  const names=[];for(const engine of ['chromium','webkit'])for(const [w,h,inset] of defs)for(const theme of themes)for(const phase of phases)for(const side of ['before','after','comparison','closeup'])names.push(nameOf(engine,w,h,inset,theme,phase)+'-'+side+'.png');
  assert.deepEqual(fs.readdirSync(OUT).sort(),names.sort());
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,candidate,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:2,oldStripeCases:8,forcedIOSRows:24,normalRows:16,toastDetachedCases:80,deployed:false,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,candidate,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:6,oldStripeCases:8,forcedIOSRows:24,normalRows:16,toastDetachedCases:80,deployed:false,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_TOPBAR_PREVIEW rows=40 screenshots=160 oldStripe=8 clean_capture=80 forced_ios=24 normal=16 synthetic_data=1 deployed=0 production=0');
 })().catch(e=>{console.error('HARK_TOPBAR_BLOCKED '+stage+' '+(e?.name||'error')+' '+JSON.stringify(where)+' '+(/^(?:candidate |missing sampled safety row|forced band too sparsely sampled|missing parsed iOS|all top declarations)/.test(String(e?.message||''))?String(e.message).split('\n')[0].slice(0,160):'assertion-or-runtime'));process.exitCode=1;});

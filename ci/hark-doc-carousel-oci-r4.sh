@@ -61,7 +61,7 @@ python3 - "$out" "$HARK_DOC_ENGINE" <<'PY'
 import json,pathlib,sys,struct
 p=pathlib.Path(sys.argv[1]);e=sys.argv[2];assert p.is_dir() and not p.is_symlink() and e in ('chromium','webkit')
 r=json.loads((p/'receipt.json').read_text());assert set(r)=={'source','candidate','rows','desktopRows','wheelRows','screenshots','syntheticAccount','actualWebP','deployed','production'}
-assert r['source']=='7b7318f5debc84ae59ad3f319092f1d4b35aea87' and r['candidate']=='ee1bc542bbf825f4166ef8c40175b803b3b95829' and r['screenshots']>=60 and r['syntheticAccount'] is True and r['actualWebP']==18 and r['deployed'] is False and r['production'] is False
+assert r['source']=='7b7318f5debc84ae59ad3f319092f1d4b35aea87' and r['candidate']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['screenshots']>=60 and r['syntheticAccount'] is True and r['actualWebP']==18 and r['deployed'] is False and r['production'] is False
 assert len(r['rows'])==4 and {(x['engine'],x['w'],x['h'],x['theme'],x['delay']) for x in r['rows']}=={(e,390,1000,t,d) for t in ('light','dark') for d in (0,350)}
 assert len(r['desktopRows'])==2 and {x['side'] for x in r['desktopRows']}=={'before','after'}
 for d in r['desktopRows']:

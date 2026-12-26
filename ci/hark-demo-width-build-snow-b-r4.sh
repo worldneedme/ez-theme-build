@@ -6,7 +6,7 @@ w="$GITHUB_WORKSPACE"
 src="$w/.ez-full-source"
 f="$w/.ez-full-historic-fixture"
 p="$RUNNER_TEMP/ez-micro-v2-parity"
-python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$src" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail exact_demo_two_file_source
+python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$src" >"$RUNNER_TEMP/hark-source-scope-private.log" 2>&1 || fail exact_demo_six_file_source
 test "$(git -C "$f" rev-parse HEAD)" = 87c74b3dcb92dfbcd281ad6d81f67236f0ec4256 || fail historic_ref
 printf '%s  %s\n' 1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c "$src/public/css/hark-ios-fade.css" | sha256sum --strict --status -c || fail patched_css_sha
 for d in "$src" "$f" "$w/.ez-parity-private"; do
@@ -60,9 +60,16 @@ for key,x in have.items():
 patch='css/hark-ios-fade.css'
 if actual.get(patch)!='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c':
  print('HARK_HEADER_SLEIGH_BUILD bad_header_css');raise SystemExit(1)
-copied=[k for k in expect if logical(k)[0]=='stable' and k not in {patch,'index.html'}]
+copied=[k for k in expect if logical(k)[0]=='stable' and k not in {patch,'index.html','landing01.html','seasonal-pointer-20261210-demo-overlap-r7.js'}]
 if any(actual.get(k)!=expect[k] for k in copied):
  print('HARK_HEADER_SLEIGH_BUILD unrelated_stable_asset_changed');raise SystemExit(1)
+# Exactly two copied holiday assets may change; bind both to the candidate Git blobs.
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'81aa976bd446cfa91efe5fa87a3d2b5543ce89e4','landing01.html':'d5a9befcad13eff43c6b67dfe19bc301e12e7048'}.items():
+ raw=(out/name).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
+for name in ('landing01.html','index.html'):
+ raw=(out/name).read_bytes()
+ assert b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230' in raw
 global_styles=[f for f in have if f.startswith('static/css/appInit.') and f.endswith('.css')]
 if len(global_styles)!=1:
  print('HARK_HEADER_SLEIGH_BUILD missing_global_styles');raise SystemExit(1)
@@ -90,4 +97,4 @@ wire=hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(',',':')).enco
 PY
 mv -- "$p/dist" "$p/sealed-local-reference"
 mv -- "$p/runner-dist" "$p/dist"
-printf 'HARK_FULL_BUILD result=pass source=ee1bc542bbf825f4166ef8c40175b803b3b95829 exact_files=413 scoped_two_combined_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
+printf 'HARK_FULL_BUILD result=pass source=30b41888af7080c6dff8793ecd0c6e49819456c1 exact_files=413 scoped_six_combined_file_demo=pass manifest=%s\n' "$(cat "$p/candidate-manifest.sha")"
