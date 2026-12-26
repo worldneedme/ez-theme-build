@@ -1,0 +1,858 @@
+name: Stage exact immutable date geometry Hark candidate without alias or access writes
+
+on:
+  workflow_call:
+    inputs:
+      dist_branch:
+        description: 'Private distribution branch (default: ez1122-dist)'
+        required: true
+        type: string
+      vercel_project_id:
+        description: 'Vercel project ID'
+        required: true
+        type: string
+      vercel_project_name:
+        description: 'Vercel project name'
+        required: true
+        type: string
+      demo_url:
+        description: 'Live Vercel DEMO URL'
+        required: true
+        type: string
+      expected_source_commit:
+        required: true
+        type: string
+      expected_previous_deploy_id:
+        required: true
+        type: string
+      expected_previous_index_sha:
+        required: true
+        type: string
+      expected_build_run_id:
+        required: true
+        type: string
+      expected_dist_index_sha:
+        required: true
+        type: string
+      expected_dist_wire_sha:
+        required: true
+        type: string
+      blocked_prior_release_key:
+        required: true
+        type: string
+      reconcile_since_ms:
+        required: true
+        type: number
+    outputs:
+      candidate_id:
+        value: ${{ jobs.stage.outputs.candidate_id }}
+      candidate_host:
+        value: ${{ jobs.stage.outputs.candidate_host }}
+      candidate_proof:
+        value: ${{ jobs.stage.outputs.candidate_proof }}
+    secrets:
+      SOURCE_READ_KEY:
+        required: true
+      VERCEL_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  stage:
+    name: Stage exact immutable candidate (no alias, no share)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    outputs:
+      candidate_id: ${{ steps.stage.outputs.candidate_id }}
+      candidate_host: ${{ steps.stage.outputs.candidate_host }}
+      candidate_proof: ${{ steps.stage.outputs.candidate_proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 12, persist-credentials: false}
+      - name: Exact stage-only one-shot scope before private keys
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_DATE_GEOMETRY_IMMUTABLE_STAGE_R5_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-demo-date-geometry-immutable-stage-20261227-r5-guard.sh
+      - name: Verify exact private read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash ci/hark-parity-fingerprint.sh
+      - name: Checkout private dist branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: ${{ inputs.dist_branch }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout exact actual fixed DEMO rollback distribution
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: 8fd68e2ed752ba9744f5d6f216b2040e9cef9a40
+          path: v2-rollback-dist
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout verified V2 browser fixtures
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: worldneedme/EZ-Theme-Private
+          ref: c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+
+      - name: Checkout current public CI control
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: v2-control
+          persist-credentials: false
+
+      - name: Verify fresh private dist integrity and provenance
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          EXPECTED_BUILD_RUN_ID: ${{ inputs.expected_build_run_id }}
+          EXPECTED_DIST_INDEX_SHA: ${{ inputs.expected_dist_index_sha }}
+          EXPECTED_DIST_WIRE_SHA: ${{ inputs.expected_dist_wire_sha }}
+          EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$EXPECTED_BUILD_RUN_ID" == 51993504788 && "$EXPECTED_DIST_COMMIT" == 332022b3858d8c9b37f6ff85443a95e5d227ca7a ]]
+          [[ "$EXPECTED_DIST_COMMIT" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_DIST_COMMIT" ]]
+          for f in INFO.txt SHA256SUMS ez-theme-dist.tar.gz dist/index.html dist/SOURCE_COMMIT dist/BUILD_RUN_ID dist/SMOKE_RESULT.txt; do
+            test -s "$f" || { echo "Missing required file: $f"; exit 1; }
+          done
+          if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+            test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
+          fi
+          test "$(cat dist/BUILD_RUN_ID)" = "$EXPECTED_BUILD_RUN_ID"
+          grep -Fx "run=$EXPECTED_BUILD_RUN_ID" INFO.txt
+          grep -Fx "source_commit=$EXPECTED_SOURCE_COMMIT" INFO.txt
+          grep -Fx "full_run=51990044053" INFO.txt
+          [[ "$EXPECTED_DIST_INDEX_SHA" =~ ^[0-9a-f]{64}$ ]]
+          test "$(sha256sum dist/index.html | cut -d' ' -f1)" = "$EXPECTED_DIST_INDEX_SHA"
+          cp v2-proof/FILE_SHA256SUMS FILE_SHA256SUMS
+          [[ "$EXPECTED_DIST_WIRE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          actual_wire=$(python3 v2-control/ci/hark-snow-b-release-files.py dist FILE_SHA256SUMS stamped --wire)
+          test "$actual_wire" = "$EXPECTED_DIST_WIRE_SHA"
+          printf 'HARK_SCREEN_EDGE_WIRE result=pass sha256=%s\n' "$actual_wire"
+          test "$(git -C v2-proof rev-parse HEAD)" = c3f7cdf13e6921867ebf55c4c3610bd3af82c997
+          sha256sum --strict -c SHA256SUMS
+          echo "=== INFO.txt ==="
+          cat INFO.txt
+          echo "=== dist/SMOKE_RESULT.txt ==="
+          cat dist/SMOKE_RESULT.txt
+          grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
+          bad_env=$(find dist -type f \( -iname '.env' -o -iname '.env.*' \))
+          if [ -n "$bad_env" ]; then
+            echo "Forbidden env file found in dist: $bad_env"
+            exit 1
+          fi
+          while IFS= read -r -d '' php_f; do
+            rel_p="${php_f#dist/}"
+            if [ "$rel_p" != "theme/Wxqq123/password.php" ] && [ "$rel_p" != "Wxqq123/pass.php" ]; then
+              echo "Forbidden PHP file in dist: $rel_p"; exit 1
+            fi
+            sz=$(wc -c < "$php_f")
+            if [ "$sz" -gt 256 ] || grep -qiE '<\?php|REAL_PASSWORD|API_MIDDLEWARE_KEY|@' "$php_f" || ! grep -q "/#/ios-account" "$php_f"; then
+              echo "Invalid redirect stub content: $rel_p"; exit 1
+            fi
+          done < <(find dist -type f -iname '*.php' -print0)
+          echo "INTEGRITY_OK"
+
+      - name: Verify immutable actual rollback source, index and wire bytes
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git -C v2-rollback-dist rev-parse HEAD)" = 8fd68e2ed752ba9744f5d6f216b2040e9cef9a40
+          test "$(cat v2-rollback-dist/dist/SOURCE_COMMIT)" = 7b7318f5debc84ae59ad3f319092f1d4b35aea87
+          test "$(cat v2-rollback-dist/dist/BUILD_RUN_ID)" = 51644738880
+          grep -Fx 'full_run=51639156637' v2-rollback-dist/INFO.txt
+          (cd v2-rollback-dist; sha256sum --strict --status -c SHA256SUMS)
+          test "$(python3 v2-control/ci/hark-combined-rollback-files.py v2-rollback-dist/dist v2-proof/FILE_SHA256SUMS stamped --wire)" = ad2f0a83509d8093aab85326de9eec431c235caa99f9c2571d2606ec2bd628bc
+          test "$(sha256sum v2-rollback-dist/dist/index.html | cut -d' ' -f1)" = 915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2
+          rm -rf -- v2-rollback-dist
+          test ! -e v2-rollback-dist
+          printf 'HARK_COMBINED_ROLLBACK_BYTES exact_413=1 wire_409=1 source=7b7318f5 deployment=dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk result=pass\n'
+
+      - name: Verify original Hark is serving the exact rollback build
+        env:
+          DEMO_URL: ${{ inputs.demo_url }}
+          EXPECTED_PREVIOUS_INDEX_SHA: ${{ inputs.expected_previous_index_sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.parse, urllib.request
+          base = os.environ['DEMO_URL'].rstrip('/')
+          assert base == 'https://ez1105-hark-demo.vercel.app', f'Refusing non-DEMO URL: {base}'
+          def get(path):
+              req = urllib.request.Request(base + path + '?_hark_anchor=' + os.environ['GITHUB_RUN_ID'], headers={'Cache-Control':'no-cache','Accept-Encoding':'identity'})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  target = urllib.parse.urlsplit(r.geturl())
+                  assert (target.scheme,target.netloc,target.path)==('https','ez1105-hark-demo.vercel.app',path)
+                  assert r.status == 200 and r.headers.get('Content-Encoding','identity').lower()=='identity'
+                  return r.read()
+          index_sha = hashlib.sha256(get('/')).hexdigest()
+          assert index_sha == os.environ['EXPECTED_PREVIOUS_INDEX_SHA'] == '915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2', f'Fixed Hark served wrong rollback bytes: index_sha256={index_sha}'
+          glass_sha = hashlib.sha256(get('/css/hark-ios-fade.css')).hexdigest()
+          assert glass_sha == '1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c', 'Rollback CSS digest differs from the exact active edce17b3 deployment'
+          with open('/tmp/demo_baseline.json', 'w') as f:
+              json.dump({'index_sha256': index_sha, 'lucky_css_sha256': ''}, f)
+          print(f'DEMO_BASELINE_OK index={index_sha} css={glass_sha}')
+          PY
+
+      - name: Capture exact unchanged fixed DEMO deployment identity
+        id: previous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, time, urllib.error, urllib.parse, urllib.request
+          expect = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", expect), "Rollback ID must be explicitly pinned"
+          proj = os.environ["PROJ_ID"].strip()
+          assert proj == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
+          base = "https://api.vercel.com"
+          endpoint = "/v13/deployments/ez1105-hark-demo.vercel.app?" + urllib.parse.urlencode({"teamId": "team_roW16jzAbMJ9OtqETdQUYhKH"})
+          req = urllib.request.Request(base + endpoint,
+              headers={"Authorization": f"Bearer {os.environ['VERCEL_TOKEN']}", "User-Agent": "ez-demo-ci"})
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      obj = json.loads(r.read().decode("utf-8"))
+                  break
+              except urllib.error.HTTPError as exc:
+                  if attempt == 2 or exc.code not in (429, 500, 502, 503, 504): raise
+              except (urllib.error.URLError, TimeoutError):
+                  if attempt == 2: raise
+              time.sleep(2*(attempt+1))
+          did = obj.get("id") or obj.get("uid")
+          assert did == expect, "Hark DEMO alias does not match the pinned rollback ID"
+          assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj, "Fixed Hark alias project mismatch"
+          assert (obj.get("readyState") or obj.get("state")) == "READY", "Hark rollback is not READY"
+          assert obj.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"deployment_id={did}\n")
+          print(f"PREVIOUS_DEMO_DEPLOYMENT={did}")
+          PYEOF
+
+      - name: Stage immutable date geometry Hark candidate and verify exact files without assigning alias or creating access
+        id: stage
+        timeout-minutes: 12
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PROJ_ID: ${{ inputs.vercel_project_id }}
+          PROJ_NAME: ${{ inputs.vercel_project_name }}
+          VERCEL_DEMO_TEAM: team_roW16jzAbMJ9OtqETdQUYhKH
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          EXPECTED_DIST_COMMIT: ${{ inputs.dist_branch }}
+          EXPECTED_DIST_WIRE_SHA: ${{ inputs.expected_dist_wire_sha }}
+          EXPECTED_PREVIOUS_DEMO_ID: ${{ inputs.expected_previous_deploy_id }}
+          VERIFIED_PREVIOUS_DEMO_ID: ${{ steps.previous.outputs.deployment_id }}
+          BLOCKED_PRIOR_RELEASE_KEY: ${{ inputs.blocked_prior_release_key }}
+          RECONCILE_SINCE_MS: ${{ inputs.reconcile_since_ms }}
+          DEMO_URL: ${{ inputs.demo_url }}
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import base64
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import ssl
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          tok = os.environ["VERCEL_TOKEN"].strip()
+          proj_id = os.environ["PROJ_ID"].strip()
+          proj_name = os.environ["PROJ_NAME"].strip()
+          demo_url = os.environ.get("DEMO_URL", "").strip().rstrip("/")
+          assert demo_url == "https://ez1105-hark-demo.vercel.app", f"Refusing non-DEMO destination: {demo_url}"
+          assert proj_name == "ez1105-hark-demo", f"Refusing unexpected Vercel project: {proj_name}"
+          assert proj_id == "prj_6IlDneXRlnw1PhhUpFJ9JHzgq0YS", "Refusing unexpected Vercel project ID"
+          team_id = os.environ["VERCEL_DEMO_TEAM"]
+          assert team_id == "team_roW16jzAbMJ9OtqETdQUYhKH", "Refusing non-Hark Vercel team"
+          previous_id = os.environ["EXPECTED_PREVIOUS_DEMO_ID"].strip()
+          verified_previous_id = os.environ["VERIFIED_PREVIOUS_DEMO_ID"].strip()
+          assert re.fullmatch(r"dpl_[A-Za-z0-9]+", previous_id), "Rollback ID must be explicitly pinned"
+          assert previous_id == verified_previous_id == "dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk", "Pinned rollback ID differs from the preflight READY readback"
+
+          def team_url(path, params=None):
+              return "https://api.vercel.com" + path + "?" + urllib.parse.urlencode(
+                  {"teamId": team_id, **(params or {})}
+              )
+
+          dist_dir = pathlib.Path("dist").resolve()
+
+          skip_root = {"BUILD_RUN_ID", "SOURCE_COMMIT", "SMOKE_RESULT.txt", "theme/Wxqq123/password.php", "Wxqq123/pass.php"}
+          skip_exts = (".zip", ".rar", ".7z", ".tar.gz")
+
+          entries = []
+          css_target = None
+          js_target = None
+          lucky_css_target = None
+          for p in sorted(dist_dir.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(dist_dir).as_posix()
+              bn = p.name
+              if bn.lower() == ".env" or bn.lower().startswith(".env."):
+                  raise RuntimeError(f"Forbidden env file in dist: {rel}")
+              if bn.lower().endswith(".php") and rel not in ("theme/Wxqq123/password.php", "Wxqq123/pass.php"):
+                  raise RuntimeError(f"Forbidden PHP file in dist: {rel}")
+              if rel in skip_root:
+                  continue
+              if any(rel.lower().endswith(ext) for ext in skip_exts):
+                  continue
+              data = p.read_bytes()
+              sha1 = hashlib.sha1(data).hexdigest()
+              entries.append((rel, data, sha1, len(data)))
+              if rel.endswith(".css"):
+                  txt = data.decode("utf-8", errors="replace")
+                  if ".wx-twin-loader" in txt and css_target is None:
+                      css_target = rel
+                  if pathlib.PurePosixPath(rel).name.startswith("LuckyDraw."):
+                      lucky_css_target = rel
+              elif rel.endswith(".js"):
+                  txt = data.decode("utf-8", errors="replace")
+                  if "M 83.80 171.20" in txt and "M 176.20 171.20" in txt and js_target is None:
+                      js_target = rel
+
+          assert css_target, "Could not find Twin-V CSS in dist/"
+          assert js_target, "Could not find Twin-V JS in dist/"
+          assert lucky_css_target, "Could not find LuckyDraw CSS in dist/"
+
+          index_html = (dist_dir / "index.html").read_text(encoding="utf-8", errors="replace")
+          index_refs = sorted(set(re.findall(r'\./static/[^"\'\s>]+', index_html)))
+          source_commit = (dist_dir / "SOURCE_COMMIT").read_text(encoding="utf-8", errors="replace").strip()
+
+          dist_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          assert re.fullmatch(r"[0-9a-f]{40}", source_commit) and source_commit == os.environ["EXPECTED_SOURCE_COMMIT"], "Private dist source mismatch"
+          assert re.fullmatch(r"[0-9a-f]{40}", dist_commit) and dist_commit == os.environ["EXPECTED_DIST_COMMIT"], "Private dist SHA mismatch"
+          manifest_sha = hashlib.sha256(json.dumps([
+              [rel, hashlib.sha256(data).hexdigest(), sz] for rel, data, _, sz in entries
+          ], ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+          expected_wire = os.environ["EXPECTED_DIST_WIRE_SHA"].strip()
+          assert re.fullmatch(r"[0-9a-f]{64}", expected_wire)
+          assert len(entries)==409 and manifest_sha==expected_wire, "Fixed host upload scope or bytes changed" 
+          release_key = hashlib.sha256(f"{proj_id}:{source_commit}:{dist_commit}:{manifest_sha}".encode("ascii")).hexdigest()
+          blocked_prior_key = os.environ["BLOCKED_PRIOR_RELEASE_KEY"].strip()
+          failed_release_receipt = "9fca70aeeff8e30f8520c751cc817a63e0440b582cbb2528c2203f4ddc995bd2"
+          r3_failed_receipt = "5df4c7428b374a5d74cb028e7110cb6fb965bb9e0434fcd8591f56ae8ea0738c"
+          legacy_failed_receipt = "6fd2c02b347fcf28b6adfefa317dd717c04e6040061b19e235d332c2cc6f6837"
+          assert re.fullmatch(r"[0-9a-f]{64}", blocked_prior_key) and release_key not in (blocked_prior_key, legacy_failed_receipt, failed_release_receipt, r3_failed_receipt, "7feff49606efeba68600cf448ef7bb39592b3df19a59b46824796a93c471cf03"), "Fresh recovery may not reuse a previous transaction"
+          reconcile_since_ms = int(os.environ["RECONCILE_SINCE_MS"])
+          assert 0 < reconcile_since_ms <= int(time.time()*1000), "Recovery search must start before the current time"
+          release_meta = {"ezHarkRelease": release_key, "ezHarkSource": source_commit,
+                          "ezHarkDist": dist_commit, "ezHarkManifest": manifest_sha,
+                          "ezHarkFullRun": "51990044053", "ezHarkFullAttempt": "1"}
+          print(f"DEMO_CANDIDATE_TRANSACTION release={release_key} source={source_commit} dist={dist_commit} manifest={manifest_sha} files={len(entries)}", flush=True)
+
+          def get_deploy_status(did):
+              for attempt in range(5):
+                  req = urllib.request.Request(
+                      team_url(f"/v13/deployments/{did}"),
+                      headers={"Authorization": f"Bearer {tok}", "User-Agent": "ez-demo-ci"},
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=25) as r:
+                          return json.loads(r.read().decode("utf-8", errors="replace"))
+                  except urllib.error.HTTPError as e:
+                      if e.code in (429, 500, 502, 503, 504) and attempt < 4:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      if attempt < 4:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise
+              raise RuntimeError(f"Exhausted retries checking deployment {did}")
+
+          expected_files = {rel: sha1 for rel, data, sha1, size in entries}
+
+          def read_vercel_json(request, label, timeout=25):
+              for attempt in range(7):
+                  try:
+                      with urllib.request.urlopen(request, timeout=timeout) as response:
+                          return json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      if attempt == 6 or exc.code not in (429, 500, 502, 503, 504):
+                          raise
+                      reason = f"HTTP {exc.code}"
+                  except (urllib.error.URLError, TimeoutError) as exc:
+                      if attempt == 6 or isinstance(getattr(exc, "reason", exc), ssl.SSLError):
+                          raise
+                      reason = type(exc).__name__
+                  print(f"Vercel read retry stage={label} attempt={attempt+1} cause={reason}", flush=True)
+                  time.sleep(min(10, 2*(attempt+1)))
+
+          def verify_deployment_file_tree(did, inlined_paths=None, recovery_inline_budget=0):
+              inlined_paths = set(inlined_paths or [])
+              req = urllib.request.Request(
+                  team_url(f"/v6/deployments/{did}/files"),
+                  headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
+              )
+              tree = read_vercel_json(req, "manifest", timeout=35)
+              if isinstance(tree, dict):
+                  tree = tree.get("files", tree.get("fileTree", []))
+              actual = {}
+              def walk(nodes, parent=""):
+                  for node in nodes or []:
+                      path = f"{parent}/{node['name']}".strip("/")
+                      if node.get("type") == "directory":
+                          walk(node.get("children", []), path)
+                      elif node.get("type") == "file":
+                          # Vercel's API exposes direct-upload files under an internal src/ prefix.
+                          normalized = path[4:] if path.startswith("src/") else path
+                          if not normalized or any(part in ('', '.', '..') for part in normalized.split('/')) or normalized in actual:
+                              raise RuntimeError("Unsafe or duplicate normalized Vercel file path")
+                          actual[normalized] = node.get("uid")
+              walk(tree)
+              missing = sorted(set(expected_files) - set(actual))
+              extra = sorted(set(actual) - set(expected_files))
+              mismatched = sorted(
+                  p for p in expected_files.keys() & actual.keys()
+                  if expected_files[p] != actual[p]
+              )
+              unexpected_mismatches = [p for p in mismatched if p not in inlined_paths]
+              if missing or extra or len(unexpected_mismatches) > recovery_inline_budget:
+                  raise RuntimeError(f"Deployment file manifest mismatch id={did} expected={len(expected_files)} actual={len(actual)} missing={missing[:12]} extra={extra[:12]} sha1_mismatch={mismatched[:12]}")
+              # Never excuse an inline UID mismatch. Download and verify the exact bytes.
+              for rel in mismatched:
+                  uid = urllib.parse.quote(str(actual[rel]), safe="")
+                  file_req = urllib.request.Request(
+                      team_url(f"/v8/deployments/{did}/files/{uid}"),
+                      headers={"Authorization": f"Bearer {tok}", "Accept": "application/json", "User-Agent": "ez-demo-ci"},
+                  )
+                  file_result = read_vercel_json(file_req, "inline-bytes")
+                  data = file_result if isinstance(file_result, str) else file_result.get("data") or file_result.get("content")
+                  assert isinstance(data, str), "Candidate inline file API response has no file bytes"
+                  candidates = [data.encode("utf-8")]
+                  try:
+                      candidates.append(base64.b64decode(data, validate=True))
+                  except (ValueError, TypeError):
+                      pass
+                  assert any(hashlib.sha1(b).hexdigest() == expected_files[rel] for b in candidates), f"Candidate inline file checksum mismatch: {rel}"
+              print(f"VERCEL_FILE_TREE_MATCH deployment={did} files={len(actual)} inlined={len(inlined_paths)} recovered_bytes_verified={len(mismatched)} sha1=all-match api_src_prefix=normalized", flush=True)
+              return actual
+
+          # Fixed-identity transaction. A POST with an ambiguous outcome is
+          # never repeated; a 400 missing_files response is a definite pre-create.
+          headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json",
+                     "User-Agent": "ez-demo-ci"}
+          api_budget = time.monotonic() + 460
+
+          def ensure_budget():
+              if time.monotonic() > api_budget:
+                  raise RuntimeError("Hark Vercel staging budget exhausted before a domain write")
+
+          def deploy_identity(row):
+              return row.get("id") or row.get("uid")
+
+          def remaining_timeout(cap):
+              ensure_budget()
+              return min(cap, max(1, api_budget - time.monotonic()))
+
+          def safe_error_type(error):
+              reason = getattr(error, "reason", error)
+              # Do not print exception values, header values, URLs or request data.
+              return ("timeout" if isinstance(reason, TimeoutError) else
+                      "tls-certificate" if isinstance(reason, ssl.SSLCertVerificationError) else
+                      "tls" if isinstance(reason, ssl.SSLError) else
+                      "transport")
+
+          def read_project_results(params, label):
+              # A failing GET backs off independently: never discard a successful
+              # sibling read just to retry this endpoint. The global transaction
+              # deadline still caps all calls, including ambiguous POST reconciliation.
+              req = urllib.request.Request(team_url("/v6/deployments", {
+                  "projectId": proj_id, "target": "production", **params
+              }), headers=headers)
+              local_deadline = min(api_budget, time.monotonic() + 45)
+              for attempt in range(1, 5):
+                  remaining = min(api_budget, local_deadline) - time.monotonic()
+                  if remaining <= 0:
+                      break
+                  retry_after = 0
+                  try:
+                      with urllib.request.urlopen(req, timeout=min(9, remaining)) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      kind = f"http-{exc.code}"
+                      retry = exc.code in (408, 429, 500, 502, 503, 504)
+                      raw_delay = (exc.headers or {}).get("Retry-After", "").strip()
+                      if re.fullmatch(r"[0-9]{1,3}", raw_delay):
+                          retry_after = int(raw_delay)
+                  except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                      kind = safe_error_type(exc)
+                      retry = kind not in ("tls-certificate", "tls")
+                  except (ValueError, UnicodeError):
+                      print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-json retry=false", flush=True)
+                      raise RuntimeError(f"Vercel project lookup invalid JSON: {label}; no further deployment or alias write") from None
+                  else:
+                      if time.monotonic() > min(api_budget, local_deadline):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=deadline-after-response retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
+                      if not isinstance(payload, dict) or not isinstance(payload.get("deployments"), list):
+                          print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind=invalid-shape retry=false", flush=True)
+                          raise RuntimeError(f"Vercel project lookup invalid shape: {label}; no further deployment or alias write")
+                      if attempt > 1:
+                          print(f"VERCEL_RECEIPT_READ_RECOVERED label={label} attempt={attempt}", flush=True)
+                      return payload
+                  delay = max(2 ** (attempt - 1), retry_after)
+                  retry = retry and attempt < 4 and (min(api_budget, local_deadline) - time.monotonic()) > delay
+                  print(f"VERCEL_RECEIPT_READ label={label} attempt={attempt} kind={kind} retry={str(retry).lower()}", flush=True)
+                  if not retry:
+                      raise RuntimeError(f"Vercel project lookup unavailable: {label} ({kind}); no further deployment or alias write") from None
+                  time.sleep(delay)
+              raise RuntimeError(f"Vercel project lookup deadline reached: {label}; no further deployment or alias write")
+
+          def find_candidate(read_attempts=1, wait_on_empty=False):
+              for n in range(read_attempts):
+                  # Read all three views before interpreting an empty result.
+                  # These short snapshots are refreshed in full only when waiting
+                  # for a receipt after an ambiguous POST, never on endpoint retry.
+                  filtered = read_project_results({"meta-ezHarkRelease": release_key, "limit": "12"}, "exact")
+                  earlier = read_project_results({"meta-ezHarkRelease": blocked_prior_key, "limit": "12"}, "previous")
+                  recent = read_project_results({"since": str(reconcile_since_ms), "limit": "20"}, "recent")
+                  # If either listing is truncated we cannot rule out a
+                  # duplicate or someone else's candidate. Fail shut.
+                  for label,payload,limit in (("exact",filtered,12),("previous",earlier,12),("recent",recent,20)):
+                      next_cursor=(payload.get("pagination") or {}).get("next")
+                      if len(payload["deployments"])>=limit or (next_cursor and int(next_cursor)>=reconcile_since_ms):
+                          raise RuntimeError(f"{label} Vercel recovery list is truncated; no deployment write")
+                  ids=set()
+                  for row in filtered["deployments"]+earlier["deployments"]+recent["deployments"]:
+                      assert isinstance(row,dict), "Invalid Vercel deployment record"
+                      ident=deploy_identity(row)
+                      assert isinstance(ident,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+",ident), "Vercel recovery record has no deployment ID"
+                      if ident == previous_id:
+                          continue
+                      ids.add(ident)
+                  matched=set()
+                  for ident in sorted(ids):
+                      ensure_budget()
+                      obj=get_deploy_status(ident)
+                      assert deploy_identity(obj)==ident, "Recovery deployment readback ID mismatch"
+                      assert (obj.get("projectId") or (obj.get("project") or {}).get("id")) == proj_id, "Recovery deployment is not from the fixed Hark project"
+                      assert obj.get("target")=="production", "Unexpected target on Hark recovery list"
+                      meta=obj.get("meta") or {}
+                      if meta.get("ezHarkRelease")==release_key:
+                          assert all(meta.get(k)==v for k,v in release_meta.items()), "Recovery release metadata conflicts with the verified artifact"
+                          matched.add(ident)
+                      else:
+                          raise RuntimeError("Unexpected deployment since pinned admission; no create or alias write")
+                  if len(matched)>1:
+                      raise RuntimeError("Multiple exact Vercel candidates; no deployment write")
+                  if matched:
+                      recovered=matched.pop()
+                      print(f"VERCEL_EXACT_CANDIDATE_LOOKUP deployment={recovered} release={release_key}",flush=True)
+                      return recovered
+                  if not wait_on_empty:
+                      return None
+                  if n<read_attempts-1:
+                      time.sleep(min(5*(n+1),25))
+              return None
+
+          def check_anchor():
+              current = get_deploy_status("ez1105-hark-demo.vercel.app")
+              assert blocked_prior_key == "b589ac416bfb0d99e1678b9d975646bebc2f87032608e918b65e2ee0e14610ae", "Rollback release transaction mismatch"
+              assert deploy_identity(current) == previous_id, "Fixed Hark alias changed; refusing to overwrite"
+              assert (current.get("projectId") or (current.get("project") or {}).get("id")) == proj_id, "Fixed Hark alias project mismatch"
+              assert (current.get("readyState") or current.get("state")) == "READY", "Hark rollback is not READY"
+              assert current.get("target") == "production", "Rollback is not the stable deployment target of the Hark DEMO project"
+              expected = {
+                  "ezHarkRelease": blocked_prior_key,
+                  "ezHarkSource": "7b7318f5debc84ae59ad3f319092f1d4b35aea87",
+                  "ezHarkDist": "8fd68e2ed752ba9744f5d6f216b2040e9cef9a40",
+                  "ezHarkManifest": "ad2f0a83509d8093aab85326de9eec431c235caa99f9c2571d2606ec2bd628bc"}
+              assert all((current.get("meta") or {}).get(k)==v for k,v in expected.items()), "Current verified Snow B deployment provenance mismatch"
+
+          check_anchor()
+          by_sha = {}
+          for row in entries:
+              by_sha.setdefault(row[2], row)
+          inline_shas = set()
+          max_inline_files = 8
+          max_inline_bytes = 2 * 1024 * 1024
+
+          def build_body():
+              payload = []
+              for rel, data, sha1, sz in entries:
+                  if sha1 in inline_shas:
+                      payload.append({"file": rel, "data": base64.b64encode(data).decode("ascii"), "encoding": "base64"})
+                  else:
+                      payload.append({"file": rel, "sha": sha1, "size": sz})
+              return json.dumps({"name": proj_name, "project": proj_id,
+                    "target": "production", "autoAssignCustomDomains": False,
+                    "meta": release_meta, "files": payload,
+                    "projectSettings": {"framework": None, "buildCommand": None,
+                                        "installCommand": None, "outputDirectory": "."}
+                  }, separators=(",", ":")).encode("utf-8")
+
+          def create_once_or_reconcile():
+              ensure_budget()
+              check_anchor() # Do not POST on an anchor that drifted during independent receipt reads.
+              req = urllib.request.Request(team_url("/v13/deployments"),
+                  data=build_body(), method="POST", headers={**headers,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=remaining_timeout(120)) as response:
+                      result = json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  try:
+                      error = json.loads(exc.read().decode("utf-8")).get("error", {})
+                  except (ValueError, TypeError, AttributeError):
+                      error = {}
+                  if exc.code == 400 and error.get("code") == "missing_files":
+                      return None, error.get("missing"), False
+                  if exc.code not in (408, 409, 429, 500, 502, 503, 504):
+                      raise RuntimeError(f"Vercel create explicitly rejected HTTP {exc.code} code={error.get('code')}") from None
+                  print(f"VERCEL_CREATE_UNCERTAIN http={exc.code}; looking up candidate", flush=True)
+              except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                  print(f"VERCEL_CREATE_UNCERTAIN kind={type(exc).__name__} reason_type={type(getattr(exc,'reason',None)).__name__}; looking up candidate", flush=True)
+              else:
+                  if isinstance(result, dict) and deploy_identity(result):
+                      return deploy_identity(result), None, False
+                  print("VERCEL_CREATE_UNCERTAIN response missing id; looking up candidate", flush=True)
+              exact = find_candidate(read_attempts=8, wait_on_empty=True)
+              if not exact:
+                  raise RuntimeError("Vercel create outcome unconfirmed; no second POST and no Hark domain change")
+              return exact, None, True
+
+          def put_content(sha):
+              rel, data, _, sz = by_sha[sha]
+              for n in range(3):
+                  ensure_budget()
+                  req = urllib.request.Request(team_url("/v2/files"), data=data, method="POST",
+                      headers={**headers, "Content-Type": "application/octet-stream",
+                               "Content-Length": str(sz), "x-vercel-digest": sha})
+                  try:
+                      with urllib.request.urlopen(req, timeout=14):
+                          return "uploaded"
+                  except urllib.error.HTTPError as exc:
+                      if exc.code == 409:
+                          return "received"
+                      if exc.code == 429:
+                          return "throttled"
+                      if exc.code not in (408, 500, 502, 503, 504):
+                          raise RuntimeError(f"Vercel content upload rejected HTTP {exc.code} file={rel}") from None
+                  except (urllib.error.URLError, TimeoutError, OSError):
+                      pass
+                  if n < 2:
+                      time.sleep(2 * (n + 1))
+              return "transient"
+
+          dep_id = find_candidate(read_attempts=3)
+          recovered_manifest = bool(dep_id)
+          if not dep_id:
+              dep_id, missing, recovered_manifest = create_once_or_reconcile()
+              if not dep_id:
+                  assert isinstance(missing, list) and len(missing) > 0, "Missing-files response not understood"
+                  pending = list(dict.fromkeys(missing))
+                  assert set(pending) <= set(by_sha), "Vercel requested unknown content digest"
+                  uploaded = 0
+                  throttled = False
+                  print(f"VERCEL_DELTA files={len(entries)} missing_unique={len(pending)} workers=3", flush=True)
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                      for i in range(0, len(pending), 3):
+                          ensure_budget()
+                          part = pending[i:i+3]
+                          if throttled:
+                              time.sleep(5)
+                              throttled = False
+                          results = list(pool.map(put_content, part))
+                          for sha, result in zip(part, results):
+                              if result in ("uploaded", "received"):
+                                  uploaded += 1
+                              else:
+                                  inline_shas.add(sha)
+                              if result == "throttled":
+                                  throttled = True
+                          # Count encoded on-wire payload, not raw bytes, and
+                          # include repeated paths sharing one inlined digest.
+                          inline_bytes = sum(((sz+2)//3)*4 for rel, _, sha, sz in entries if sha in inline_shas)
+                          if len(inline_shas) > max_inline_files or inline_bytes > max_inline_bytes:
+                              raise RuntimeError("Vercel upload fallback budget exhausted; Hark remains on old build")
+                  print(f"VERCEL_DELTA_SUMMARY uploaded={uploaded} inline={len(inline_shas)}", flush=True)
+                  # No concurrent operation or unexpected alias may slip
+                  # between the confirmed-missing response and the final create.
+                  check_anchor()
+                  dep_id = find_candidate(read_attempts=3)
+                  recovered_manifest = bool(dep_id)
+                  if not dep_id:
+                      dep_id, still_missing, recovered_manifest = create_once_or_reconcile()
+                      if not dep_id or still_missing:
+                          raise RuntimeError("Vercel reported content still missing after bounded supplements; no extra create")
+          assert isinstance(dep_id,str) and re.fullmatch(r"dpl_[A-Za-z0-9]+", dep_id), "No exact Vercel deployment ID"
+          assert dep_id != previous_id, "Candidate unexpectedly equals rollback ID"
+          print(f"HARK_IMMUTABLE_CANDIDATE_OBSERVED deployment={dep_id} alias_write=0 access_created=0 live_verified=0",flush=True)
+          for poll in range(25):
+              ensure_budget()
+              st_obj=get_deploy_status(dep_id)
+              assert deploy_identity(st_obj)==dep_id, "Vercel candidate readback ID mismatch"
+              assert (st_obj.get("projectId") or (st_obj.get("project") or {}).get("id")) == proj_id, "Wrong candidate project"
+              assert st_obj.get("target") == "production", "Not the staged Hark project deployment target"
+              actual_meta=st_obj.get("meta") or {}
+              assert all(actual_meta.get(k)==v for k,v in release_meta.items()), "Vercel candidate provenance does not match private dist"
+              state=st_obj.get("readyState")
+              if state=="READY":
+                  break
+              if state in ("ERROR", "CANCELED", "BLOCKED"):
+                  raise RuntimeError(f"Vercel candidate failed before alias state={state} id={dep_id}")
+              time.sleep(3)
+          else:
+              raise RuntimeError("Vercel candidate not READY within staging budget")
+          inlined_paths=[rel for rel,_,sha,_ in entries if sha in inline_shas]
+          actual_uids=verify_deployment_file_tree(dep_id, inlined_paths=inlined_paths,
+                  recovery_inline_budget=max_inline_files if recovered_manifest else 0)
+          assert set(actual_uids)==set(expected_files)
+          # Read candidate's pinned immutable URL without credentials. If preview
+          # protection responds 401/403, use existing Vercel source API token only
+          # to independently compare entry file bytes; never create a share link.
+          candidate_host=st_obj.get("url")
+          assert isinstance(candidate_host,str) and re.fullmatch(r"ez1105-hark-demo-[a-z0-9]+-tw02\.vercel\.app",candidate_host), "Unexpected immutable fixed-project deployment hostname"
+          assert candidate_host!="ez1105-hark-demo.vercel.app"
+          essential={"index.html","css/hark-ios-fade.css","landing01.html","seasonal-pointer-20261210-demo-overlap-r7.js"}
+          essential.update(ref[2:] for ref in index_refs)
+          assert len(essential)>=5 and essential<=set(expected_files)
+          exact={rel:data for rel,data,_,_ in entries if rel in essential}
+          project_req=urllib.request.Request(team_url(f"/v9/projects/{proj_id}"),headers={"Authorization":f"Bearer {tok}","Accept":"application/json","User-Agent":"ez-demo-ci"})
+          project=read_vercel_json(project_req,"immutable-project-protection")
+          assert project.get("id")==proj_id and project.get("name")==proj_name, "Immutable candidate project mismatch"
+          # Connector metadata normalizes an enabled flag; the native Vercel
+          # GET schema uses the non-null ssoProtection object and deploymentType.
+          # Both documented Standard modes protect generated deployment URLs
+          # while exempting the public production domain. No other scope is accepted.
+          standard_modes={"all_except_custom_domains","prod_deployment_urls_and_all_previews"}
+          def standard_protection(value):
+              if not isinstance(value,dict):return None
+              if "enabled" in value and value["enabled"] is not True:return None
+              mode=value.get("deploymentType")
+              return mode if isinstance(mode,str) and mode in standard_modes else None
+          for fixture,wanted in [
+              ({"deploymentType":"all_except_custom_domains"},"all_except_custom_domains"),
+              ({"enabled":True,"deploymentType":"all_except_custom_domains"},"all_except_custom_domains"),
+              ({"deploymentType":"prod_deployment_urls_and_all_previews"},"prod_deployment_urls_and_all_previews"),
+              ({"deploymentType":"all_except_custom_domains","cve55182MigrationAppliedFrom":"all"},"all_except_custom_domains"),
+              (None,None),({},None),(False,None),({"enabled":True},None),
+              ({"enabled":False,"deploymentType":"all_except_custom_domains"},None),
+              ({"enabled":1,"deploymentType":"all_except_custom_domains"},None),
+              ({"deploymentType":"preview"},None),({"deploymentType":"all"},None),
+              ({"deploymentType":"unknown"},None),({"deploymentType":123},None)]:
+              assert standard_protection(fixture)==wanted,"Native protection schema classifier test failed"
+          print("VERCEL_IMMUTABLE_PROTECTION_SCHEMA_CONTROL valid=4 rejected=10 standard_scope_only=1",flush=True)
+          protection=project.get("ssoProtection")
+          mode=standard_protection(protection)
+          raw_mode=protection.get("deploymentType") if isinstance(protection,dict) else None
+          mode_class=raw_mode if isinstance(raw_mode,str) and raw_mode in standard_modes|{"all","preview"} else "unknown"
+          enabled_class=("missing" if not isinstance(protection,dict) or "enabled" not in protection else "true" if protection["enabled"] is True else "false" if protection["enabled"] is False else "other")
+          print(f"VERCEL_IMMUTABLE_PROTECTION_SCHEMA object={int(isinstance(protection,dict))} deployment_type={mode_class} enabled_field={enabled_class}",flush=True)
+          assert mode in standard_modes, "Expected known Vercel Standard SSO protection absent; no bypass"
+          print(f"VERCEL_IMMUTABLE_PROTECTION project_exact=1 sso_enabled=1 deployment_type={mode} no_change=1",flush=True)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  return None
+          immutable_opener=urllib.request.build_opener(NoRedirect())
+          def location_class(raw):
+              if not raw:return ("none","none",False)
+              try:loc=urllib.parse.urlsplit(raw)
+              except ValueError:return ("invalid","other",False)
+              host="vercel" if loc.scheme=="https" and loc.netloc=="vercel.com" else "candidate" if loc.scheme=="https" and loc.netloc==candidate_host else "other"
+              path="sso" if loc.path=="/sso-api" or loc.path.startswith("/sso-api/") else "login" if loc.path=="/login" else "other"
+              return host,path,host=="vercel" and path in ("sso","login")
+          def protected_response(code,raw):
+              host,path,known=location_class(raw)
+              return bool((code in (401,403) and (not raw or known)) or (code in (302,303,307,308) and known))
+          for code,loc,wanted in [
+              (401,"",True),(403,"",True),(302,"https://vercel.com/sso-api?fixture=1",True),
+              (307,"https://vercel.com/sso-api/challenge",True),(303,"https://vercel.com/login",True),
+              (302,"https://vercel.com/sso-api-fake",False),(302,"http://vercel.com/sso-api",False),
+              (302,"https://other.example/sso-api",False),(302,"https://vercel.com/other",False),
+              (302,"/sso-api",False),(404,"",False),(301,"https://vercel.com/sso-api",False),
+              (403,"https://other.example/login",False),(302,"https://vercel.com.evil.example/sso-api",False)]:
+              assert protected_response(code,loc) is wanted,"Protection classifier test failed"
+          print("VERCEL_IMMUTABLE_PROTECTION_CONTROL valid=5 rejected=9 exact_destination=1",flush=True)
+          def verify_immutable_entry():
+              direct=0; protected=0
+              for rel,data in sorted(exact.items()):
+                  path="/" if rel=="index.html" else "/"+rel
+                  url="https://"+candidate_host+path
+                  req=urllib.request.Request(url,headers={"Accept-Encoding":"identity","Cache-Control":"no-cache","User-Agent":"ez-fixed-demo-immutable-proof/1.0"})
+                  kind="index" if rel=="index.html" else "css" if rel.endswith(".css") else "js" if rel.endswith(".js") else "other"
+                  def original_url(u):
+                      loc=urllib.parse.urlsplit(u)
+                      return (loc.scheme,loc.netloc,loc.path,loc.query)==("https",candidate_host,path,"")
+                  try:
+                      with immutable_opener.open(req,timeout=12) as response:
+                          same=original_url(response.geturl())
+                          print(f"VERCEL_IMMUTABLE_HTTP kind={kind} status={response.status} original={int(same)} location_host=none location_path=none protected=0",flush=True)
+                          assert same,"Immutable candidate final URL differs"
+                          assert response.status==200 and response.headers.get("Content-Encoding","identity").lower()=="identity"
+                          assert response.read()==data,"Immutable candidate HTTP bytes differ"
+                          direct+=1
+                  except urllib.error.HTTPError as e:
+                      same=original_url(e.geturl())
+                      raw=(e.headers or {}).get("Location","")
+                      host_class,path_class,_=location_class(raw)
+                      allowed=protected_response(e.code,raw)
+                      print(f"VERCEL_IMMUTABLE_HTTP kind={kind} status={e.code} original={int(same)} location_host={host_class} location_path={path_class} protected={int(allowed)}",flush=True)
+                      assert same and allowed,"Immutable candidate unexpected protection response"
+                      protected+=1
+                      uid=urllib.parse.quote(str(actual_uids[rel]),safe="")
+                      req=urllib.request.Request(team_url(f"/v8/deployments/{dep_id}/files/{uid}"),headers={"Authorization":f"Bearer {tok}","Accept":"application/json","User-Agent":"ez-demo-ci"})
+                      value=read_vercel_json(req,"protected-entry-bytes")
+                      raw=value if isinstance(value,str) else value.get("data") or value.get("content")
+                      assert isinstance(raw,str),"Protected file API response lacks bytes"
+                      options=[raw.encode("utf-8")]
+                      try:options.append(base64.b64decode(raw,validate=True))
+                      except (ValueError,TypeError):pass
+                      assert any(x==data for x in options),"Protected candidate API entry bytes differ"
+              assert direct+protected==len(essential)
+              print(f"VERCEL_IMMUTABLE_ENTRY result=pass direct={direct} protected_api={protected} total={len(essential)} no_share=1",flush=True)
+          verify_immutable_entry()
+          print(f"VERCEL_CANDIDATE_READY deployment={dep_id} release={release_key}", flush=True)
+          observed_id = find_candidate(read_attempts=3)
+          assert observed_id == dep_id, "Exact receipt changed before Hark alias assignment"
+          check_anchor()
+          # No alias or protection write is permitted in this workflow. Reconcile exact old identity and verify ordinary and query bytes.
+          subprocess.run(["python3","v2-control/ci/hark-fixed-old-anchor-bytes.py",os.path.join(os.environ["RUNNER_TEMP"],"hark-stage-old-after.json")],check=True)
+          check_anchor()
+          assert deploy_identity(get_deploy_status(dep_id)) == dep_id
+          alias_req=urllib.request.Request(team_url(f"/v2/deployments/{dep_id}/aliases"),headers=headers)
+          alias_info=read_vercel_json(alias_req,"immutable-stage-no-alias")
+          assert isinstance(alias_info,dict) and alias_info.get("aliases")==[], "Unexpected candidate alias: stage must remain independent"
+          summary={"run":int(os.environ["GITHUB_RUN_ID"]),"attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"T":os.environ["GITHUB_SHA"],"candidate_id":dep_id,"candidate_host":candidate_host,"source":source_commit,"dist":dist_commit,"manifest":manifest_sha,"index":hashlib.sha256(index_html.encode("utf-8")).hexdigest(),"release":release_key,"files":len(entries),"old_alias_id":previous_id,"alias_write":0,"access_created":0,"live_verified":0,"release_eligible":0,"production":0}
+          assert summary["attempt"]==1 and summary["files"]==409 and summary["index"]=="a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47" and summary["manifest"]=="b92d63cbb93eac700b6615e9ca9a7ae6cb482155502e46fa39712386ced77f05"
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+              out.write("candidate_id="+dep_id+"\ncandidate_host="+candidate_host+"\ncandidate_proof="+json.dumps(summary,separators=(",",":"),sort_keys=True)+"\n")
+          print("HARK_IMMUTABLE_STAGE_ONLY "+json.dumps(summary,separators=(",",":"),sort_keys=True),flush=True)
+          PYEOF
+      - name: Remove runner-only checkout and stage material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-rollback-dist" "$GITHUB_WORKSPACE/dist" "$GITHUB_WORKSPACE/ez-theme-dist.tar.gz" "$GITHUB_WORKSPACE/INFO.txt" "$GITHUB_WORKSPACE/SHA256SUMS" "$GITHUB_WORKSPACE/FILE_SHA256SUMS" "$RUNNER_TEMP/hark-stage-old-after.json" /tmp/demo_baseline.json
+          for p in "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-rollback-dist" "$GITHUB_WORKSPACE/dist" "$GITHUB_WORKSPACE/ez-theme-dist.tar.gz" "$GITHUB_WORKSPACE/INFO.txt" "$GITHUB_WORKSPACE/SHA256SUMS" "$GITHUB_WORKSPACE/FILE_SHA256SUMS" "$RUNNER_TEMP/hark-stage-old-after.json" /tmp/demo_baseline.json; do [[ ! -e "$p" && ! -L "$p" ]]; done
+          printf 'HARK_IMMUTABLE_STAGE_CLEANUP result=pass alias_write=0 access_created=0 production=0\n'
