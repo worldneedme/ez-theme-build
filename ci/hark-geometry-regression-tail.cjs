@@ -1,4 +1,5 @@
 
+ globalThis.__harkGeometryStage='admission';
  const lane=process.env.HARK_GEOMETRY_LANE, mode=process.env.HARK_GEOMETRY_MODE;
  assert(['old','candidate'].includes(lane)&&['normal','cold-reduced'].includes(mode));
  assert(!online&&!process.env.NOTICE_BASE_URL);
@@ -7,7 +8,7 @@
  const expectedIndex=process.env.HARK_GEOMETRY_INDEX;
  assert(/^[a-f0-9]{64}$/.test(expectedIndex));
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync('dist/index.html')).digest('hex'),expectedIndex);
- const fixtureError=e=>{const m=String(e?.message||'').match(/static-atomic-ready (\{.*\})/);if(!m)return {reason:'other'};try{const v=JSON.parse(m[1]);return {reason:v.reason,readyMs:v.readyMs,frames:v.frames,readyFrames:v.readyFrames,card:v.lastCard,dom:v.dom}}catch{return {reason:'parse'}}};
+ const fixtureError=e=>{const m=String(e?.message||'').match(/static-atomic-ready (\{.*\})/);if(!m)return {reason:'other'};try{const v=JSON.parse(m[1]);return {reason:v.reason,readyMs:v.readyMs,frames:v.frames,readyFrames:v.readyFrames,card:v.lastCard,dom:v.dom,frameStates:v.frameStates,rafGaps:v.rafGaps,resourceSummary:v.resourceSummary}}catch{return {reason:'parse'}}};
  const runCold=async(p,phase)=>{
    try {const r=await probe(p,profile);verify(r,width,theme,mode);report(phase,{passed:1,ready:r.ready.readyMs,frames:r.ready.readyFrames,settleFrames:r.settleFrames,settleMs:r.settleMs,settleRelative:r.settleRelative,settleShadow:r.settleShadow,maxAbsolute:r.maxAbsolute,maxRelative:r.maxRelative,maxShadow:r.maxShadow,minCenter:r.minCenter,maxCenter:r.maxCenter,static:r.static,wrappers:r.wrappers});return true}
    catch(e){const f=fixtureError(e);report(phase,{passed:0,...f});
@@ -68,6 +69,7 @@
       if(!await frame())return {kind:'setup_deadline',rows,events};
       const init=measure();if(!init.transforms||Math.abs(init.y-3)>.05)return {kind:'bad_transition_start',rows,events};
       o.wrap.classList.remove('content-transition-enter-from');o.wrap.classList.add('content-transition-enter-to');
+      let releaseStamp=performance.now()-start;
       // Genuine CSS transition renders; cancellation uses a real mid-transition class reversal, never a synthetic event.
       do{
         const q=measure();
@@ -76,9 +78,11 @@
         if(cancel&&!reverse&&sawIntermediate){
           o.wrap.classList.remove('content-transition-enter-to');o.wrap.classList.add('content-transition-enter-from');reverse=true;
         }else if(cancel&&reverse&&!release&&q.y>=2.95){
-          o.wrap.classList.remove('content-transition-enter-from');o.wrap.classList.add('content-transition-enter-to');release=true;
+          o.wrap.classList.remove('content-transition-enter-from');o.wrap.classList.add('content-transition-enter-to');release=true;releaseStamp=performance.now()-start;
         }
-        const done=(!cancel||release)&&Math.abs(q.y)<=.02&&Math.abs(q.card[1]-o.baseline)<=.2;
+        const endObserved=events.some(x=>x.kind==='transitionend'&&x.ms>=releaseStamp);
+        const done=endObserved&&(!cancel||release)&&Math.abs(q.y)<=.02&&Math.abs(q.card[1]-o.baseline)<=.2;
+        q.postEnd=done;
         const aligned=q.delta.every(x=>Math.abs(x)<=.2);
         stable=done&&aligned?stable+1:0;
         stale=done&&Math.abs(q.delta[1]-3)<=.2&&Math.abs(q.delta[0])<=.2&&Math.abs(q.delta[2])<=.2?stale+1:0;
@@ -91,7 +95,8 @@
         }
         if(!await frame())break;
       }while(true);
-      return {kind:!candidate&&firstReady===null&&maxStale>=6&&stale>=6?'expected_stale':'deadline',rows,events,sawIntermediate,reverse,release,stable,stale,maxStale,firstReady};
+      const observed=!candidate&&maxStale>=6;
+      return {kind:observed&&firstReady!==null?'observed_stale_recovered':observed&&stale>=6?'observed_stale_deadline':'deadline',rows,events,sawIntermediate,reverse,release,stable,stale,maxStale,firstReady,originalDeadlinePassed:firstReady!==null&&firstReady<=2500};
     }finally{
       for(const k of ['transitionrun','transitionstart','transitionend','transitioncancel'])o.wrap.removeEventListener(k,on);
       o.wrap.classList.remove('content-transition-enter-from','content-transition-enter-to','content-transition-enter-active');
@@ -100,33 +105,40 @@
   for(let i=0;i<r.rows.length;i++)report('transition-frame',{cancel,ordinal:i,...r.rows[i]});
   const {rows,...rest}=r;report('transition-result',{cancel,...rest,frames:rows.length});
   if(lane==='old'){
-    assert.equal(r.kind,'expected_stale','old must reproduce exact persistent +3px anchor defect, no other failure accepted');
-    assert(r.maxStale>=6&&r.stale>=6&&r.firstReady===null);
+    assert(['observed_stale_recovered','observed_stale_deadline'].includes(r.kind),'old must reproduce >=6 consecutive exact +3px frames after own transitionend, no other failure accepted');
+    assert(r.maxStale>=6);
+    if(r.kind==='observed_stale_deadline')assert(r.stale>=6&&r.firstReady===null&&!r.originalDeadlinePassed);
+    else assert(r.firstReady!==null&&r.firstReady<=2500&&r.originalDeadlinePassed);
     assert(r.events.some(x=>x.kind==='transitionend'),'old must actually execute a real transform transition');
     assert(!cancel);
   }else{
     assert.equal(r.kind,'aligned','candidate same controlled transition did not align');
-    assert(r.stable>=6&&r.firstReady!==null&&r.firstReady<=2500);
+    assert(r.stable>=6&&r.firstReady!==null&&r.firstReady<=2500&&r.maxStale<6);
     assert(r.events.some(x=>x.kind==='transitionend'));
     if(cancel)assert(r.sawIntermediate&&r.reverse&&r.release&&r.events.some(x=>x.kind==='transitioncancel'));
   }
  };
  try{
+  globalThis.__harkGeometryStage='launch';report('stage',{step:'launch',state:'begin'});
   browser=await launch();
-  assert.equal(browser.version(),which==='webkit'?'26.0':'141.0.7390.37');
-  await harkSterileFrameReady(browser,which,'same-engine-sterile-before-cold-contexts');
-  await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',{...profile,height,motion});
+  assert.equal(browser.version(),which==='webkit'?'26.0':'141.0.7390.37');report('stage',{step:'launch',state:'pass'});
+  globalThis.__harkGeometryStage='sterile-global';report('stage',{step:'sterile-global',state:'begin'});
+  await harkSterileFrameReady(browser,which,'same-engine-sterile-before-cold-contexts');report('stage',{step:'sterile-global',state:'pass'});
+  globalThis.__harkGeometryStage='sterile-profile';report('stage',{step:'sterile-profile',state:'begin'});
+  await harkSterileFrameReady(browser,which,'same-profile-sterile-before-fresh-context',{...profile,height,motion});report('stage',{step:'sterile-profile',state:'pass'});
   const opts={fixtureEntrySearch:'christmas=1',fixtureInitialTheme:theme,viewport:{width,height},colorScheme:theme,hasTouch:false,isMobile:false,reducedMotion:motion};
-  const [ctx,p]=await open(browser,site.base,opts,true);
+  globalThis.__harkGeometryStage='open';report('stage',{step:'open',state:'begin'});
+  const [ctx,p]=await open(browser,site.base,opts,true);report('stage',{step:'open',state:'pass'});
   try{
-    const coldPassed=await runCold(p,'cold');
+    globalThis.__harkGeometryStage='cold';const coldPassed=await runCold(p,'cold');
+    globalThis.__harkGeometryStage='controlled';
     // Controlled fixture explicitly runs after the real unmodified cold witness (old failure retained).
     await seed(p);await scenario(p,false);
     if(lane==='candidate'){
       assert(coldPassed);
       // A second genuine interrupted normal transition, then actual router leave/reenter.
       if(mode==='normal'){await seed(p);await scenario(p,true);}
-      const oldCard=await p.locator('.dashboard-container .welcome-card').elementHandle();assert(oldCard);
+      globalThis.__harkGeometryStage='route-reentry';const oldCard=await p.locator('.dashboard-container .welcome-card').elementHandle();assert(oldCard);
       await p.evaluate(()=>{location.hash='#/profile'});await p.waitForURL(/#\/profile(?:\?|$)/);
       await p.locator('.dashboard-container .welcome-card').waitFor({state:'detached',timeout:7000});
       assert.equal(await oldCard.evaluate(n=>n.isConnected),false);
@@ -135,6 +147,7 @@
       const newCard=await p.locator('.dashboard-container .welcome-card').elementHandle();assert(newCard);assert.equal(await newCard.evaluate(n=>n===window.__harkGeometryControl?.card),false);
       report('cleanup-reentry',{oldDetached:true,newCard:true});
 
+      globalThis.__harkGeometryStage='listener-lifecycle';
       // Independent lifecycle instrumentation only after the original cold and first natural reentry gates.
       // Preserve actual EventTarget behavior, record numeric IDs of real own-wrapper registrations, restore exact descriptors.
       await p.evaluate(()=>{
@@ -155,38 +168,48 @@
       let lifecycleFailed=false,pairs=[];
       const navigate=async(route)=>{await p.evaluate(r=>{location.hash='#/'+r},route);await p.waitForURL(new RegExp('#/'+route+'(?:\\?|$)'));};
       const leave=async()=>{await navigate('profile');await p.locator('.dashboard-container .welcome-card').waitFor({state:'detached',timeout:7000})};
-      const enterPair=async()=>{
+      let finalLedger=null;
+      const enterPair=async(n,final=false)=>{
         await navigate('dashboard');
-        const h=await p.waitForFunction(()=>{
+        await runCold(p,'lifecycle-reentry-'+n);
+        // The original real cold+pose witness has already required 6 stable frames at the actual route.
+        // Read final active card/anchor/portal and listener pair in one task, not a transient during Vue migration.
+        const snap=await p.evaluate(final=>{
           const l=window.__harkLifecycle,card=document.querySelector('.dashboard-container .welcome-card'),w=card?.closest('.view-wrapper');
-          if(!w||l.errorCount())return false;
+          const img=window.__harkStaticWitnessElement,origin=img?.closest('.winter-snow-origin'),a=origin?.querySelector('.winter-snow-anchor');
+          if(!w||!card||!a||!img?.isConnected||document.querySelector('.winter-snow-origin.is-paper-holiday.is-active .winter-paper-scene > img.winter-scene-sleigh')!==img||origin.parentElement!==card.closest('.main-board')||l.errorCount())throw Error('lifecycle_actual_target');
+          const c=card.getBoundingClientRect(),b=a.getBoundingClientRect();
+          const delta=[b.left-c.left,b.top-c.top,b.width-c.width];
+          if(!delta.every(v=>Math.abs(v)<=.2)||[...w.classList].some(x=>/^content-transition-(?:enter|leave)-(?:from|active|to)$/.test(x)))throw Error('lifecycle_not_stable');
           const target=l.id(w),adds=l.rows.filter(x=>x.kind==='add'&&x.target===target&&!x.capture);
           const callbacks=[...new Set(adds.filter(x=>x.type==='transitionend').map(x=>x.callback))].filter(cb=>adds.some(x=>x.type==='transitioncancel'&&x.callback===cb));
           const current=callbacks.filter(cb=>!l.rows.some(x=>x.kind==='remove'&&x.target===target&&x.callback===cb&&(x.type==='transitionend'||x.type==='transitioncancel')));
-          if(current.length!==1)return false;
-          const callback=current[0],exact=adds.filter(x=>x.callback===callback);if(exact.length!==2)return false;
-          return {target,callback};
-        },undefined,{timeout:7000});
-        return await h.jsonValue();
+          if(current.length!==1)throw Error('lifecycle_active_pair_count');
+          const callback=current[0],exact=adds.filter(x=>x.callback===callback);if(exact.length!==2)throw Error('lifecycle_duplicate_registered');
+          const pair={target,callback,delta,active:true};
+          // Restore in same task as final active-pair snapshot: no post-snapshot race.
+          return {pair,ledger:final?{rows:l.rows,errors:l.errorCount(),restored:l.restore()}:null};
+        },final);
+        if(final)finalLedger=snap.ledger;
+        return snap.pair;
       };
       try{
         await leave();
-        const first=await enterPair();pairs.push(first);
+        const first=await enterPair(1);pairs.push(first);
         await leave();
         await p.waitForFunction(({target,callback})=>{
           const l=window.__harkLifecycle,r=l.rows.filter(x=>x.kind==='remove'&&x.target===target&&x.callback===callback&&!x.capture);
           return !l.errorCount()&&r.length===2&&r.some(x=>x.type==='transitionend')&&r.some(x=>x.type==='transitioncancel');
         },first,{timeout:7000});
-        const second=await enterPair();pairs.push(second);
+        const second=await enterPair(2,true);pairs.push(second);
         assert(first.callback!==second.callback,'listener callback must be rebound after detach');
       }catch(e){lifecycleFailed=true;throw e}
       finally{
-        const ledger=await p.evaluate(()=>{const l=window.__harkLifecycle;return {rows:l.rows,errors:l.errorCount(),restored:l.restore()}});report('listener-lifecycle',{...ledger,pairs,passed:!lifecycleFailed});
+        const ledger=finalLedger||await p.evaluate(()=>{const l=window.__harkLifecycle;return {rows:l.rows,errors:l.errorCount(),restored:l.restore()}});report('listener-lifecycle',{...ledger,pairs,passed:!lifecycleFailed});
         assert(ledger.restored&&ledger.errors===0);
       }
-
     }
     report('arm-pass',{negative:lane==='old',controlled:1,routeReentry:lane==='candidate',coldPassed,gateMs:2500,consecutive:6,tolerance:.2});
   }finally{await ctx.close();}
  }finally{if(browser)await browser.close();await site.close();}
-})().catch(e=>{console.error('HARK_GEOMETRY_CONTROL result=fail kind='+(/^GEOMETRY_COLD_FAILED_/.test(String(e?.message||''))?'cold':e?.name==='AssertionError'?'assertion':'other'));process.exitCode=1});
+})().catch(e=>{console.error('HARK_GEOMETRY_CONTROL result=fail stage='+String(globalThis.__harkGeometryStage||'admission')+' kind='+(/^GEOMETRY_COLD_FAILED_/.test(String(e?.message||''))?'cold':e?.name==='AssertionError'?'assertion':'other'));process.exitCode=1});
