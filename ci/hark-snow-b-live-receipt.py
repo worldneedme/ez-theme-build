@@ -8,9 +8,14 @@ r=json.loads((p/'receipt.json').read_text())
 pairs={(e,w,h,t) for e in ('chromium','webkit') for w,h in ((1440,900),(390,844),(320,740)) for t in ('light','dark')}
 assert len(r['rows'])==12 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}==pairs
 assert r['synthetic'] is True and r['production'] is False and r['deployed'] is True and r['perFrameJSProductAdded']==0 and r['frameSamplingMs']==9200
-assert r['livePages']==20 and r['beforePages']==12 and r['liveIndex']=='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2' and r['beforeIndex']=='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
-assert r['source']=='7b7318f5debc84ae59ad3f319092f1d4b35aea87' and r['beforeSource']=='323323c2a62addc12972ace3f5c255cb063d95de'
-assert len(r['dates'])==8 and {(x['engine'],x['day'],x['holiday']) for x in r['dates']}=={(e,d,int(d in ('10','26'))) for e in ('chromium','webkit') for d in ('09','10','26','27')}
+assert r['livePages']==28 and r['beforePages']==12 and r['liveIndex']=='b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb' and r['beforeIndex']=='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
+assert r['source']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['beforeSource']=='323323c2a62addc12972ace3f5c255cb063d95de'
+assert len(r['dates'])==14 and {(x['engine'],x['day'],x['holiday']) for x in r['dates']}=={(e,d,int(d in ('2026-12-10','2026-12-26','2026-12-27','2026-12-30'))) for e in ('chromium','webkit') for d in ('2026-12-09','2026-12-10','2026-12-26','2026-12-27','2026-12-30','2026-12-31','2027-01-01')}
+assert len(r['natural'])==2 and {x['engine'] for x in r['natural']}=={'chromium','webkit'}
+for x in r['natural']:
+ from datetime import date
+ d=date.fromisoformat(x['day'])
+ assert x['holiday']==int(d.month==12 and 10<=d.day<=30) and x['query']=='' and x['storageCleared']==1 and x['forced']==0 and x['realClock']==1
 sizes={}; gifs={}
 for x in r['rows']:
  w,h=x['w'],x['h'];a,b=x['after'],x['before'];tag=f"{x['engine']}-{w}x{h}-{x['theme']}"
@@ -18,6 +23,12 @@ for x in r['rows']:
  if w in (390,1440): assert a['count']==(11 if w==390 else 22)
  for side in (a,b):
   f=side['perf']; assert f['elapsed']>=9200 and f['wallSpan']>=9000 and f['firstDelay']>=0 and f['timeout'] is False and f['nonpositive']==0 and f['frames']>0 and f['fps']>0 and 0<f['median']<=f['p95']<=f['max']
+  assert f['visibilityLost'] is False and len(f['rawIntervals'])==f['frames'] and all(math.isfinite(t) and math.isfinite(wall) and t>0 and wall>0 for t,wall in f['rawIntervals'])
+  assert abs(sum(t for t,wall in f['rawIntervals'])-f['elapsed'])<=.02 and abs(sum(wall for t,wall in f['rawIntervals'])-f['wallSpan'])<=.02
+  invalid=f['invalidFirst']
+  if invalid is not None:
+   assert not invalid['timeout'] and not invalid['visibilityLost'] and invalid['elapsed']>=9200 and invalid['wallSpan']>=9000 and invalid['nonpositive']>0
+   assert len(invalid['rawIntervals'])==invalid['frames'] and all(math.isfinite(t) and math.isfinite(wall) and t>=0 and wall>0 for t,wall in invalid['rawIntervals']) and sum(t==0 for t,wall in invalid['rawIntervals'])==invalid['nonpositive']
   assert 0<=f['over50']<=f['over33']<=f['frames'] and ((f['longTaskSupported'] and f['longTasks']>=0) or (not f['longTaskSupported'] and f['longTasks'] is None))
  if w!=320:
   assert a['trustedTextHit']==1
@@ -51,4 +62,4 @@ for tag,size in gifs.items():
 assert set(encodes)==set(gifs) and len(encodes)==8
 r['gifEncodes']=encodes
 (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
-print('HARK_SNOW_B_ARTIFACT png=16 gif=8 frames=13 delay_ms=750 rows=12 calendar=8 live_pages=20 baseline_pages=12 deployed=1 production=0')
+print('HARK_SNOW_B_ARTIFACT png=16 gif=8 frames=13 delay_ms=750 rows=12 calendar=14 natural=2 live_pages=28 baseline_pages=12 deployed=1 production=0')

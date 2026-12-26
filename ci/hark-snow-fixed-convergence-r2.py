@@ -3,7 +3,7 @@ from pathlib import Path
 base='https://ez1105-hark-demo.vercel.app'
 assert os.environ['DEMO_URL']==base
 root=Path('dist').resolve()
-expected_index='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2'
+expected_index='b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb'
 assert hashlib.sha256((root/'index.html').read_bytes()).hexdigest()==expected_index
 rows=[]
 for folder,ext,kind in [('static/js','.js','js'),('static/css','.css','css')]:

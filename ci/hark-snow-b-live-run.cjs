@@ -69,10 +69,11 @@ async function serve(dir,side) {
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r=>server.close(r)) };
 }
 async function open(browser, base, opts, imports = false) {
-  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureClockDay, onResponse, ...browserOptions } = opts;
+  const { fixtureEntrySearch, fixtureDetailsArticle, fixtureInitialTheme, fixtureVoucherCredits=0, fixtureGuestRoute, fixtureTosUrl, fixtureUiAuth=false, fixtureClockDay, fixtureClearStorage=false, onResponse, ...browserOptions } = opts;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale:'zh-CN', timezoneId:'Asia/Shanghai', ...browserOptions });
   if(onResponse) ctx.on('response',onResponse);
-  if(fixtureClockDay) await ctx.addInitScript(day=>{const NativeDate=Date, ms=NativeDate.parse('2026-12-'+day+'T04:00:00Z');window.Date=new Proxy(NativeDate,{construct(t,a){return new t(...(a.length?a:[ms]))},apply(){return new NativeDate(ms).toString()},get(t,k){return k==='now'?()=>ms:Reflect.get(t,k)}});},fixtureClockDay);
+  if(fixtureClearStorage) await ctx.addInitScript(()=>{if(location.origin==='https://ez1105-hark-demo.vercel.app'){window.__freshSeasonalStorage=0;if(!sessionStorage.getItem('__syntheticSeasonReset')){localStorage.clear();sessionStorage.clear();window.__freshSeasonalStorage=Number(localStorage.length===0&&sessionStorage.length===0);sessionStorage.setItem('__syntheticSeasonReset','1')}}});
+  if(fixtureClockDay) await ctx.addInitScript(day=>{const NativeDate=Date, ms=NativeDate.parse(day+(day==='2026-12-30'?'T23:59:59':day==='2026-12-31'?'T00:00:00':'T12:00:00')+'+08:00');window.Date=new Proxy(NativeDate,{construct(t,a){return new t(...(a.length?a:[ms]))},apply(){return new NativeDate(ms).toString()},get(t,k){return k==='now'?()=>ms:Reflect.get(t,k)}});},fixtureClockDay);
   let servedNotices = 0;
   const errors = [];
   if (fixtureInitialTheme) await ctx.addInitScript(theme=>{if((location.protocol==='http:'&&location.hostname==='127.0.0.1')||location.origin==='https://ez1105-hark-demo.vercel.app')localStorage.setItem('theme',theme)},fixtureInitialTheme);
@@ -192,7 +193,7 @@ async function open(browser, base, opts, imports = false) {
 
 const OUT=path.join(runner,'hark-snow-b-evidence'), FRAMES=path.join(runner,'hark-snow-b-frames');
 assert(process.env.GITHUB_ACTIONS==='true'&&process.env.HARK_UI_ONLY==='1'&&online&&process.env.NOTICE_BASE_URL===demourl);
-const LIVE_INDEX='915d0f561786456e82d32f85834ff6af1a775d040dbc83b8c4373d5498ab33c2', BEFORE_INDEX='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda', SEAM='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
+const LIVE_INDEX='b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb', BEFORE_INDEX='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda', SEAM='1432c6eae592725a096ce351eb76adee86ed87fd477778463a16384c9fb3e42c';
 let livePages=0,beforePages=0;
 fs.mkdirSync(OUT,{mode:0o700});fs.mkdirSync(FRAMES,{mode:0o700});
 const active='.winter-snow-origin.is-active.is-paper-holiday', zone=active+' .winter-snow-fall-zone', flake=zone+' .winter-fall-flake';
@@ -261,16 +262,18 @@ function testSnow(r,w) {
  assert(new Set(r.flakes.map(x=>x.delay)).size>1&&r.flakes.some(x=>x.delay<0));
 }
 async function perf(p,profile){
- const result=await p.evaluate(async()=>{
-  const times=[],long=[];let obs=null, supported=typeof PerformanceObserver!=='undefined'&&Array.isArray(PerformanceObserver.supportedEntryTypes)&&PerformanceObserver.supportedEntryTypes.includes('longtask');
+ const signature=()=>p.evaluate(()=>({visibility:document.visibilityState,theme:document.documentElement.dataset.theme,roots:[...document.querySelectorAll('.winter-snow-origin.is-active')].map(x=>({classes:x.className,particles:x.querySelectorAll('.winter-fall-flake').length,paused:x.classList.contains('is-paused'),santa:x.querySelectorAll('.winter-scene-sleigh').length}))}));
+ const initial=await signature();assert.equal(initial.visibility,'visible');
+ async function sample(){return p.evaluate(async()=>{
+  const times=[],wallTimes=[],long=[];let obs=null, supported=typeof PerformanceObserver!=='undefined'&&Array.isArray(PerformanceObserver.supportedEntryTypes)&&PerformanceObserver.supportedEntryTypes.includes('longtask');
   if(supported){obs=new PerformanceObserver(l=>long.push(...l.getEntries().map(x=>x.duration)));obs.observe({entryTypes:['longtask']});}
-  const start=performance.now();let first=null,last=null,firstWall=null,lastWall=null,nonpositive=0,timeout=false,rafId=null;
+  const start=performance.now();let first=null,last=null,firstWall=null,lastWall=null,nonpositive=0,timeout=false,rafId=null,visibilityLost=false;
   await new Promise(resolve=>{
    const fail=setTimeout(()=>{timeout=true;if(rafId!==null)cancelAnimationFrame(rafId);resolve()},15000);
    const step=t=>{
-    const wall=performance.now();
+    const wall=performance.now();if(document.visibilityState!=='visible')visibilityLost=true;
     if(first===null){first=t;firstWall=wall}
-    else {const d=t-last;if(d<=0)nonpositive++;times.push(d);}
+    else {const d=t-last;if(d<=0)nonpositive++;times.push(d);wallTimes.push(wall-lastWall);}
     last=t;lastWall=wall;
     if(t-first>=9200){clearTimeout(fail);resolve();}else rafId=requestAnimationFrame(step);
    };
@@ -278,12 +281,31 @@ async function perf(p,profile){
   });
   if(obs){long.push(...obs.takeRecords().map(x=>x.duration));obs.disconnect();}
   const elapsed=first===null?0:last-first,sort=[...times].sort((a,b)=>a-b),round=n=>Number.isFinite(n)?+n.toFixed(2):null;
-  return {frames:times.length,elapsed:round(elapsed),firstDelay:firstWall===null?null:round(firstWall-start),wallSpan:firstWall===null?0:round(lastWall-firstWall),nonpositive,timeout,
+  return {frames:times.length,elapsed:round(elapsed),firstDelay:firstWall===null?null:round(firstWall-start),wallSpan:firstWall===null?0:round(lastWall-firstWall),nonpositive,timeout,visibilityLost,rawIntervals:times.map((d,i)=>[d,wallTimes[i]]),
    fps:elapsed>0?round(1000*times.length/elapsed):null,median:sort.length?round(sort[Math.floor(sort.length*.5)]):null,p95:sort.length?round(sort[Math.min(sort.length-1,Math.floor(sort.length*.95))]):null,max:sort.length?round(sort.at(-1)):null,over33:times.filter(n=>n>33.3).length,over50:times.filter(n=>n>50).length,longTaskSupported:supported,longTasks:supported?long.filter(n=>n>50).length:null};
- });
- console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...result}));
- assert(!result.timeout&&result.nonpositive===0&&result.frames>0&&result.elapsed>=9200&&result.wallSpan>=9000&&result.median>0&&result.fps>0,'exact first-to-last 9.2s frame sample');
- return result;
+ });}
+ const same=async()=>assert.deepEqual(await signature(),initial,'same active foreground state for complete frame measurement');
+ const validExceptTimestamp=f=>!f.timeout&&!f.visibilityLost&&f.frames>0&&f.elapsed>=9200&&f.wallSpan>=9000&&f.firstDelay>=0&&f.median>0&&f.fps>0&&f.median<=f.p95&&f.p95<=f.max&&f.over50>=0&&f.over50<=f.over33&&f.over33<=f.frames&&f.rawIntervals.length===f.frames&&((f.longTaskSupported&&Number.isInteger(f.longTasks)&&f.longTasks>=0)||(!f.longTaskSupported&&f.longTasks===null))&&Math.abs(f.rawIntervals.reduce((s,z)=>s+z[0],0)-f.elapsed)<=.02&&Math.abs(f.rawIntervals.reduce((s,z)=>s+z[1],0)-f.wallSpan)<=.02;
+ let result=await sample();await same();
+ const {rawIntervals,...metrics}=result;
+ console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...metrics,attempt:1}));
+ if(!validExceptTimestamp(result)||result.nonpositive!==0)console.log('HARK_SNOW_INVALID_FRAME_SAMPLE '+JSON.stringify({...profile,...result,attempt:1}));
+ assert(validExceptTimestamp(result),'exact first-to-last 9.2s frame sample');
+ let invalidFirst=null;
+ if(result.nonpositive!==0){
+  // Equal compositor timestamps with independently advancing callback wall
+  // timestamps invalidate a whole sample, never a single interval.
+  // A negative delta, elapsed deadline or other invalidity is not retryable.
+  assert(rawIntervals.every(([d,w])=>Number.isFinite(d)&&Number.isFinite(w)&&d>=0&&w>0)&&rawIntervals.filter(([d])=>d===0).length===result.nonpositive,'non-retryable frame clock anomaly');
+  invalidFirst=result;
+  console.log('HARK_SNOW_RETRY_AUTHORIZED '+JSON.stringify({...profile,reason:'equal_compositor_timestamp_positive_callback_wall',rawFrames:invalidFirst.frames}));
+  result=await sample();await same();
+  const {rawIntervals:retryRaw,...retryMetrics}=result;
+  console.log('HARK_SNOW_FRAME_SAMPLE '+JSON.stringify({...profile,...retryMetrics,attempt:2}));
+  if(!validExceptTimestamp(result)||result.nonpositive!==0)console.log('HARK_SNOW_RETRY_FRAME_FAILED '+JSON.stringify({...profile,...result,attempt:2}));
+ }
+ assert(validExceptTimestamp(result)&&result.nonpositive===0&&result.rawIntervals.every(([d,w])=>Number.isFinite(d)&&Number.isFinite(w)&&d>0&&w>0),'exact first-to-last 9.2s frame sample');
+ return {...result,invalidFirst};
 }
 async function pause(p){
  const settle=async(mode)=>{
@@ -344,7 +366,7 @@ async function pause(p){
  return {hiddenSimPause:1,hiddenFreeze:1,offscreenActual:1,reducedHidden:1,resume:1,proofs};
 }
 (async()=>{
- const before=await serve(path.join(runner,'snow-period-before'),'before'),after=await serve(null,'after'),rows=[],dates=[];
+ const before=await serve(path.join(runner,'snow-period-before'),'before'),after=await serve(null,'after'),rows=[],dates=[],natural=[];
  try{for(const [ename,engine] of Object.entries({chromium,webkit})){
   const browser=await engine.launch();
   try{
@@ -382,15 +404,27 @@ async function pause(p){
     rows.push({engine:ename,w,h,theme,before:baseline,after:candidate});
     console.log('HARK_SNOW_B_ROW '+JSON.stringify({engine:ename,w,h,theme,beforeCount:baseline.count,afterCount:candidate.count,crystals:candidate.crystals,beforeFPS:baseline.perf.fps,afterFPS:candidate.perf.fps,p95:candidate.perf.p95,over50:candidate.perf.over50}));
    }
-   for(const d of ['09','10','26','27']){
-    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d},false);
+   // Actual host, real clock, fresh storage and no forced Christmas parameter.
+   {
+    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClearStorage:true,timezoneId:'Asia/Shanghai'},false);
+    try{
+     await p.locator('.winter-snow-origin.is-active').waitFor({state:'attached',timeout:7000});await p.waitForTimeout(1000);
+     const n=await p.evaluate(()=>{const d=new Date();return {day:[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),month:d.getMonth()+1,date:d.getDate(),query:location.search,forced:new URL(location.href).searchParams.has('christmas'),cleared:window.__freshSeasonalStorage}});
+     assert.equal(n.query,'');assert.equal(n.forced,false);assert.equal(n.cleared,1);
+     const expected=n.month===12&&n.date>=10&&n.date<=30?1:0,holiday=await p.locator(active).count();
+     assert.equal(holiday,expected);assert.equal(await p.locator('.winter-snow-origin.is-active img.winter-scene-sleigh').count(),expected);assert.deepEqual(errors,[]);
+     natural.push({engine:ename,day:n.day,holiday,query:'',storageCleared:1,forced:0,realClock:1});console.log('HARK_SNOW_NATURAL_LIVE '+JSON.stringify(natural.at(-1)));
+    }finally{await ctx.close();}
+   }
+   for(const d of ['2026-12-09','2026-12-10','2026-12-26','2026-12-27','2026-12-30','2026-12-31','2027-01-01']){
+    const [ctx,p,errors]=await page(browser,after,390,844,'light',{fixtureClockDay:d,timezoneId:'Asia/Shanghai'},false);
     try{await p.locator('.winter-snow-origin.is-active').waitFor({state:'attached',timeout:7000});await p.waitForTimeout(1000);
-     const holiday=await p.locator(active).count();assert.equal(holiday,['10','26'].includes(d)?1:0);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
+     const localDay=await p.evaluate(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')});assert.equal(localDay,d);const expected=['2026-12-10','2026-12-26','2026-12-27','2026-12-30'].includes(d)?1:0;const holiday=await p.locator(active).count();assert.equal(holiday,expected);assert.equal(await p.locator('.winter-snow-origin.is-active img.winter-scene-sleigh').count(),expected);assert.deepEqual(errors,[]);dates.push({engine:ename,day:d,holiday});
     }finally{await ctx.close();}
    }
   }finally{await browser.close();}
  }}finally{await before.close();await after.close();}
- assert(livePages===20&&beforePages===12);
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({rows,dates,synthetic:true,deployed:true,production:false,perFrameJSProductAdded:0,frameSamplingMs:9200,livePages,beforePages,liveIndex:LIVE_INDEX,beforeIndex:BEFORE_INDEX,source:'7b7318f5debc84ae59ad3f319092f1d4b35aea87',beforeSource:'323323c2a62addc12972ace3f5c255cb063d95de'},null,2));
+ assert(livePages===28&&beforePages===12);
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({rows,dates,natural,synthetic:true,deployed:true,production:false,perFrameJSProductAdded:0,frameSamplingMs:9200,livePages,beforePages,liveIndex:LIVE_INDEX,beforeIndex:BEFORE_INDEX,source:'30b41888af7080c6dff8793ecd0c6e49819456c1',beforeSource:'323323c2a62addc12972ace3f5c255cb063d95de'},null,2));
  console.log('HARK_SNOW_B result=pass rows='+rows.length+' calendar='+dates.length+' production=0');
 })().catch(e=>{console.error('HARK_SNOW_B_FAILED '+String(e.message).slice(0,500));process.exit(1)});
