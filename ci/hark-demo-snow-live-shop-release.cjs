@@ -97,7 +97,7 @@ async function open(browser, base, opts, imports = false) {
         const r=await route.fetch({maxRedirects:0});
         const bytes=await r.body();
         assert.equal(r.status(),200);
-        assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),'b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb');
+        assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),'a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47');
         return route.fulfill({response:r,body:bytes});
       }
       return u.origin === base && safeRead ? route.continue() : route.abort();
@@ -389,6 +389,6 @@ async function pair(browser,engine,w,h,theme,pre,post){
  assert.equal(rows.length,20);
  const names=[];for(const e of ['chromium','webkit'])for(const [w,h] of shotDefs)for(const t of themes)for(const s of ['before','after','comparison'])names.push([e,w+'x'+h,t,s].join('-')+'.png');names.sort();
  assert.deepEqual(fs.readdirSync(OUT).sort(),names);
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,candidateScopePaths:6,candidate:"30b41888af7080c6dff8793ecd0c6e49819456c1",comparisonBaseline:"historical-e576d9eb",layoutGrid:'3+3',deployed:true,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,rows,screenshots:names.length,synthetic:true,candidateScopePaths:4,candidate:"de8a5faba80e11a6c713b44f7e5b1cfab2129603",comparisonBaseline:"historical-e576d9eb",layoutGrid:'3+3',deployed:true,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_SHOP_PERIOD_PREVIEW '+JSON.stringify({rows:rows.length,screenshots:names.length,synthetic:1,deployed:0,production:0}));
 })().catch(e=>{const kind=e?.name==='TimeoutError'?'timeout':e?.code==='ERR_ASSERTION'?'assert':e instanceof TypeError?'type':'other';console.error('HARK_PERIOD_BLOCKED '+stage+' '+kind);process.exitCode=1;});

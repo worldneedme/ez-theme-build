@@ -8,8 +8,8 @@ r=json.loads((p/'receipt.json').read_text())
 pairs={(e,w,h,t) for e in ('chromium','webkit') for w,h in ((1440,900),(390,844),(320,740)) for t in ('light','dark')}
 assert len(r['rows'])==12 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}==pairs
 assert r['synthetic'] is True and r['production'] is False and r['deployed'] is True and r['perFrameJSProductAdded']==0 and r['frameSamplingMs']==9200
-assert r['livePages']==28 and r['beforePages']==12 and r['liveIndex']=='b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb' and r['beforeIndex']=='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
-assert r['source']=='30b41888af7080c6dff8793ecd0c6e49819456c1' and r['beforeSource']=='323323c2a62addc12972ace3f5c255cb063d95de'
+assert r['livePages']==28 and r['beforePages']==12 and r['liveIndex']=='a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47' and r['beforeIndex']=='df81d449137c8f278a86cf5146a3dad576707a3aa10839a085bf1215a05dfeda'
+assert r['source']=='de8a5faba80e11a6c713b44f7e5b1cfab2129603' and r['beforeSource']=='323323c2a62addc12972ace3f5c255cb063d95de'
 assert len(r['dates'])==14 and {(x['engine'],x['day'],x['holiday']) for x in r['dates']}=={(e,d,int(d in ('2026-12-10','2026-12-26','2026-12-27','2026-12-30'))) for e in ('chromium','webkit') for d in ('2026-12-09','2026-12-10','2026-12-26','2026-12-27','2026-12-30','2026-12-31','2027-01-01')}
 assert len(r['natural'])==2 and {x['engine'] for x in r['natural']}=={'chromium','webkit'}
 for x in r['natural']:

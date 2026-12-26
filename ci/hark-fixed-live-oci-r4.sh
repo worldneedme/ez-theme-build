@@ -12,7 +12,6 @@ case "$script" in
  "$w"/v2-control/ci/hark-static-browser-ready-r3.cjs|"$w"/v2-control/ci/hark-live-oci-resolver-r5.cjs|"$w"/v2-control/ci/hark-full-micro.cjs|\
  "$w"/v2-control/ci/hark-demo-width-matrix-snow-b-r4.cjs|"$w"/v2-control/ci/hark-demo-snow-live-notice-release.cjs|\
  "$w"/v2-control/ci/hark-demo-snow-live-shop-release.cjs|"$w"/v2-control/ci/hark-snow-b-live-run.cjs|\
- "$w"/v2-control/ci/hark-combined-topbar-live.cjs|"$w"/v2-control/ci/hark-combined-doc-live.cjs|\
  "$w"/notice-ci/ci/smoke-hark-qr-focus-pressure.cjs|/tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs) ;;
  *) echo 'HARK_OCI_SCOPE rejected_script'; exit 78;;
 esac
@@ -65,14 +64,16 @@ if [[ -v NOTICE_DEPLOY_WORKFLOW ]];then
  esac
  args+=(--env "NOTICE_DEPLOY_WORKFLOW=$codec")
 fi
-for k in ENGINE HARK_PARITY_ENGINE HARK_MORE_ENGINE HARK_DOC_ENGINE HARK_STATIC_ARM NOTICE_ONLINE NOTICE_BASELINE HARK_ROUTE_LATENCY_ONLY WINTER_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY HARK_WIDTH_EXPECTED_INDEX EXPECTED_COMBINED_INDEX_SHA NOTICE_BASE_URL DEMO_URL DEPLOY_ID QR_LOCAL_ROUNDS QR_LOCAL_EXPECT_PATCH QR_LOCAL_CASE; do
+for k in ENGINE HARK_PARITY_ENGINE HARK_MORE_ENGINE HARK_STATIC_ARM NOTICE_ONLINE NOTICE_BASELINE HARK_ROUTE_LATENCY_ONLY WINTER_ONLINE HARK_WIDTH_ONLINE HARK_UI_ONLY HARK_WIDTH_EXPECTED_INDEX EXPECTED_COMBINED_INDEX_SHA NOTICE_BASE_URL DEMO_URL DEPLOY_ID QR_LOCAL_ROUNDS QR_LOCAL_EXPECT_PATCH QR_LOCAL_CASE; do
  [[ -v "$k" ]] || continue; v="${!k}"
  case "$k" in
-  ENGINE|HARK_PARITY_ENGINE|HARK_MORE_ENGINE|HARK_DOC_ENGINE) [[ "$v" == chromium || "$v" == webkit ]] ;;
+  ENGINE|HARK_PARITY_ENGINE|HARK_MORE_ENGINE) [[ "$v" == chromium || "$v" == webkit ]] ;;
   HARK_STATIC_ARM) case "$v" in global|320-light|390-dark|390-light|1440-light|1440-dark|ordinary) ;;*) exit 78;;esac ;;
   NOTICE_BASE_URL|DEMO_URL) [[ "$v" == https://ez1105-hark-demo.vercel.app ]] ;;
-  HARK_WIDTH_EXPECTED_INDEX|EXPECTED_COMBINED_INDEX_SHA) [[ "$v" == b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb ]] ;;
-  DEPLOY_ID) [[ "$v" == dpl_4W2GPP3uPEMuvT4fXmhBtrgBFSBQ ]] ;;
+  HARK_WIDTH_EXPECTED_INDEX|EXPECTED_COMBINED_INDEX_SHA) [[ "$v" == a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47 ]] ;;
+  DEPLOY_ID)
+    [[ "$v" =~ ^dpl_[A-Za-z0-9]+$ && "$v" != dpl_HR5byZdXj8aby7j73Z4WCNhQL8fk && -f /tmp/demo_targets.json && ! -L /tmp/demo_targets.json ]]
+    jq -e --arg v "$v" '.deploy_id==$v and .source_commit=="de8a5faba80e11a6c713b44f7e5b1cfab2129603" and .expected_index_sha=="a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47"' /tmp/demo_targets.json >/dev/null ;;
   QR_LOCAL_ROUNDS) [[ "$v" == 12 || "$v" == 6 ]] ;;
   QR_LOCAL_CASE) [[ "$v" == mixed ]] ;;
   WINTER_ONLINE) [[ "$v" == true ]] ;;
@@ -89,10 +90,6 @@ case "$base" in
   mkdir "$out/shop-period-before"; args+=(--mount "type=bind,src=$t/hark-oci-wire-shop-period-before,dst=/hark-out/shop-period-before,readonly") ;;
  hark-snow-b-live-run.cjs)
   mkdir "$out/snow-period-before"; args+=(--mount "type=bind,src=$t/hark-oci-wire-snow-period-before,dst=/hark-out/snow-period-before,readonly") ;;
- hark-combined-doc-live.cjs)
-  [[ "$HARK_DOC_LIVE_FIXTURE" == "$w/v2-control/ci/hark-doc-carousel-fixture-r1.json" && "$HARK_DOC_LIVE_DIST" == "$w/dist" ]]
-  install -m 0400 -T "$HARK_DOC_LIVE_FIXTURE" "$in/doc-fixture.json"; mkdir "$in/doc-ref"
-  args+=(--env HARK_DOC_LIVE_FIXTURE=/hark-in/doc-fixture.json --env HARK_DOC_LIVE_DIST=/hark-in/doc-ref --mount "type=bind,src=$t/hark-oci-doc-ref,dst=/hark-in/doc-ref,readonly") ;;
 esac
 # NONE of the host's credential environment or private repository roots are mounted.
 rc=0
@@ -107,8 +104,6 @@ case "$base" in
  hark-demo-snow-live-notice-release.cjs) exportdirs=hark-notice-ink-evidence ;;
  hark-demo-snow-live-shop-release.cjs) exportdirs=hark-shop-period-evidence ;;
  hark-snow-b-live-run.cjs) exportdirs='hark-snow-b-evidence hark-snow-b-frames' ;;
- hark-combined-topbar-live.cjs) exportdirs=hark-topbar-live-evidence ;;
- hark-combined-doc-live.cjs) exportdirs="hark-doc-carousel-live-$HARK_DOC_ENGINE" ;;
  *) exportdirs="" ;;
 esac
 for dir in $exportdirs;do

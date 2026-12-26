@@ -6,7 +6,7 @@ assert base=='https://ez1105-hark-demo.vercel.app'
 pointer='seasonal-pointer-20261210-demo-overlap-r7.js'
 expected_pointer='1a952acc5f2ab978e40bdd9f829bf92a4e6d8cdc27e6bbe621bf0afd2d8d58fe'
 expected_landing='36169506449312ac94932d0c923bfe4c24768c850dd9ab5c84def0038d9977f8'
-expected_index='b4f82b5d9388669dd5b47152b95ae65973055f8200f00ab06a84ca06c713b6cb'
+expected_index='a113a792b4009f4fa261a4c2ea8c0af197819fa39c6af1c90ae0ed787e733c47'
 def sha(b):return hashlib.sha256(b).hexdigest()
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,req,fp,code,msg,headers,newurl):return None
