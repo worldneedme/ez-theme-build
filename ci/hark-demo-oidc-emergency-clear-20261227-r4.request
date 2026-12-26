@@ -1,0 +1,4 @@
+operation=remove_only_exact_armed_r8_temporary_trusted_source
+control=bf96f19561919d1c64b35b35aaa7d669fd02b28c
+main_trigger=b91d7ffef5ac770411611b3b3194044f9d3827cb
+main_branch=ci/hark-demo-date-geometry-immutable-oidc-preflight-20261227-r8
