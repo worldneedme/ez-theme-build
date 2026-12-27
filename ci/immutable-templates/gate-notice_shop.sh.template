@@ -15,12 +15,15 @@ test -f "$RUNNER_TEMP/notice-deploy-workflow.yml"
 unset NODE_OPTIONS HARK_WIDTH_ONLINE IMAGE_OUTPUT PLAYWRIGHT_BROWSERS_PATH
 for suite in notice shop; do
   log="$RUNNER_TEMP/hark-fixed-live-$suite.raw"
+  printf 'HARK_IMMUTABLE_SUITE_STAGE suite=%s stage=wrapper\n' "$suite"
   if ! bash v2-runtime/ci/hark-candidate-live-oci-r6.sh 420 "v2-runtime/ci/hark-demo-snow-live-$suite-release.cjs" >"$log" 2>&1; then
     grep -E '^HARK_(NOTICE|PERIOD)_(BLOCKED|COMPARE|RUNTIME_THEME_BLOCKED)' "$log" || true
     echo "HARK_FIXED_COMPARISON suite=$suite result=fail"; exit 1
   fi
   if [[ "$suite" == notice ]]; then evidence="$RUNNER_TEMP/hark-notice-ink-evidence"; else evidence="$RUNNER_TEMP/hark-shop-period-evidence"; fi
+  printf 'HARK_IMMUTABLE_SUITE_STAGE suite=%s stage=receipt\n' "$suite"
   python3 "v2-runtime/ci/hark-demo-snow-live-$suite-receipt.py" "$evidence"
+  printf 'HARK_IMMUTABLE_SUITE_STAGE suite=%s stage=complete\n' "$suite"
   printf 'HARK_FIXED_COMPARISON suite=%s result=pass candidate_index=@@CANDIDATE_INDEX@@ synthetic=1 sg_production=0\n' "$suite"
 done
 

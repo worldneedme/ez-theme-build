@@ -18,15 +18,19 @@ case "$script" in
  "$w"/notice-ci/ci/smoke-hark-qr-focus-pressure.cjs|/tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs) ;;
  *) echo 'HARK_OCI_SCOPE rejected_script'; exit 78;;
 esac
+diag(){ printf 'HARK_IMMUTABLE_WRAPPER_STAGE file=%s stage=%s\n' "$base" "$1"; }
+diag scope_valid
 if [[ -v HARK_STATIC_ARM ]];then
  case "$base" in hark-sleigh-early.cjs|hark-sleigh-live.cjs) ;;*) exit 78;;esac
  case "$HARK_STATIC_ARM" in 320-light|390-dark|390-light|1440-light|1440-dark|ordinary) ;;*) exit 78;;esac
 else
  ((sec>=30))
 fi
+diag runtime_check
 image='mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2'
 [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]]
 nodebin=$(readlink -f "$(command -v node)"); [[ -x "$nodebin" && "$("$nodebin" --version)" == v22.24.0 ]]
+diag shadow_prepare
 shadow=$(mktemp -d "$t/hark-fixed-oci.XXXXXXXX"); name=hark-fixed-$GITHUB_RUN_ID-$(basename "$shadow")
 cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; [[ "$shadow" == "$t"/hark-fixed-oci.* && ! -L "$shadow" ]] && rm -rf -- "$shadow"; }
 trap 'hark_auth_abort; cleanup' EXIT
@@ -41,11 +45,14 @@ case "$base" in
 esac
 install -m 0400 "$ctl/hark-candidate-net.cjs" "$in/hark-candidate-net.cjs"
 install -m 0400 "$ctl/hark-candidate-oci-guard.cjs" "$in/hark-candidate-oci-guard.cjs"
+diag adapt
 python3 "$ctl/hark-candidate-browser-adapt.py" "$in/$base"
 for dep in hark-ui-gates.cjs paper-winter-inspect.cjs paper-winter-inspect-drain.cjs; do
  [[ ! -f "$in/$dep" ]] || python3 "$ctl/hark-candidate-browser-adapt.py" "$in/$dep"
 done
+diag syntax
 node --check "$in/$base"
+diag fixture
 historical="$w/v2-historic/harness/notice-fixture.readonly"
 currentcodec="$w/v2-proof/harness/fixture-codec.yml"
 printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$historical" c779d66fb800c835063a2cf46446da5746fe0113cf55f20ffdbb1e1dedfc5e4d "$currentcodec" | sha256sum --strict --status -c
@@ -61,6 +68,7 @@ case "$base" in
 esac
 export HARK_CANDIDATE_ENGINES="$expect_engines"
 if [[ "$expect_engines" == *chromium* ]];then printf '%s\n' '{"EncryptedClientHelloEnabled":false}' >"$shadow/hark-ech.json";chmod 0444 "$shadow/hark-ech.json"; [[ "$(sha256sum "$shadow/hark-ech.json" | cut -d' ' -f1)" == efe9bfb50210db68e78c44625c4047f4f23fdf467e7e91a266dfda35e617f0e8 ]];fi
+diag auth_start
 hark_auth_start browser "$sec" "$expect_engines"
 args=(--rm --name "$name" --log-driver none --label "io.hark.live-run=$GITHUB_RUN_ID" --platform linux/amd64 --pull never
  --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
@@ -82,6 +90,7 @@ for e in chromium webkit;do
   [[ -S "$HARK_AUTH_DIR/relay-$e.sock" ]];args+=(--mount "type=bind,src=$HARK_AUTH_DIR/relay-$e.sock,dst=/hark-auth/relay-$e.sock,readonly")
  fi
 done
+diag env_check
 codec=""
 if [[ -v NOTICE_DEPLOY_WORKFLOW ]];then
  case "$NOTICE_DEPLOY_WORKFLOW" in
@@ -121,8 +130,12 @@ esac
 # No issuer capability, general credential or private repository root mounted.
 rc=0
 
+diag docker
 (timeout --signal=TERM --kill-after=2 "$sec" docker run "${args[@]}" --entrypoint /usr/bin/timeout "$image" --signal=KILL "$sec" /hark/node --require /hark-in/hark-candidate-oci-guard.cjs "/hark-in/$base" 2>&1 | python3 -u "$ctl/hark-candidate-safe-stream.py" "$expect_engines") || rc=$?
+printf 'HARK_IMMUTABLE_WRAPPER_RC file=%s stage=docker rc=%s\n' "$base" "$rc"
+diag auth_finish
 hark_auth_finish "$rc" || rc=78
+printf 'HARK_IMMUTABLE_WRAPPER_RC file=%s stage=auth_finish rc=%s\n' "$base" "$rc"
 if [[ -v HARK_WINTER_DIAGNOSTIC_FILE && -f "$out/winter-diag" && ! -L "$out/winter-diag" ]];then
  [[ "$(stat -c %s "$out/winter-diag")" -le 512 && ! -e "$HARK_WINTER_DIAGNOSTIC_FILE" ]]
  install -m 0600 -T "$out/winter-diag" "$HARK_WINTER_DIAGNOSTIC_FILE"
@@ -135,6 +148,7 @@ case "$base" in
  hark-snow-b-live-run.cjs) exportdirs='hark-snow-b-evidence hark-snow-b-frames' ;;
  *) exportdirs="" ;;
 esac
+diag evidence
 for dir in $exportdirs;do
  [[ -d "$out/$dir" && ! -L "$out/$dir" && ! -e "$t/$dir" ]]
  python3 "$w/v2-runtime/ci/hark-live-oci-output-r4.py" "$out/$dir" "$t/$dir"
@@ -147,4 +161,5 @@ assert directory.parent==root and directory.name.startswith('hark-candidate-proo
 fd,name=tempfile.mkstemp(prefix='oci.',suffix='.json',dir=directory)
 with os.fdopen(fd,'w') as f:json.dump({'file':sys.argv[1],'engines':sorted(sys.argv[2].split(',')),'network_none':1,'oidc_cleanup':1,'context_proxy_control':1},f,sort_keys=True,separators=(',',':'))
 RECEIPT
+diag complete
 printf 'HARK_CANDIDATE_OCI_GATE file=%s result=pass exact_image=1 native_h1=1 oidc_socket_only=1 network_none=1\n' "$base"

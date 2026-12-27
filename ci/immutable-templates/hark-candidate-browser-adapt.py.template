@@ -42,6 +42,8 @@ for a in ("b.newContext({viewport:{width:390,height:900},isMobile:true,hasTouch:
  edit(a,a.replace('b.newContext(','__harkCandidateNet.candidateContext(b,base,',1),int(name=='smoke-demo-oldlayout-calendar.cjs'))
 a="browser.newContext({viewport:{width:profile?.width||320,height:profile?.height||700},reducedMotion:profile?.motion||'reduce',colorScheme:profile?.theme||'light',serviceWorkers:'block'})"
 edit(a,a.replace('browser.newContext(',"__harkCandidateNet.candidateContext(browser,'about:blank',",1),int(name in {'hark-sleigh-early.cjs','hark-sleigh-live.cjs'}))
+a="br.newContext({viewport:{width:1920,height:1080},deviceScaleFactor:1})"
+edit(a,a.replace('br.newContext(',"__harkCandidateNet.candidateContext(br,'about:blank',",1),int(name=='smoke-hark-winter-composition.cjs'))
 a="browser.newContext({viewport:{width:wide,height:tall},deviceScaleFactor:1,serviceWorkers:'block'})"
 edit(a,a.replace('browser.newContext(',"__harkCandidateNet.candidateContext(browser,'data:',",1),int(name in {'hark-demo-snow-live-notice-release.cjs','hark-demo-snow-live-shop-release.cjs'}))
 edit('route.continue()','__harkCandidateNet.candidateContinue(route,base)',nroute)
@@ -58,6 +60,13 @@ if name=='run_hark_loyalty_e2e.mjs':
   pat=r'(const '+v+r' = await browser\.newContext\(\{[^\n]*\}\);)'
   assert len(re.findall(pat,s))==1
   s=re.sub(pat,lambda m:m.group(1).replace('browser.newContext(','__harkCandidateNet.candidateContext(browser,baseUrl,',1)+"\n              await "+v+".route('**/*',r=>__harkCandidateNet.candidateContinue(r,baseUrl));",s,count=1)
+ # Exact E2E phase ordinals only; never print action text or URLs.
+ phase_pat=r'(?m)^(    latestAction = "[^"\n]*";)$'
+ phases=list(re.finditer(phase_pat,s));assert len(phases)==11,(name,'e2e-phase-count',len(phases))
+ for ix,m in reversed(list(enumerate(phases,1))):
+  s=s[:m.end()]+"\n    console.log('HARK_IMMUTABLE_E2E_PHASE '+round+' admin "+str(ix)+"');"+s[m.end():]
+ for a,phase in (("    // --- Flow 2: Unauthenticated direct popup link sanity check ---","direct"),("    const ctxM = await __harkCandidateNet.candidateContext(browser,baseUrl,","mobile")):
+  edit(a,"    console.log('HARK_IMMUTABLE_E2E_PHASE '+round+' "+phase+" 1');\n"+a,1)
  edit("import { chromium } from 'playwright';","const {chromium}=__harkRequire('playwright');",1)
  s="import {createRequire as __harkRequireFn} from 'node:module';\nconst __harkRequire=__harkRequireFn(import.meta.url);\nconst __harkCandidateNet=__harkRequire('./hark-candidate-net.cjs');\n"+s
 elif launch or nroute+nr+nfetch+npage+nctx:

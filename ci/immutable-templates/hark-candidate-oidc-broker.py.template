@@ -1,6 +1,6 @@
 import asyncio,base64,json,os,re,stat,struct,sys,time,urllib.request,urllib.parse
 from pathlib import Path
-HOST='@@CANDIDATE_HOST@@'; REPO='@@CURRENT_REPO@@';WF='hark-immutable-preflight-20261227-r11';REF='refs/heads/ci/'+WF;WR=REPO+'/.github/workflows/'+WF+'.yml@'+REF;JWR=REPO+'/.github/workflows/'+WF+'-worker.yml@'+REF
+HOST='@@CANDIDATE_HOST@@'; REPO='@@CURRENT_REPO@@';WF='hark-immutable-preflight-20261227-r12';REF='refs/heads/ci/'+WF;WR=REPO+'/.github/workflows/'+WF+'.yml@'+REF;JWR=REPO+'/.github/workflows/'+WF+'-worker.yml@'+REF
 AUD='@@AUDIENCE@@'
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kw):return None

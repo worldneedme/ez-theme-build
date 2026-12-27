@@ -1,8 +1,11 @@
-import json,re,sys
+import json,re,sys,atexit
 bad=False;controls=[];isolated=0;mounts=[];flags=[];policies=[];policy_rows=[]
 rx=re.compile(rb'[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}')
 prefix=b'HARK_CANDIDATE_CONTEXT_PROXY_CONTROL '
 expected=set(sys.argv[1].split(','));assert expected and expected<={'chromium','webkit'}
+def immutable_stream_diag():
+ print('HARK_IMMUTABLE_STREAM_DIAG '+json.dumps({'bad':int(bad),'isolated':isolated,'controls':len(controls),'mounts':len(mounts),'direct_flags':flags.count('direct'),'proxy_flags':flags.count('proxy_control'),'formal_flags':flags.count('formal'),'policies':len(policies),'policy_rows':len(policy_rows),'policy_pass':sum(int(x['pass']) for x in policy_rows)},sort_keys=True,separators=(',',':')),flush=True)
+atexit.register(immutable_stream_diag)
 for l in sys.stdin.buffer:
  if rx.search(l):
   bad=True;sys.stdout.buffer.write(b'HARK_CANDIDATE_OUTPUT_REJECTED jwt_like=1\n')
