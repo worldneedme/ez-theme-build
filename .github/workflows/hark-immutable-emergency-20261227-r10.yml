@@ -1,0 +1,105 @@
+name: Exact emergency cleanup only R10
+on:
+  push:
+    branches: [ci/hark-immutable-emergency-20261227-r10]
+    paths: [ci/hark-immutable-emergency-20261227-r10.request]
+permissions: {}
+jobs:
+  emergency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - name: Nonsecret event predicate checks
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_EMERGENCY_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_EMERGENCY_R10_APPROVED_TRIGGER_SHA }}
+          SCOPE_SHA: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json,os,re,sys
+          e=json.load(open(os.environ["GITHUB_EVENT_PATH"],encoding="utf-8"))
+          repo=e.get("repository",{})
+          owner=repo.get("owner",{})
+          c=os.environ.get("APPROVED_CONTROL","")
+          t=os.environ.get("APPROVED_TRIGGER","")
+          scope=os.environ.get("SCOPE_SHA","")
+          checks={
+              "github_actions":os.environ.get("GITHUB_ACTIONS")=="true",
+              "hosted":os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted",
+              "workflow_ref":os.environ.get("GITHUB_WORKFLOW_REF")==os.environ.get("GITHUB_REPOSITORY","")+"/.github/workflows/hark-immutable-emergency-20261227-r10.yml@refs/heads/ci/hark-immutable-emergency-20261227-r10",
+              "repository":os.environ.get("GITHUB_REPOSITORY")==repo.get("full_name") and str(repo.get("id"))==os.environ.get("GITHUB_REPOSITORY_ID"),
+              "owner":str(owner.get("id"))==os.environ.get("GITHUB_REPOSITORY_OWNER_ID") and owner.get("login")==os.environ.get("GITHUB_REPOSITORY_OWNER"),
+              "public":repo.get("private") is False,
+              "actor":os.environ.get("GITHUB_ACTOR")==owner.get("login") and bool(owner.get("login")),
+              "triggering_actor":os.environ.get("GITHUB_TRIGGERING_ACTOR")==owner.get("login"),
+              "sender":e.get("sender",{}).get("login")==owner.get("login"),
+              "push":os.environ.get("GITHUB_EVENT_NAME")=="push",
+              "branch":os.environ.get("GITHUB_REF")==e.get("ref")=="refs/heads/ci/hark-immutable-emergency-20261227-r10",
+              "control_pin":bool(re.fullmatch(r"[0-9a-f]{40}",c)),
+              "trigger_pin":bool(re.fullmatch(r"[0-9a-f]{40}",t)),
+              "scope_pin":bool(re.fullmatch(r"[0-9a-f]{64}",scope)),
+              "pins_distinct":c!=t,
+              "head":os.environ.get("GITHUB_SHA")==e.get("after")==t,
+              "before":e.get("before")==c,
+              "nonforced_existing_ref":e.get("created") is False and e.get("deleted") is False and e.get("forced") is False,
+              "attempt":os.environ.get("GITHUB_RUN_ATTEMPT")=="1",
+              "run_number":os.environ.get("GITHUB_RUN_NUMBER")=="1"
+          }
+          report={"checks":checks,"control_length":len(c),"trigger_length":len(t),"scope_length":len(scope),"production":0}
+          print("HARK_IMMUTABLE_EMERGENCY_NO_KEY "+json.dumps(report,sort_keys=True,separators=(",",":")),flush=True)
+          sys.exit(0 if all(checks.values()) else 78)
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: v2-control
+          fetch-depth: 6
+          persist-credentials: false
+          submodules: false
+      - name: Authorize exact marker and original main tree
+        working-directory: v2-control
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_EMERGENCY_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_EMERGENCY_R10_APPROVED_TRIGGER_SHA }}
+          SCOPE_SHA: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: bash ci/hark-immutable-emergency-20261227-r10-guard.sh
+      - name: Authoritative read-only original-run eligibility
+        working-directory: v2-control
+        id: original
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: python3 -I -B ci/hark-immutable-emergency-20261227-r10-original.py
+      - name: Verify protected scope and prepare only runner-local cleanup template
+        env:
+          HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+          ORIGINAL_RUN: ${{ steps.original.outputs.original_run }}
+          ORIGINAL_T: ${{ steps.original.outputs.original_t }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_SCOPE_RUNTIME_FILE="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 -I -B v2-control/ci/hark-immutable-emergency-20261227-r10-prepare.py
+          printf 'HARK_SCOPE_RUNTIME_FILE=%s\nHARK_IMMUTABLE_SCOPE_SHA256=%s\n' "$HARK_SCOPE_RUNTIME_FILE" "$HARK_IMMUTABLE_SCOPE_SHA256" >>"$GITHUB_ENV"
+      - name: Authorized exact original rule cleanup only
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          ORIGINAL_RUN: ${{ steps.original.outputs.original_run }}
+          ORIGINAL_T: ${{ steps.original.outputs.original_t }}
+        run: python3 -I -B v2-control/ci/hark-immutable-control-step.py emergency "$ORIGINAL_RUN" "$ORIGINAL_T"
+      - name: Remove runner-only emergency scope material
+        if: always()
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          if [[ -f "$p" && ! -L "$p" ]]; then rm -f -- "$p"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime"
+          printf 'IMMUTABLE_EMERGENCY_SCOPE_CLEANUP no_values=1\n'
