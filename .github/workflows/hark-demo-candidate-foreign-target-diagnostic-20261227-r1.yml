@@ -1,0 +1,77 @@
+name: One-shot token-free local foreign-target diagnosis
+on:
+  push:
+    branches: [ci/hark-demo-candidate-foreign-target-diagnostic-20261227-r1]
+    paths: [ci/hark-demo-candidate-foreign-target-diagnostic-20261227-r1.request]
+permissions:
+  contents: read
+jobs:
+  diagnosis:
+    name: local-foreign-target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - name: Checkout exact public control
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: v2-control
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Verify exact one-shot prior-run scope before private read key
+        working-directory: v2-control
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_DEMO_CANDIDATE_FOREIGN_TARGET_DIAGNOSTIC_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_DEMO_CANDIDATE_FOREIGN_TARGET_DIAGNOSTIC_R1_APPROVED_TRIGGER_SHA }}
+          BEFORE: ${{ github.event.before }}
+        run: bash ci/hark-demo-candidate-foreign-target-diagnostic-20261227-r1-guard.sh
+      - name: Determine immutable read-only fixture pins from reviewed parent
+        id: pins
+        run: python3 v2-control/ci/hark-local-foreign-reuse-pins.py checkout
+      - name: Verify existing private read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: bash v2-control/ci/hark-parity-fingerprint.sh
+      - name: Read sealed candidate distribution only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ steps.pins.outputs.repo }}
+          ref: ${{ steps.pins.outputs.dist }}
+          path: v2-dist
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read pinned synthetic harness codec only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ steps.pins.outputs.repo }}
+          ref: ${{ steps.pins.outputs.fixture }}
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify sealed distribution bytes and fixture without emitting paths
+        run: python3 v2-control/ci/hark-local-foreign-reuse-pins.py verify
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.24.0'
+      - name: Provision same pinned native OCI and Playwright
+        timeout-minutes: 9
+        run: bash v2-control/ci/hark-live-oci-prepare-r4.sh
+      - name: Local exact 320 light fixture no network no access no acceptance
+        timeout-minutes: 3
+        run: bash v2-control/ci/hark-local-foreign-run.sh
+      - name: Delete temporary private read-only checkouts
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/v2-dist" "$GITHUB_WORKSPACE/v2-proof"
+          [[ ! -e "$GITHUB_WORKSPACE/v2-dist" && ! -e "$GITHUB_WORKSPACE/v2-proof" ]]
+          printf 'HARK_LOCAL_FOREIGN_CLEANUP result=pass no_export=1 alias_write=0 production=0\n'
