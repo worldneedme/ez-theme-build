@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib,json,os,re,runpy,stat,subprocess,sys,tempfile,signal,time
 HERE=Path(__file__).resolve().parent;S=runpy.run_path(str(HERE/"hark-full-scope.py"));req=S["req"]
+DIAG=runpy.run_path(str(HERE/"hark-full-diagnostic-r2.py"))["project"]
 def write_output(k,v):
  req(k in ("seal","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
  with open(out,"a") as f:f.write(k+"="+v+"\n")
@@ -109,8 +110,8 @@ def project_static_line(line,result):
   req(type(x["stamps"]) is list and len(x["stamps"])<=1000)
   append("infra",{"event":"blank","mode":enum(x["mode"],{"normal","cold-reduced"}),"elapsed_ms":nonneg(x["elapsed"]),"frames":len(x["stamps"]),"gaps":gaps(x["gaps"]),"timeout":flag(x["timeout"])},16);return True
  if line.startswith(("HARK_HOST_READY ","HARK_HOST_READY_SAMPLE ")):
-  tag,raw=line.split(" ",1);x=json.loads(raw);req(x["scope"]=="geometry" and x["lane"]=="candidate")
-  q={"mode":enum(x["mode"],{"normal","cold-reduced"}),"elapsed_s":nonneg(x["elapsed_s"])}
+  tag,raw=line.split(" ",1);x=json.loads(raw);scope=enum(x["scope"],{"geometry","date-only-static"});role=enum(x["lane"],{"old","candidate"});mode=enum(x["mode"],{"normal","cold-reduced","static-sleigh"});req((scope=="geometry" and mode in {"normal","cold-reduced"}) or (scope=="date-only-static" and role=="candidate" and mode=="static-sleigh"))
+  q={"scope":scope,"lane":role,"mode":mode,"elapsed_s":nonneg(x["elapsed_s"])}
   if tag=="HARK_HOST_READY_SAMPLE":
    q.update({"event":"sample","ordinal":count(x["ordinal"]),"valid":flag(x["valid"]),"streak":count(x["streak"]),"interval_s":nonneg(x["interval_s"]),"stall_pct":fields(x["stall_pct"],("cpu","io","memory"),nonneg),"avg10":fields(x["avg10"],("cpu","io","memory"),nonneg),"throttle_delta":fields(x["throttle_delta"],("nr_throttled","throttled_usec"),count)})
   else:
@@ -179,6 +180,7 @@ def safe_diagnostics(raw,gate,lane):
     if len(line)>65536:continue
     try:
      if project_static_line(line,q):continue
+     if DIAG(line,q,lane):continue
      m=re.fullmatch(r"HARK_DOC_ARTIFACT allowlisted_png=([0-9]+) receipt=1 rows=4 real_webp=18 production=0",line)
      if m:req(60<=int(m[1])<=1000);q["doc"]={"png":int(m[1]),"profiles":4,"real_webp":18,"production":0};continue
      m=re.fullmatch(r"HARK_TOPBAR_ARTIFACT allowlisted_png=160 receipt=1 rows=40 oldStripeCases=8 forced_ios=24 production=0",line)
