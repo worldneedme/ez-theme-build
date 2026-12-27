@@ -1,0 +1,131 @@
+"""Read-only fixed-cadence scheduler diagnostic on the current disposable runner."""
+from pathlib import Path
+import json,math,os,re,subprocess,sys,time
+KINDS=("cpu","io","memory")
+MAX_SAMPLES=110
+class Unavailable(Exception):pass
+def need(x):
+ if not x:raise Unavailable()
+def intv(v):need(type(v) is int and 0<=v<=10**18);return v
+def val(v):need(type(v) in (int,float) and math.isfinite(v) and 0<=v<=10**18);return v
+def text(p,n=65536):
+ with p.open("r",encoding="ascii") as f:s=f.read(n+1)
+ need(len(s)<=n);return s
+def emit(tag,obj):print(tag+" "+json.dumps(obj,separators=(",",":"),allow_nan=False),flush=True)
+def pressure(p):
+ out={}
+ for line in text(p).splitlines():
+  k,*rest=line.split();need(k in ("some","full") and k not in out)
+  z=dict(x.split("=",1) for x in rest);need(set(z)=={"avg10","avg60","avg300","total"})
+  a=float(z["avg10"]);need(math.isfinite(a) and 0<=a<=100)
+  out[k]=(a,intv(int(z["total"])))
+ need("some" in out);return out
+def pressure_delta(cur,prev):
+ out={}
+ for k,(avg,total) in cur.items():
+  old=prev.get(k) if prev else None
+  need(old is None or total>=old[1]);out[k]={"avg10":avg,"delta_us":None if old is None else total-old[1]}
+ return out
+def cpu_stat(p):
+ wanted=("usage_usec","user_usec","system_usec","nr_periods","nr_throttled","throttled_usec")
+ z={k:intv(int(v)) for k,v in (l.split() for l in text(p).splitlines()) if k in wanted}
+ need(set(z)==set(wanted));return z
+def delta(cur,prev):
+ need(prev is None or set(cur)==set(prev))
+ return {k:None if prev is None else intv(v-prev[k]) for k,v in cur.items()}
+def host_snapshot():
+ raw=text(Path("/proc/stat"),1024*1024).splitlines();z=next(l.split()[1:] for l in raw if l.startswith("cpu "))
+ need(len(z)>=8)
+ ticks={k:intv(int(v)) for k,v in zip(("user","nice","system","idle","iowait","irq","softirq","steal"),z[:8])}
+ q={k:intv(int(v)) for k,v in (l.split() for l in raw if l.startswith(("procs_running ","procs_blocked ")))}
+ need(set(q)=={"procs_running","procs_blocked"})
+ ctxt=next(l.split()[1] for l in raw if l.startswith("ctxt "))
+ pres={}
+ for k in KINDS:
+  try:pres[k]=pressure(Path("/proc/pressure")/k)
+  except (OSError,ValueError,Unavailable):pres[k]=None
+ return ticks,q,pres,intv(int(ctxt))
+def inspect(cidfile):
+ need(cidfile.is_file() and not cidfile.is_symlink());cid=text(cidfile,128).strip();need(re.fullmatch("[a-f0-9]{64}",cid))
+ q=subprocess.run(["docker","inspect","--format","{{.Id}} {{.State.Pid}} {{.State.Running}}",cid],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=.5,check=False)
+ if q.returncode!=0:return None
+ a=q.stdout.strip().split();need(len(a)==3 and a[0]==cid and re.fullmatch("[0-9]+",a[1]))
+ if a[2]!="true" or int(a[1])==0:return None
+ p=Path("/proc")/a[1];rows=text(p/"cgroup",8192).splitlines();need(len(rows)==1 and rows[0].startswith("0::/"))
+ rel=rows[0][3:];need(".." not in Path(rel).parts)
+ root=Path("/sys/fs/cgroup").resolve();c=(root/rel.lstrip("/")).resolve();need(c!=root and c.is_relative_to(root) and c.is_dir())
+ need(int(a[1]) in [int(x) for x in text(c/"cgroup.procs").split()])
+ return c
+def host_clock_ok():
+ # Runner-local clock only. Node hrtime has a separate unverified domain;
+ # compare in the same lane only when the formal bracket overlaps, never across runs.
+ q=time.get_clock_info('monotonic');return q.monotonic and q.implementation=='clock_gettime(CLOCK_MONOTONIC)'
+def watch(cidfile,stop):
+ need(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1")
+ role=os.environ["HARK_FULL_LANE"];need(re.fullmatch(r"geometry_(chromium|webkit)_(old|candidate)_(normal|reduced)",role))
+ need(cidfile.parent==stop.parent and cidfile.parent.name.startswith("hark-geometry-regression.") and not stop.exists() and host_clock_ok())
+ start=time.monotonic_ns();next_tick=start;seq=active=missed=unavailable=0;prev=None;cg=None;cgprev=None
+ try:
+  while seq<MAX_SAMPLES and not stop.exists() and time.monotonic_ns()-start<110*10**9:
+   now=time.monotonic_ns()
+   if now<next_tick:time.sleep((next_tick-now)/1e9)
+   if stop.exists():break
+   now=time.monotonic_ns();skip=max(0,(now-next_tick)//10**9);missed+=skip;next_tick+=(skip+1)*10**9
+   try:
+    ht,hq,hp,hc=host_snapshot()
+    h={"runqueue":hq,"cpu_ticks_delta":delta(ht,None if prev is None else prev[0]),"pressure":{k:None if hp[k] is None else pressure_delta(hp[k],None if prev is None else prev[1][k]) for k in KINDS},"context_switches_delta":None if prev is None else intv(hc-prev[2])}
+    if any(hp[k] is None for k in KINDS):unavailable+=1
+    prev=(ht,hp,hc)
+   except Exception:h=None;prev=None;unavailable+=1
+   c=None
+   if cg is None and cidfile.exists():
+    try:cg=inspect(cidfile)
+    except Exception:pass
+   if cg is not None and cg.is_dir():
+    try:
+     cs=cpu_stat(cg/"cpu.stat");cp={}
+     for k in KINDS:
+      try:cp[k]=pressure(cg/(k+".pressure"))
+      except Exception:cp[k]=None
+     if any(cp[k] is None for k in KINDS):unavailable+=1
+     c={"cpu_delta":delta(cs,None if cgprev is None else cgprev[0]),"pressure":{k:None if cp[k] is None else pressure_delta(cp[k],None if cgprev is None else cgprev[1][k]) for k in KINDS}}
+     cgprev=(cs,cp);active+=1
+    except Exception:cgprev=None;unavailable+=1
+   emit("HARK_FULL_AGGREGATE_SAMPLE",{"lane":role,"seq":seq,"mono_ns":now,"host":h,"container":c});seq+=1
+ except Exception:unavailable+=1
+ emit("HARK_FULL_AGGREGATE_STATUS",{"lane":role,"samples":seq,"active_samples":active,"missed_slots":missed,"unavailable":unavailable,"complete":bool(stop.exists() and active>=2 and missed==0 and unavailable==0),"thread_wait_available":False,"node_clock_domain_verified":False,"observational_only":True})
+def exact(d,keys):need(type(d) is dict and set(d)==set(keys.split()));return d
+def nullable(v,f):return None if v is None else f(v)
+def fixed_pressure(d):
+ need(type(d) is dict and "some" in d and set(d)<={"some","full"});out={}
+ for k,z in d.items():
+  exact(z,"avg10 delta_us");need(0<=val(z["avg10"])<=100);out[k]={"avg10":z["avg10"],"delta_us":nullable(z["delta_us"],intv)}
+ return out
+def map_counts(d,keys,fn=intv):exact(d," ".join(keys));return {k:fn(d[k]) for k in keys}
+def project(line,result,lane):
+ tag,sep,raw=line.partition(" ")
+ if tag not in ("HARK_FULL_AGGREGATE_SAMPLE","HARK_FULL_AGGREGATE_STATUS"):return False
+ need(sep and len(raw)<=8192 and re.fullmatch(r"geometry_(chromium|webkit)_(old|candidate)_(normal|reduced)",lane))
+ x=json.loads(raw);need(x["lane"]==lane)
+ def pres(x):return {k:nullable(exact(x,"cpu io memory")[k],fixed_pressure) for k in KINDS}
+ def counts(x,keys):return map_counts(x,keys,lambda v:nullable(v,intv))
+ if tag.endswith("SAMPLE"):
+  exact(x,"lane seq mono_ns host container");need(intv(x["seq"])<MAX_SAMPLES)
+  def host(h):
+   exact(h,"runqueue cpu_ticks_delta pressure context_switches_delta")
+   return {"runqueue":map_counts(h["runqueue"],("procs_running","procs_blocked")),"cpu_ticks_delta":counts(h["cpu_ticks_delta"],("user","nice","system","idle","iowait","irq","softirq","steal")),"pressure":pres(h["pressure"]),"context_switches_delta":nullable(h["context_switches_delta"],intv)}
+  def container(c):
+   exact(c,"cpu_delta pressure")
+   return {"cpu_delta":counts(c["cpu_delta"],("usage_usec","user_usec","system_usec","nr_periods","nr_throttled","throttled_usec")),"pressure":pres(c["pressure"])}
+  rows=result.setdefault("aggregate_scheduler_samples",[]);need(len(rows)<MAX_SAMPLES and x["seq"]==len(rows));rows.append({"seq":x["seq"],"mono_ns":intv(x["mono_ns"]),"host":nullable(x["host"],host),"container":nullable(x["container"],container)})
+ else:
+  exact(x,"lane samples active_samples missed_slots unavailable complete thread_wait_available node_clock_domain_verified observational_only")
+  need(type(x["complete"]) is bool and x["thread_wait_available"] is False and x["node_clock_domain_verified"] is False and x["observational_only"] is True)
+  q={k:intv(x[k]) for k in ("samples","active_samples","missed_slots","unavailable")};need(q["active_samples"]<=q["samples"]<=MAX_SAMPLES)
+  need("aggregate_scheduler_status" not in result)
+  if x["complete"]:need(q["samples"]==len(result.get("aggregate_scheduler_samples",[])) and q["active_samples"]>=2 and q["missed_slots"]==q["unavailable"]==0)
+  result["aggregate_scheduler_status"]={**q,"complete":x["complete"],"thread_wait_available":False,"node_clock_domain_verified":False,"observational_only":True}
+ return True
+if __name__=="__main__":
+ try:watch(Path(sys.argv[1]),Path(sys.argv[2]))
+ except Exception:print("HARK_FULL_AGGREGATE_UNAVAILABLE observational_only=1",flush=True)
