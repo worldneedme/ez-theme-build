@@ -1,0 +1,61 @@
+name: Exact source-only immutable build bootstrap R3
+on:
+  push:
+    branches: [ci/hark-full-bootstrap-20261228-r3]
+    paths: [ci/hark-full-bootstrap-20261228-r3.request]
+permissions: {}
+concurrency:
+  group: hark-full-bootstrap-one-shot
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {contents: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: bootstrap-control, fetch-depth: 4, persist-credentials: false}
+      - env:
+          APPROVED_CONTROL: ${{ vars.HARK_FULL_BOOTSTRAP_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_FULL_BOOTSTRAP_R3_APPROVED_TRIGGER_SHA }}
+          HARK_BOOTSTRAP_SCOPE_SHA256: ${{ vars.HARK_BOOTSTRAP_SCOPE_SHA256 }}
+        run: bash bootstrap-control/ci/hark-bootstrap-guard.sh
+  build_a:
+    needs: preflight
+    permissions: {contents: read}
+    uses: ./.github/workflows/hark-full-bootstrap-20261228-r3-worker.yml
+    with: {arm: a}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_BOOTSTRAP_SCOPE_JSON: ${{ secrets.HARK_BOOTSTRAP_SCOPE_JSON }}
+  build_b:
+    needs: preflight
+    permissions: {contents: read}
+    uses: ./.github/workflows/hark-full-bootstrap-20261228-r3-worker.yml
+    with: {arm: b}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_BOOTSTRAP_SCOPE_JSON: ${{ secrets.HARK_BOOTSTRAP_SCOPE_JSON }}
+  verdict:
+    needs: [preflight, build_a, build_b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: bootstrap-control, fetch-depth: 4, persist-credentials: false}
+      - env:
+          APPROVED_CONTROL: ${{ vars.HARK_FULL_BOOTSTRAP_R3_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_FULL_BOOTSTRAP_R3_APPROVED_TRIGGER_SHA }}
+          HARK_BOOTSTRAP_SCOPE_SHA256: ${{ vars.HARK_BOOTSTRAP_SCOPE_SHA256 }}
+        run: bash bootstrap-control/ci/hark-bootstrap-guard.sh
+      - name: Require both independent ciphertext receipts, equal commitments and exact artifact metadata
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GH_READ_TOKEN: ${{ github.token }}
+          HARK_BOOTSTRAP_SCOPE_SHA256: ${{ vars.HARK_BOOTSTRAP_SCOPE_SHA256 }}
+        run: python3 -I -B bootstrap-control/ci/hark-bootstrap-verdict.py

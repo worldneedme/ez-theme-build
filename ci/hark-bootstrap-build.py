@@ -9,7 +9,7 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def git(p,*args):return subprocess.check_output(["git","-C",str(p),*args],stderr=subprocess.DEVNULL,text=True).strip()
 def run(cmd,where,log,timeout,env):
  with log.open("xb") as f:
-  f.chmod(0o600);r=subprocess.run(cmd,cwd=where,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=timeout)
+  os.fchmod(f.fileno(),0o600);r=subprocess.run(cmd,cwd=where,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=timeout)
  if r.returncode!=0 and STAGE in (50,51):
   # Capture only fixed npm failure classes, never log or path content.
   allowed={"ERESOLVE","ELOCKVERIFY","EUSAGE","ENOENT","EACCES","ENOSPC","EAI_AGAIN","ETARGET","E401","E403","ECONNRESET"}

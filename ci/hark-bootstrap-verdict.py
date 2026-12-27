@@ -24,7 +24,7 @@ def main():
  req(proofs[0]["commitment"]==proofs[1]["commitment"] and proofs[0]["cipher_sha"]!=proofs[1]["cipher_sha"] and len(set(ids))==len(set(digests))==2)
  item=get(f"/actions/runs/{run}")
  repo=os.environ["GITHUB_REPOSITORY"];rid=os.environ["GITHUB_REPOSITORY_ID"];oid=os.environ["GITHUB_REPOSITORY_OWNER_ID"];owner=os.environ["GITHUB_REPOSITORY_OWNER"]
- req(item["id"]==run and item["head_sha"]==T and item["head_branch"]=="ci/hark-full-bootstrap-20261228-r2" and item["event"]=="push" and item["run_attempt"]==item["run_number"]==1 and item["status"]=="in_progress")
+ req(item["id"]==run and item["head_sha"]==T and item["head_branch"]=="ci/hark-full-bootstrap-20261228-r3" and item["event"]=="push" and item["run_attempt"]==item["run_number"]==1 and item["status"]=="in_progress")
  req(item["actor"]["login"]==item["triggering_actor"]["login"]==owner)
  for k in ("repository","head_repository"):
   q=item[k];req(q["full_name"]==repo and str(q["id"])==rid and str(q["owner"]["id"])==oid)
