@@ -1,0 +1,114 @@
+name: Exact source-only fresh build and sealed receipt
+on:
+  workflow_call:
+    inputs:
+      arm: {type: string, required: true}
+    secrets:
+      SOURCE_READ_KEY: {required: true}
+      HARK_BOOTSTRAP_SCOPE_JSON: {required: true}
+    outputs:
+      proof: {value: "${{ jobs.arm.outputs.proof }}"}
+      artifact_id: {value: "${{ jobs.arm.outputs.artifact_id }}"}
+      artifact_digest: {value: "${{ jobs.arm.outputs.artifact_digest }}"}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: {contents: read}
+    env:
+      HARK_BOOTSTRAP_ARM: ${{ inputs.arm }}
+      HARK_BOOTSTRAP_SCOPE_SHA256: ${{ vars.HARK_BOOTSTRAP_SCOPE_SHA256 }}
+    outputs:
+      proof: ${{ steps.build.outputs.proof }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: bootstrap-control, fetch-depth: 4, persist-credentials: false}
+      - env:
+          APPROVED_CONTROL: ${{ vars.HARK_FULL_BOOTSTRAP_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_FULL_BOOTSTRAP_R1_APPROVED_TRIGGER_SHA }}
+        run: bash bootstrap-control/ci/hark-bootstrap-guard.sh
+      - name: Verify canonical protected scope and mask metadata before read-only private checkout
+        env:
+          HARK_BOOTSTRAP_SCOPE_JSON: ${{ secrets.HARK_BOOTSTRAP_SCOPE_JSON }}
+        run: python3 -I -B bootstrap-control/ci/hark-bootstrap-scope.py
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_BOOTSTRAP_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_BOOTSTRAP_SCOPE_JSON).candidate_source }}
+          path: bootstrap-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_BOOTSTRAP_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_BOOTSTRAP_SCOPE_JSON).proof_ref }}
+          path: bootstrap-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Install age via authenticated Ubuntu index and exact package digest
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/hark-bootstrap-age-package"
+          mkdir -m 700 -- "$d"
+          log="$RUNNER_TEMP/bootstrap-apt.log"
+          trap 'rm -rf -- "$d"; rm -f -- "$log"' EXIT
+          apt_opts=(-o APT::Update::Error-Mode=any -o Acquire::Retries=0 -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${apt_opts[@]}" update >"$log" 2>&1
+          version="$(apt-cache policy age | awk '/Candidate:/{print $2}')"
+          [[ "$version" =~ ^[A-Za-z0-9.+:~_-]+$ && "$version" != "(none)" ]]
+          apt-cache show "age=$version" >"$d/metadata"
+          sha="$(awk '/^SHA256: /{print $2}' "$d/metadata" | sort -u)"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          (cd "$d"; apt-get "${apt_opts[@]}" download "age=$version" >>"$log" 2>&1)
+          mapfile -d '' packages < <(find "$d" -maxdepth 1 -type f -name '*.deb' -print0)
+          [[ ${#packages[@]} == 1 && ! -L "${packages[0]}" ]]
+          pkg="${packages[0]}"
+          [[ "$(sha256sum "$pkg" | cut -d' ' -f1)" == "$sha" ]]
+          [[ "$(dpkg-deb -f "$pkg" Package)" == age && "$(dpkg-deb -f "$pkg" Version)" == "$version" && "$(dpkg-deb -f "$pkg" Architecture)" == amd64 ]]
+          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends "age=$version" >>"$log" 2>&1
+          [[ "$(dpkg-query -W -f='${Version}' age)" == "$version" ]]
+          test -x /usr/bin/age
+          /usr/bin/age --version | grep -E '^v?1\.[0-9]+\.[0-9]+$' > /dev/null
+          printf 'HARK_BOOTSTRAP_AGE result=pass authenticated_index=1 package_sha_verified=1 installed_version_exact=1 dependencies_authenticated=1\n'
+      - name: Fresh exact source build, verify full inventory and encrypt private digest receipt
+        id: build
+        run: python3 -I -B bootstrap-control/ci/hark-bootstrap-build.py
+      - name: Remove private inputs and logs before ciphertext-only upload
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/bootstrap-source" "$GITHUB_WORKSPACE/bootstrap-proof" "$RUNNER_TEMP/hark-bootstrap-private"
+          rm -f -- "$RUNNER_TEMP/hark-bootstrap-scope.json"
+          [[ ! -e "$GITHUB_WORKSPACE/bootstrap-source" && ! -e "$GITHUB_WORKSPACE/bootstrap-proof" && ! -e "$RUNNER_TEMP/hark-bootstrap-private" && ! -e "$RUNNER_TEMP/hark-bootstrap-scope.json" ]]
+          printf 'HARK_BOOTSTRAP_PRIVATE_INPUTS_REMOVED no_values=1\n'
+      - name: Upload only the bounded age ciphertext receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bootstrap-${{ inputs.arm }}-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/hark-bootstrap-export/receipt.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Remove all runner source, proof, plaintext/log/receipt material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/bootstrap-source" "$GITHUB_WORKSPACE/bootstrap-proof" "$RUNNER_TEMP/hark-bootstrap-private" "$RUNNER_TEMP/hark-bootstrap-export"
+          rm -f -- "$RUNNER_TEMP/bootstrap-apt.log" "$RUNNER_TEMP/hark-bootstrap-scope.json"
+          printf 'HARK_BOOTSTRAP_CLEANUP no_values=1 production=0\n'
