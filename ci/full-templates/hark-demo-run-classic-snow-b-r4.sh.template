@@ -49,6 +49,7 @@ run(){
     python3 "$ctl/hark-theme-route-diagnostic-receipt.py" "$log" candidate route "$rc" || diag_rc=$?
     printf 'HARK_THEME_ROUTE_RECEIPT original_exit=%s original_projector=%s supplemental_diagnostic=%s\n' "$rc" "$project" "$diag_rc"
     ((diag_rc==0)) || theme_diagnostic_failed=1
+    python3 "$ctl/hark-full-targeted-project-r3.py" "$log" "$HARK_FULL_LANE" || printf 'HARK_TARGETED_DIAGNOSTIC_PROJECTION_REJECTED release_eligible=0\n'
   fi
   if [[ "$stage" == calendar ]]; then python3 "$ctl/hark-date-only-landing-receipt.py" "$log" "$HARK_PARITY_ENGINE" || project=1; fi
   case "$stage" in latency|route|notices) python3 "$h/hark-emit-recovery4-proof.py" "$log" 2>/dev/null || true;; esac

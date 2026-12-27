@@ -49,6 +49,15 @@ def geometry(line,q,lane):
     if type(fs) is list:
      req(len(fs)<=2000);v=[{**fields(z,("eligible","cardOK"),flag),"ms":num(z["ms"]),"count":count(z["count"])} for z in fs]
      a["frame_states"]={"count":len(v),"eligible":sum(z["eligible"] for z in v),"card_ok":sum(z["cardOK"] for z in v),"last":v[-6:]}
+     for dst,src in zip(a["frame_states"]["last"],fs[-6:]):
+      c=src.get("card");art=src.get("art")
+      if type(c) is dict:
+       dst["card"]={**fields(c,("loaded","fadeDone","identity","portal","aligned"),flag),"opacity":num(c["opacity"])}
+       if type(c.get("delta")) is list:dst["card"]["delta"]=arr(c["delta"],3)
+      if type(art) is dict:dst["art"]={"complete":flag(art["complete"]),"connected":flag(art["connected"]),"natural":arr(art["natural"],2,count)}
+    rs=d.get("resourceSummary")
+    if type(rs) is dict:
+     gs=rs["groups"];req(type(gs) is dict);a["resource_summary"]={"now":num(rs["now"]),"groups":{k:fields(gs[k],("count","lastEnd","maxDuration"),num) for k in ("script","css","img","fetch","xmlhttprequest","link","other") if k in gs}}
     gs=d.get("rafGaps")
     if type(gs) is list:
      req(len(gs)<=2000);v=[num(j) for j in gs];a["raf"]={"count":len(v),"max_ms":max(v,default=0),"over100":sum(x>100 for x in v)}

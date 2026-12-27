@@ -1,0 +1,89 @@
+"""Bounded fixed-schema diagnostic telemetry, never a release verdict."""
+import json,math,re,sys
+from pathlib import Path
+def require(v):
+ if not v:raise ValueError("diagnostic schema")
+def number(v):require(type(v) in (int,float) and math.isfinite(v) and abs(v)<=10**15);return v
+def integer(v):require(type(v) is int and 0<=v<=10**15);return v
+def boolean(v):require(type(v) is bool);return v
+def enum(v,allowed):require(type(v) is str and v in allowed);return v
+def seq_rows(rows,limit,types,key):
+ require(type(rows) is list and len(rows)<=limit)
+ return [{"seq":integer(x["seq"]),"kind":enum(x["kind"],types),key:number(x[key])} for x in rows]
+def check_record(line,lane):
+ tag,separator,raw=line.partition(" ");require(separator)
+ x=json.loads(raw)
+ if tag=="HARK_DIAGNOSTIC_NAV":
+  require(lane=="geometry_webkit_candidate_normal" and type(x) is dict);kinds={"domcontentloaded","load","goto-begin","goto-done","login-click-begin","login-click-done","dashboard-route-done","open-pass","open-fail"}|{p+k for p in ("response-","failed-") for k in ("other-origin","document","js","css","seam","api","other-static","other")}
+  rows=seq_rows(x["rows"],128,kinds,"ns")
+  return {"rows":rows,"lost":integer(x["lost"])}
+ if tag=="HARK_DIAGNOSTIC_OLD_LEDGER":
+  require(lane=="geometry_chromium_old_normal")
+  if x is None:return None
+  require(type(x) is dict);kinds={"window-resize"}|{"mutation-"+k+"-"+a for k in ("card","wrapper","anchor","origin","other") for a in ("style","class")}|{"resize-"+k for k in ("card","wrapper","anchor","origin","other")}
+  rows=seq_rows(x["rows"],128,kinds,"ms")
+  return {"rows":rows,"lost":integer(x["lost"])}
+ if tag=="HARK_DIAGNOSTIC_THEME_CLOCK":
+  require(lane=="webkit_route" and type(x) is dict);p=x["profile"];require(type(p["round"]) is int and p["round"] in (1,2,3) and p["originLine"]==1075)
+  pr={"round":p["round"],"originLine":1075,**{k:boolean(p[k]) for k in ("mobile","reduce","osDark","measuredDark")}}
+  host=seq_rows(x["host"],16,{"setup-begin","setup-end","click-begin","click-end","wait-begin","wait-end","capture-begin","capture-end"},"ns")
+  t=x["trace"];trace=None
+  if t is not None:
+   require(type(t) is dict and type(t["rows"]) is list and len(t["rows"])<=128)
+   rows=[]
+   for r in t["rows"]:
+    a={k:integer(r[k]) for k in ("ordinal","depth","beginSeq")}
+    a["endSeq"]=None if r["endSeq"] is None else integer(r["endSeq"])
+    a.update(kind=enum(r["kind"],{"before","input","input-microtask","mutation","final"}),ms=number(r["ms"]),msAfter=None if r["msAfter"] is None else number(r["msAfter"]),complete=boolean(r["complete"]));rows.append(a)
+   trace={"lost":integer(t["lost"]),"restored":boolean(t["restored"]),"rows":rows}
+  return {"profile":pr,"host":host,"trace":trace}
+ if tag=="HARK_OLD_IO_DRAIN_SAMPLE":
+  require(lane=="geometry_webkit_old_normal" and type(x) is dict)
+  return {"phase":enum(x["phase"],{"before","after"}),"mem_kib":{k:integer(x["mem_kib"][k]) for k in ("Dirty","Writeback","WritebackTmp")},"vm":{k:integer(x["vm"][k]) for k in ("nr_dirty","nr_writeback","nr_dirtied","nr_written","pgpgout")},"io_avg10":number(x["io_avg10"]),"io_total_us":integer(x["io_total_us"])}
+ raise ValueError("diagnostic tag")
+TAGS={"HARK_DIAGNOSTIC_NAV","HARK_DIAGNOSTIC_OLD_LEDGER","HARK_DIAGNOSTIC_THEME_CLOCK","HARK_OLD_IO_DRAIN_SAMPLE"}
+def summarise(tag,x):
+ if tag=="HARK_DIAGNOSTIC_NAV":
+  rows=x["rows"];return {"kind":"nav","count":len(rows),"lost":x["lost"],"seq_exact":[r["seq"] for r in rows]==list(range(len(rows))),"host_backwards":sum(b["ns"]<a["ns"] for a,b in zip(rows,rows[1:])),"rows":rows}
+ if tag=="HARK_DIAGNOSTIC_OLD_LEDGER":
+  if x is None:return {"kind":"old_ledger","available":False}
+  rows=x["rows"];return {"kind":"old_ledger","available":True,"count":len(rows),"lost":x["lost"],"seq_exact":[r["seq"] for r in rows]==list(range(len(rows))),"raw_backwards":sum(b["ms"]<a["ms"] for a,b in zip(rows,rows[1:])),"rows":rows}
+ if tag=="HARK_DIAGNOSTIC_THEME_CLOCK":
+  host=x["host"];q={"kind":"theme_clock","profile":x["profile"],"host":host,"host_seq_exact":[r["seq"] for r in host]==list(range(len(host))),"host_backwards":sum(b["ns"]<a["ns"] for a,b in zip(host,host[1:]))}
+  t=x["trace"]
+  if t is None:q["trace"]=None;return q
+  rows=t["rows"];ev=[];unique=True;valid=True
+  for r in rows:
+   ev.append((r["beginSeq"],True,r["ordinal"],r["depth"]))
+   if r["endSeq"] is None or r["endSeq"]<=r["beginSeq"]:valid=False
+   else:ev.append((r["endSeq"],False,r["ordinal"],r["depth"]))
+  # Logical enter/exit chronology only; raw rows preserved in original order.
+  # This does not sort, clamp, replace or waive any browser time measurement.
+  byseq={r[0]:r for r in ev};unique=len(byseq)==len(ev)==2*len(rows) and set(byseq)==set(range(2*len(rows)));stack=[]
+  for _,begin,i,depth in (byseq[k] for k in range(2*len(rows)) if k in byseq):
+   if begin:
+    if depth!=len(stack):valid=False
+    stack.append(i)
+   elif not stack or stack.pop()!=i:valid=False
+  if stack:valid=False
+  q["trace"]={"lost":t["lost"],"restored":t["restored"],"count":len(rows),"ordinals_exact":[r["ordinal"] for r in rows]==list(range(len(rows))),"logical_complete":unique and valid and all(r["complete"] for r in rows),"raw_start_backwards":sum(b["ms"]<a["ms"] for a,b in zip(rows,rows[1:])),"raw_interval_invalid":sum(r["msAfter"] is None or r["msAfter"]<r["ms"] for r in rows),"raw_end_to_next_reversals":sum(a["msAfter"] is not None and b["ms"]<a["msAfter"] for a,b in zip(rows,rows[1:])),"rows":rows}
+  return q
+ if tag=="HARK_OLD_IO_DRAIN_SAMPLE":return {"kind":"old_io",**x}
+ raise ValueError("tag")
+def project(line,q,lane):
+ tag=line.partition(" ")[0]
+ if tag not in TAGS:return False
+ x=check_record(line,lane);a=summarise(tag,x);r=q.setdefault("targeted_diagnostic",[]);require(len(r)<24);r.append(a);return True
+def main():
+ p=Path(sys.argv[1]);lane=sys.argv[2];require(p.is_file() and not p.is_symlink() and p.stat().st_size<=8*1024*1024)
+ n=0;invalid=0
+ for line in p.read_text(errors="replace").splitlines():
+  tag=line.partition(" ")[0]
+  if tag not in TAGS:continue
+  try:
+   require(n<24 and len(line)<=65536);x=check_record(line,lane)
+   # Emit exactly the validated fields, never arbitrary original raw JSON.
+   print(tag+" "+json.dumps(x,separators=(",",":"),allow_nan=False),flush=True);n+=1
+  except Exception:invalid+=1
+ print("HARK_TARGETED_DIAGNOSTIC_COUNTS records=%d invalid=%d release_eligible=0"%(n,min(invalid,100000)),flush=True)
+if __name__=="__main__":main()

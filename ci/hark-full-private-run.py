@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib,json,os,re,runpy,stat,subprocess,sys,tempfile,signal,time
 HERE=Path(__file__).resolve().parent;S=runpy.run_path(str(HERE/"hark-full-scope.py"));req=S["req"]
 DIAG=runpy.run_path(str(HERE/"hark-full-diagnostic-r2.py"))["project"]
+DIAG3=runpy.run_path(str(HERE/"full-templates/hark-full-targeted-project-r3.py.template"))["project"]
 def write_output(k,v):
  req(k in ("seal","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
  with open(out,"a") as f:f.write(k+"="+v+"\n")
@@ -181,6 +182,13 @@ def safe_diagnostics(raw,gate,lane):
     try:
      if project_static_line(line,q):continue
      if DIAG(line,q,lane):continue
+     if DIAG3(line,q,lane):continue
+     mm=re.fullmatch(r"HARK_TARGETED_DIAGNOSTIC_COUNTS records=([0-9]+) invalid=([0-9]+) release_eligible=0",line)
+     if mm:
+      counts=q.setdefault("targeted_diagnostic_counts",[]);req(len(counts)<8 and 0<=int(mm[1])<=24 and 0<=int(mm[2])<=100000);counts.append({"records":int(mm[1]),"invalid":int(mm[2]),"release_eligible":0});continue
+     if line=="HARK_TARGETED_DIAGNOSTIC_PROJECTION_REJECTED release_eligible=0":q["targeted_diagnostic_rejected"]=1;continue
+     mm=re.fullmatch(r"HARK_OLD_IO_DRAIN action=syncfs device_count=([1-4]) result=pass retries=0",line)
+     if mm and lane=="geometry_webkit_old_normal":q["old_io_drain"]={"device_count":int(mm[1]),"retries":0};continue
      m=re.fullmatch(r"HARK_DOC_ARTIFACT allowlisted_png=([0-9]+) receipt=1 rows=4 real_webp=18 production=0",line)
      if m:req(60<=int(m[1])<=1000);q["doc"]={"png":int(m[1]),"profiles":4,"real_webp":18,"production":0};continue
      m=re.fullmatch(r"HARK_TOPBAR_ARTIFACT allowlisted_png=160 receipt=1 rows=40 oldStripeCases=8 forced_ios=24 production=0",line)
@@ -255,7 +263,7 @@ def main():
   # Numeric diagnostic and approved local evidence counts only after original checks.
   safe_diagnostics(raw,gate,lane)
   # No arbitrary stdout; preserve only actual gate return code and fixed gate role.
-  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0}),flush=True)
+  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0}),flush=True)
   return 0 if ok else 78
 if __name__=="__main__":
  try:raise SystemExit(main())

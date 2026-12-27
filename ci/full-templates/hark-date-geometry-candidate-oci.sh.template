@@ -27,6 +27,7 @@ cleanup(){ [[ "$work" == "$t"/hark-geometry-regression.* && ! -L "$work" ]] && r
 trap cleanup EXIT
 cat ci/hark-geometry-prefix.cjs ci/hark-geometry-witness.cjs >"$work/runner.cjs"
 python3 ci/hark-geometry-regression-adapt.py "$work/runner.cjs" ci/hark-geometry-regression-tail-webkit-split.cjs
+python3 ci/hark-full-geometry-passive-r3.py "$work/runner.cjs" "$HARK_GEOMETRY_ENGINE" "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
 node --check "$work/runner.cjs"
 failed=0;arms=0
 mode="$HARK_GEOMETRY_MODE"; lane="$HARK_GEOMETRY_LANE"
@@ -50,6 +51,7 @@ mode="$HARK_GEOMETRY_MODE"; lane="$HARK_GEOMETRY_LANE"
   docker rm -f "$name" >/dev/null 2>&1 || true
   python3 ci/hark-geometry-host-snapshot.py after-container
   python3 ci/hark-geometry-regression-receipt-webkit-split.py "$raw" "$HARK_GEOMETRY_ENGINE" "$lane" "$mode" "$rc" || { rc=79; printf 'HARK_GEOMETRY_RECEIPT_FAILURE engine=%s lane=%s mode=%s rc=79\n' "$HARK_GEOMETRY_ENGINE" "$lane" "$mode"; }
+  python3 ci/hark-full-targeted-project-r3.py "$raw" "$HARK_FULL_LANE" || printf 'HARK_TARGETED_DIAGNOSTIC_PROJECTION_REJECTED release_eligible=0\n'
   rm -rf -- "$io";rm -f -- "$raw";arms=$((arms+1));if ((rc));then failed=$((failed+1));fi
 
 printf 'HARK_GEOMETRY_REGRESSION_SPLIT_SUMMARY engine=%s lane=%s mode=%s arms=%s failures=%s exact_index=%s candidate_source=@@CANDIDATE_SOURCE@@ old_negative_runtime=0 prior_static_reference=@@GEOMETRY_OLD_SOURCE_SHORT@@ native_transition=1 source_unmodified=1 release_eligible=0 deployment=0 production=0\n' "$HARK_GEOMETRY_ENGINE" "$lane" "$mode" "$arms" "$failed" "$HARK_GEOMETRY_CANDIDATE_INDEX"

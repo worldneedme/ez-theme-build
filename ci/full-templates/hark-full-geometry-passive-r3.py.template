@@ -1,0 +1,39 @@
+"""Diagnostic-only runner composition. Exact fixed anchors, no gate change."""
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);e,l,m=sys.argv[2:];assert (e,l,m) in (('webkit','old','normal'),('chromium','old','normal'),('webkit','candidate','normal'))
+s=p.read_text()
+def once(a,b):
+ global s
+ assert s.count(a)==1
+ s=s.replace(a,b,1)
+if (e,l)==('webkit','candidate'):
+ once("  const page = await ctx.newPage();\n  let routeStage='goto';","""  const page = await ctx.newPage();
+  const diagHostStart=process.hrtime.bigint(),diagHostRows=[];let diagHostLost=0;
+  const diagHostMark=(kind)=>{if(diagHostRows.length>=128){diagHostLost++;return}diagHostRows.push({kind,seq:diagHostRows.length,ns:Number(process.hrtime.bigint()-diagHostStart)})};
+  page.on('domcontentloaded',()=>diagHostMark('domcontentloaded'));page.on('load',()=>diagHostMark('load'));
+  let routeStage='goto';""")
+ once("  page.on('response',r=>add(diag.responses,classify(r.request())+'-'+r.status()));","  page.on('response',r=>{const kind=classify(r.request());add(diag.responses,kind+'-'+r.status());diagHostMark('response-'+kind)});")
+ once("  page.on('requestfailed',req=>add(diag.failed,classify(req)));","  page.on('requestfailed',req=>{const kind=classify(req);add(diag.failed,kind);diagHostMark('failed-'+kind)});")
+ once("    await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});","    diagHostMark('goto-begin');await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});diagHostMark('goto-done');")
+ once("    await page.locator('button[type=submit]').click();","    diagHostMark('login-click-begin');await page.locator('button[type=submit]').click();diagHostMark('login-click-done');")
+ once("    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});","    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});diagHostMark('dashboard-route-done');")
+ once("    return [ctx,page];","    diagHostMark('open-pass');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost}));return [ctx,page];")
+ once("    const state=await page.evaluate(({base,fixtureEntrySearch})=>{","    diagHostMark('open-fail');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost}));const state=await page.evaluate(({base,fixtureEntrySearch})=>{")
+if (e,l)==('chromium','old'):
+ once("     window.__harkGeometryControl={card,wrap,origin,a,img,baseline:cardRect.top};","""     window.__harkGeometryControl={card,wrap,origin,a,img,baseline:cardRect.top};
+     // Passive event ledger: no rAF, no layout getters, no style or geometry mutation.
+     try{const start=performance.now(),rows=[];let lost=0;
+       const add=k=>{if(rows.length<128)rows.push({kind:k,seq:rows.length,ms:performance.now()-start});else lost++};
+       const label=x=>x===card?'card':x===wrap?'wrapper':x===a?'anchor':x===origin?'origin':'other';
+       const resize=()=>add('window-resize');window.addEventListener('resize',resize,{passive:true});
+       const mut=new MutationObserver(rr=>{for(const r of rr)add('mutation-'+label(r.target)+'-'+(r.attributeName==='style'?'style':'class'))});
+       for(const el of [card,wrap,origin,a])mut.observe(el,{attributes:true,attributeFilter:['style','class']});
+       const ro=new ResizeObserver(rr=>{for(const r of rr)add('resize-'+label(r.target))});
+       for(const el of [card,wrap,a])ro.observe(el);
+       window.__harkDiagOldLedger={finish:()=>{mut.disconnect();ro.disconnect();window.removeEventListener('resize',resize);return {rows,lost}}};
+     }catch{}""")
+ once("    await seed(p);await scenario(p,false);","""    try{await seed(p);await scenario(p,false);}
+    finally{try{const q=await p.evaluate(()=>window.__harkDiagOldLedger?.finish()??null);console.log('HARK_DIAGNOSTIC_OLD_LEDGER '+JSON.stringify(q))}catch{console.log('HARK_DIAGNOSTIC_OLD_LEDGER null')}}""")
+p.write_text(s,encoding='utf-8')
+print('HARK_DIAGNOSTIC_ADAPTER applied=1 product_gate_unchanged=1 release_eligible=0')
