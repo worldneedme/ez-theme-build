@@ -14,8 +14,15 @@ def check_record(line,lane):
  tag,separator,raw=line.partition(" ");require(separator)
  x=json.loads(raw)
  if tag=="HARK_DIAGNOSTIC_NAV":
-  require(lane=="geometry_webkit_candidate_normal" and type(x) is dict);kinds={"domcontentloaded","load","goto-begin","goto-done","login-click-begin","login-click-done","dashboard-route-done","open-pass","open-fail"}|{p+k for p in ("response-","failed-") for k in ("other-origin","document","js","css","seam","api","other-static","other")}
-  rows=seq_rows(x["rows"],128,kinds,"ns")
+  require(lane=="geometry_webkit_candidate_normal" and type(x) is dict);kinds={"domcontentloaded","load","goto-begin","goto-done","login-click-begin","login-click-done","dashboard-route-done","open-pass","open-fail","cold-begin","cold-end"}|{p+k for p in ("response-","failed-") for k in ("other-origin","document","js","css","seam","api","other-static","other")}
+  rows=seq_rows(x["rows"],256,kinds,"ns")
+  return {"rows":rows,"lost":integer(x["lost"])}
+ if tag=="HARK_COLD_NATIVE_TIMING":
+  require(lane=="geometry_webkit_candidate_normal")
+  if x is None:return None
+  require(type(x) is dict and type(x["rows"]) is list and len(x["rows"])<=128)
+  kinds={"card-animationstart","card-animationend","card-animationcancel","wrapper-transitionrun","wrapper-transitionstart","wrapper-transitionend","wrapper-transitioncancel"}
+  rows=[{"seq":integer(r["seq"]),"kind":enum(r["kind"],kinds),"ms":number(r["ms"]),"elapsed":number(r["elapsed"])} for r in x["rows"]]
   return {"rows":rows,"lost":integer(x["lost"])}
  if tag=="HARK_DIAGNOSTIC_OLD_LEDGER":
   require(lane=="geometry_chromium_old_normal")
@@ -41,10 +48,13 @@ def check_record(line,lane):
   require(lane=="geometry_webkit_old_normal" and type(x) is dict)
   return {"phase":enum(x["phase"],{"before","after"}),"mem_kib":{k:integer(x["mem_kib"][k]) for k in ("Dirty","Writeback","WritebackTmp")},"vm":{k:integer(x["vm"][k]) for k in ("nr_dirty","nr_writeback","nr_dirtied","nr_written","pgpgout")},"io_avg10":number(x["io_avg10"]),"io_total_us":integer(x["io_total_us"])}
  raise ValueError("diagnostic tag")
-TAGS={"HARK_DIAGNOSTIC_NAV","HARK_DIAGNOSTIC_OLD_LEDGER","HARK_DIAGNOSTIC_THEME_CLOCK","HARK_OLD_IO_DRAIN_SAMPLE"}
+TAGS={"HARK_COLD_NATIVE_TIMING","HARK_DIAGNOSTIC_NAV","HARK_DIAGNOSTIC_OLD_LEDGER","HARK_DIAGNOSTIC_THEME_CLOCK","HARK_OLD_IO_DRAIN_SAMPLE"}
 def summarise(tag,x):
  if tag=="HARK_DIAGNOSTIC_NAV":
   rows=x["rows"];return {"kind":"nav","count":len(rows),"lost":x["lost"],"seq_exact":[r["seq"] for r in rows]==list(range(len(rows))),"host_backwards":sum(b["ns"]<a["ns"] for a,b in zip(rows,rows[1:])),"rows":rows}
+ if tag=="HARK_COLD_NATIVE_TIMING":
+  if x is None:return {"kind":"cold_native_timing","available":False}
+  rows=x["rows"];return {"kind":"cold_native_timing","available":True,"count":len(rows),"lost":x["lost"],"seq_exact":[r["seq"] for r in rows]==list(range(len(rows))),"raw_backwards":sum(b["ms"]<a["ms"] for a,b in zip(rows,rows[1:])),"rows":rows}
  if tag=="HARK_DIAGNOSTIC_OLD_LEDGER":
   if x is None:return {"kind":"old_ledger","available":False}
   rows=x["rows"];return {"kind":"old_ledger","available":True,"count":len(rows),"lost":x["lost"],"seq_exact":[r["seq"] for r in rows]==list(range(len(rows))),"raw_backwards":sum(b["ms"]<a["ms"] for a,b in zip(rows,rows[1:])),"rows":rows}

@@ -180,6 +180,7 @@ def safe_diagnostics(raw,gate,lane):
     line=line.rstrip("\r\n")
     if len(line)>65536:continue
     try:
+     if line=="HARK_COLD_REFERENCE_SEAL exact=1 stamped=416 canonical=413 wire=409 release_eligible=0 production=0":q["reference_seal"]={"exact":1,"stamped":416,"canonical":413,"wire":409,"release_eligible":0};continue
      if project_static_line(line,q):continue
      if DIAG(line,q,lane):continue
      if DIAG3(line,q,lane):continue
@@ -203,7 +204,7 @@ def main():
  gate,kind=sys.argv[1:];req(re.fullmatch("[a-z0-9_-]{1,100}",gate) and kind in ("none","seal","proof","fingerprint"))
  w=Path(os.environ["GITHUB_WORKSPACE"]);runtime=w/"v2-runtime";t=Path(os.environ["RUNNER_TEMP"]);script=t/"hark-full-rendered"/(ALIASES.get(gate,gate)+".sh")
  req(script.is_file() and not script.is_symlink() and stat.S_IMODE(script.stat().st_mode)==0o600)
- sd=os.environ["HARK_FULL_SCOPE_SHA256"];x=S["load"](os.environ["HARK_FULL_SCOPE_FILE"],sd);run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"];lane=os.environ["HARK_FULL_LANE"]
+ sd=os.environ["HARK_FULL_SCOPE_SHA256"];x=S["load"](os.environ["HARK_FULL_SCOPE_FILE"],sd);run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"];lane=os.environ["HARK_FULL_LANE"];role=os.environ["HARK_COLD_ROLE"];req(role in ("date_reference","full_candidate") and x["_comparison_role"]==role)
  req(re.fullmatch("[a-z0-9_]{1,64}",lane) and run>0 and re.fullmatch("[a-f0-9]{40}",T))
  old=lane.startswith("geometry_") and "_old_" in lane
  # Independent exact six-file source check, before every actual candidate build.
@@ -263,7 +264,7 @@ def main():
   # Numeric diagnostic and approved local evidence counts only after original checks.
   safe_diagnostics(raw,gate,lane)
   # No arbitrary stdout; preserve only actual gate return code and fixed gate role.
-  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0}),flush=True)
+  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0,"comparison_role":role}),flush=True)
   return 0 if ok else 78
 if __name__=="__main__":
  try:raise SystemExit(main())

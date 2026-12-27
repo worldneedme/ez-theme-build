@@ -20,7 +20,12 @@ f="$historic/harness/notice-fixture.readonly"
 printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$f"|sha256sum --strict --status -c || fail fixture_hash
 install -m 600 -T "$f" "$t/notice-deploy-workflow.yml"
 [[ "$(node --version)" = v20.20.2 && "$(npm --version)" = 10.8.2 ]] || fail toolchain
-python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope
+python3 "$w/ci/hark-cold-reference-seal.py" "$w/.cold-sealed-reference" || fail reference_seal
+case "$HARK_COLD_ROLE" in
+ date_reference) python3 "$w/ci/hark-cold-reference-source-proof.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope;;
+ full_candidate) python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope;;
+ *) fail comparison_role;;
+esac
 cd "$candidate"
 [[ -z "$(git status --porcelain)" ]] || fail candidate_dirty
 timeout 480 npm ci --ignore-scripts --no-audit --no-fund >"$t/period-candidate-npm-private.log" 2>&1 || fail candidate_npm
@@ -70,7 +75,7 @@ assert (am,a['index.html'],aw)==('@@GEOMETRY_OLD_MANIFEST@@','@@GEOMETRY_OLD_IND
 assert bm!=am and (bm,b['index.html'],bw)==('@@CANDIDATE_MANIFEST@@','@@CANDIDATE_INDEX@@','@@CANDIDATE_WIRE@@')
 with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+bm+'\nindex='+b['index.html']+'\nwire='+bw+'\n')
 print('HARK_GEOMETRY_SINGLE_MANIFEST '+bm+' index='+b['index.html']+' wire='+bw)
-print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths=6 exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths='+('4' if os.environ['HARK_COLD_ROLE']=='date_reference' else '6')+' exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY
 
 python3 - "$w/ci/hark-doc-carousel-fixture-r4.json" "$old" "$t/shop-period-after" <<'PY'
