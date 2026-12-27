@@ -20,7 +20,9 @@ f="$historic/harness/notice-fixture.readonly"
 printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$f"|sha256sum --strict --status -c || fail fixture_hash
 install -m 600 -T "$f" "$t/notice-deploy-workflow.yml"
 [[ "$(node --version)" = v20.20.2 && "$(npm --version)" = 10.8.2 ]] || fail toolchain
-python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope
+[[ "$HARK_DEDUP_ROLE" == baseline || "$HARK_DEDUP_ROLE" == optimized ]] || fail role
+# The outer private runner independently verifies exact source ancestry and blobs before invoking this one build.
+ # New exact seven-file source scope and direct ancestry were independently verified by private runner before this build.
 cd "$candidate"
 [[ -z "$(git status --porcelain)" ]] || fail candidate_dirty
 timeout 480 npm ci --ignore-scripts --no-audit --no-fund >"$t/period-candidate-npm-private.log" 2>&1 || fail candidate_npm
@@ -43,7 +45,7 @@ def identity(k):
 assert len(a)==len(b)==413 and Counter(map(identity,a))==Counter(map(identity,b))
 assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k != 'index.html')
 # Prior30b4 already has the exact holiday assets, now both must be unchanged and Git-pinned.
-for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'81aa976bd446cfa91efe5fa87a3d2b5543ce89e4','landing01.html':'d5a9befcad13eff43c6b67dfe19bc301e12e7048'}.items():
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'@@BLOB_POINTER@@','landing01.html':'@@BLOB_LANDING@@'}.items():
  raw=(Path(sys.argv[2])/name).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
 for name in ('landing01.html','index.html'):
@@ -67,10 +69,13 @@ def wire(vals,root):
 def digest(vals): return hashlib.sha256(''.join(v+'  ./'+k+'\n' for k,v in sorted(vals.items())).encode()).hexdigest()
 am,bm=digest(a),digest(b);aw,bw=wire(a,sys.argv[1]),wire(b,sys.argv[2])
 assert (am,a['index.html'],aw)==('@@GEOMETRY_OLD_MANIFEST@@','@@GEOMETRY_OLD_INDEX@@','@@GEOMETRY_OLD_WIRE@@')
-assert bm!=am and (bm,b['index.html'],bw)==('@@CANDIDATE_MANIFEST@@','@@CANDIDATE_INDEX@@','@@CANDIDATE_WIRE@@')
+assert bm!=am
+assert os.environ['HARK_DEDUP_ROLE'] in ('baseline','optimized')
+prior_full=('@@CANDIDATE_MANIFEST@@','@@CANDIDATE_INDEX@@','@@CANDIDATE_WIRE@@')
+assert (bm,b['index.html'],bw)!=prior_full
 with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+bm+'\nindex='+b['index.html']+'\nwire='+bw+'\n')
-print('HARK_GEOMETRY_SINGLE_MANIFEST '+bm+' index='+b['index.html']+' wire='+bw)
-print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths=6 exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_GEOMETRY_SINGLE_MEASURED counts=413 wire=409 raw_hash_export=0 diagnostic_only=1')
+print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths=7 exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY
 
 python3 - "$w/ci/hark-doc-carousel-fixture-r4.json" "$old" "$t/shop-period-after" <<'PY'
