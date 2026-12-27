@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/upload_width.manifest.json" 12 png

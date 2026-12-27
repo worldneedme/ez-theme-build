@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+bash ci/hark-geometry-single-candidate-build.sh

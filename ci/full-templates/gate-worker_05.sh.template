@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash ci/hark-parity-budget.sh >/dev/null
+if git -C .ez-parity-private config --local --get core.sshCommand >/dev/null 2>&1 ||
+   git -C .ez-parity-private config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 1; fi
+bash ci/hark-verify-parity-bundle.sh

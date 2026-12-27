@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+bash ci/hark-demo-shop-grid-oci-snow-b-r4.sh cleanup

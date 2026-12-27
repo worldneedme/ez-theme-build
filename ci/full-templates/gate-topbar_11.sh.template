@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+bash ci/hark-topbar-oci-r2.sh test

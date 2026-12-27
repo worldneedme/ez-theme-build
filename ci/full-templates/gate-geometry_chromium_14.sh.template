@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+rm -rf -- "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"
+for x in "$GITHUB_WORKSPACE/.geom-prior-dist" "$GITHUB_WORKSPACE/.geom-proof"; do [[ ! -e "$x" && ! -L "$x" ]]; done
+bash ci/hark-doc-carousel-oci-r4.sh cleanup

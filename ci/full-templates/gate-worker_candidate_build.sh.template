@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+bash ci/hark-demo-width-build-snow-b-r4.sh

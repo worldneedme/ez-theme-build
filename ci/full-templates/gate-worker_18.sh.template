@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+python3 ci/hark-artifact-transport-snow-b-r4.py snapshot "$RUNNER_TEMP/hark-ui-evidence" "$RUNNER_TEMP/upload_ui.manifest.json" 16 png

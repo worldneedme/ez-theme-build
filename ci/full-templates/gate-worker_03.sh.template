@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash ci/hark-parity-budget.sh >/dev/null
+bash ci/hark-parity-fingerprint.sh

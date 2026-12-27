@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+fail(){ printf 'HARK_GEOMETRY_OLD_PREPARE result=fail stage=%s\n' "$1"; exit 1; }
+w="$GITHUB_WORKSPACE"; t="$RUNNER_TEMP"; old="$w/.geom-prior-dist/dist"; candidate="$w/.ez-period-candidate"; historic="$w/.ez-period-historic"
+[[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true && ( "$HARK_GEOMETRY_ENGINE" == webkit || "$HARK_GEOMETRY_ENGINE" == chromium ) && "$HARK_GEOMETRY_LANE" == old ]] || fail runtime
+[[ "$HARK_GEOMETRY_MODE" == normal || "$HARK_GEOMETRY_MODE" == cold-reduced ]] || fail mode
+[[ "$(git -C "$w/.geom-prior-dist" rev-parse HEAD)" == @@GEOMETRY_OLD_DIST@@ ]] || fail prior
+[[ "$(git -C "$w/.geom-proof" rev-parse HEAD)" == @@PROOF_REF@@ ]] || fail proof
+[[ "$(cat "$old/SOURCE_COMMIT")" == @@GEOMETRY_OLD_SOURCE@@ && "$(cat "$old/BUILD_RUN_ID")" == 51944505187 ]] || fail stamps
+[[ "$(git -C "$historic" rev-parse HEAD)" == @@HISTORICAL_FIXTURE@@ ]] || fail historic
+for x in "$w/.geom-prior-dist" "$w/.geom-proof" "$historic"; do
+ [[ -z "$(git -C "$x" status --porcelain)" ]] || fail dirty_source
+ if git -C "$x" config --local --get core.sshCommand >/dev/null 2>&1 ||
+    git -C "$x" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then fail auth_persistence; fi
+done
+python3 "$w/ci/hark-geometry-prior-proof.py" "$old" "$w/.geom-proof/FILE_SHA256SUMS" stamped
+f="$historic/harness/notice-fixture.readonly"
+[[ -f "$f" && ! -L "$f" ]] || fail fixture
+printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$f"|sha256sum --strict --status -c || fail fixture_hash
+install -m 600 -T "$f" "$t/notice-deploy-workflow.yml"
+printf 'manifest=%s\nindex=%s\nwire=%s\n' @@GEOMETRY_OLD_MANIFEST@@ @@GEOMETRY_OLD_INDEX@@ @@GEOMETRY_OLD_WIRE@@ >>"$GITHUB_OUTPUT"
+printf 'HARK_GEOMETRY_OLD_PREPARE result=pass exact_prior=413 wire=409 builds=0 deployment=0 production=0\n'

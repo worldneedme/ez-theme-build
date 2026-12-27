@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+rm -rf -- "$GITHUB_WORKSPACE/.ez-parity-private" "$GITHUB_WORKSPACE/.ez-full-source" "$GITHUB_WORKSPACE/.ez-full-historic-fixture" "$RUNNER_TEMP/ez-micro-v2-parity" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/hark-sleigh-retry-route" "$RUNNER_TEMP/hark-sleigh-composed.cjs"
+for p in "$GITHUB_WORKSPACE/.ez-parity-private" "$GITHUB_WORKSPACE/.ez-full-source" "$GITHUB_WORKSPACE/.ez-full-historic-fixture" "$RUNNER_TEMP/ez-micro-v2-parity" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/hark-sleigh-retry-route" "$RUNNER_TEMP/hark-sleigh-composed.cjs"; do test ! -e "$p" && test ! -L "$p"; done

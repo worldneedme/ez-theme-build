@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash ci/hark-parity-budget.sh >/dev/null
+if [[ "$HARK_WIDTH_SUITE" == classic || "$HARK_WIDTH_SUITE" == static || "$HARK_WIDTH_SUITE" == route ]]; then
+  bash ci/hark-demo-run-classic-snow-b-r4.sh
+elif [[ "$HARK_WIDTH_SUITE" == width ]]; then
+  bash ci/hark-demo-run-width-snow-b-r4.sh
+else
+  bash ci/hark-demo-ui-run-snow-b-r4.sh
+fi

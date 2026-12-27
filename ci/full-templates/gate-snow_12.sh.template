@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+bash ci/hark-demo-snow-oci-r4.sh cleanup
