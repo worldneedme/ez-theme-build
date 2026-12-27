@@ -1,0 +1,182 @@
+name: Temporary startup-stage diagnostic, no acceptance or deploy
+on:
+  push:
+    branches: [ci/hark-full-startup-stage-diagnostic-20261227-r1]
+    paths: [ci/hark-full-startup-stage-diagnostic-20261227-r1.request]
+permissions: {}
+concurrency:
+  group: hark-full-source-precheck-one-shot
+  cancel-in-progress: false
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {contents: read}
+    env:
+      HARK_FULL_SCOPE_SHA256: ${{ vars.HARK_FULL_SCOPE_SHA256 }}
+    outputs:
+      start: ${{ steps.clock.outputs.start }}
+      end: ${{ steps.clock.outputs.end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Verify exact no-key ancestry and marker
+        working-directory: v2-control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_STARTUP_DIAGNOSTIC_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_STARTUP_DIAGNOSTIC_R1_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-full-guard.sh
+      - name: Verify protected source commitment and start shared original budget
+        id: clock
+        env:
+          HARK_FULL_SCOPE_JSON: ${{ secrets.HARK_FULL_SCOPE_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          p="$RUNNER_TEMP/hark-full-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          trap 'rm -f -- "$p"' EXIT
+          python3 v2-control/ci/hark-full-scope.py "$p"
+          start=$(date +%s)
+          printf 'start=%s\nend=%s\n' "$start" "$((start+1140))" >>"$GITHUB_OUTPUT"
+  startup:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HARK_FULL_LANE: geometry_webkit_candidate_normal
+      HARK_STARTUP_ROLE: startup
+      HARK_FULL_SCOPE_SHA256: ${{ vars.HARK_FULL_SCOPE_SHA256 }}
+      HARK_DOC_ENGINE: webkit
+      HARK_GEOMETRY_ENGINE: webkit
+      HARK_GEOMETRY_LANE: candidate
+      HARK_GEOMETRY_MODE: normal
+    permissions: { contents: read }
+    outputs:
+      diagnostic_receipt: ${{ steps.build.outputs.diagnostic_receipt }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Verify exact one-shot source-only scope before any private key
+        working-directory: v2-control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_STARTUP_DIAGNOSTIC_R1_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_STARTUP_DIAGNOSTIC_R1_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-full-guard.sh
+      - name: Verify canonical protected source-only commitment and mask metadata
+        env:
+          HARK_FULL_SCOPE_JSON: ${{ secrets.HARK_FULL_SCOPE_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_FULL_SCOPE_FILE="$RUNNER_TEMP/hark-full-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 v2-control/ci/hark-full-scope.py "$HARK_FULL_SCOPE_FILE"
+          printf 'HARK_FULL_SCOPE_FILE=%s\n' "$HARK_FULL_SCOPE_FILE" >>"$GITHUB_ENV"
+      - name: Checkout exact inherited public full-gate reference (no private key)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab5c09d7b85709d64a33d937cdacc6100909954f
+          path: v2-runtime
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Stage reviewed generic runner-only test controls
+        run: python3 v2-control/ci/hark-full-runtime.py
+      - name: Verify existing read-only ingress fingerprint
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_03 fingerprint
+      - name: Read exact private preview candidate, no persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).candidate_source }}
+          path: v2-runtime/.ez-period-candidate
+          fetch-depth: 6
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable existing synthetic fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).refs.historical_fixture }}
+          path: v2-runtime/.ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact previously accepted geometry-defective sealed product
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).refs.geometry_old_dist }}
+          path: v2-runtime/.geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read exact immutable 413-file proof
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).refs.proof_ref }}
+          path: v2-runtime/.geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Host pressure before sealed proof or build
+        run: python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_09 none
+      - name: Copy original source, instrument two files, build once and bind diagnostic bytes
+        id: build
+        run: python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_10 seal
+      - name: Host pressure after sealed proof or build
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ! -e "$GITHUB_WORKSPACE/v2-runtime" && ! -L "$GITHUB_WORKSPACE/v2-runtime" && ! -e "$RUNNER_TEMP/hark-full-rendered" && ! -L "$RUNNER_TEMP/hark-full-rendered" ]];then
+            printf 'HARK_FULL_RUNNER_ROOTS_UNCREATED no_values=1\n'
+          else
+            python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_11 none
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision pinned browsers without deployment credentials
+        run: python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_13 none
+      - name: Native transform, cancel and lifecycle strict cold diagnostic (no release)
+        env:
+          HARK_STARTUP_EXPECTED_RECEIPT: ${{ steps.build.outputs.diagnostic_receipt }}
+        run: python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_14 none
+      - name: Delete exact private source, prior proof and compiled runner-only files
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ! -e "$GITHUB_WORKSPACE/v2-runtime" && ! -L "$GITHUB_WORKSPACE/v2-runtime" && ! -e "$RUNNER_TEMP/hark-full-rendered" && ! -L "$RUNNER_TEMP/hark-full-rendered" ]];then
+            printf 'HARK_FULL_RUNNER_ROOTS_UNCREATED no_values=1\n'
+          else
+            python3 v2-control/ci/hark-full-private-run.py geometry_webkit_candidate_normal_15 none
+          fi
+      - name: Remove protected scope and runner-only runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ${HARK_FULL_SCOPE_FILE:-} == "$RUNNER_TEMP"/hark-full-scope.*.json && ! -L "$HARK_FULL_SCOPE_FILE" ]]; then rm -f -- "$HARK_FULL_SCOPE_FILE"; fi
+          rm -f -- "$RUNNER_TEMP/hark-startup-measured.$GITHUB_JOB.json"
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/hark-full-rendered" "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/hark-ui-evidence"
+          for p in "$RUNNER_TEMP"/hark-*.log "$RUNNER_TEMP"/ez-*-private.log "$RUNNER_TEMP"/upload_*.manifest.json; do if [[ -f "$p" && ! -L "$p" ]]; then rm -f -- "$p"; fi; done
+          printf 'HARK_FULL_RUNNER_CLEANUP no_values=1\n'

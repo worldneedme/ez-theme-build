@@ -1,0 +1,37 @@
+"""Temporary runner-only instrumentation. Verify original Git bytes and exact insert-only offsets."""
+import hashlib,json,os,stat,subprocess,sys
+from pathlib import Path
+def need(v):
+ if not v:raise RuntimeError("startup instrumentation rejected")
+INSERTS={"src/appInit.js":[{"line":49,"col":0,"text":"    // Diagnostic-only fixed primitive startup ledger; never changes scheduling.\n    const __harkStartRows = [];\n    let __harkStartLost = 0;\n    const __harkStartMark = (kind) => {\n      try {\n        if (__harkStartRows.length < 128) __harkStartRows.push({ seq: __harkStartRows.length, kind, ms: performance.now() });\n        else __harkStartLost++;\n      } catch {}\n    };\n    try {\n      Object.defineProperty(globalThis, '__harkStartupPhaseMark', { value: __harkStartMark, configurable: true });\n      Object.defineProperty(globalThis, '__harkStartupPhaseRead', { value: () => ({ rows: __harkStartRows.slice(), lost: __harkStartLost }), configurable: true });\n    } catch {}\n    __harkStartMark('app-mount-begin');\n"},{"line":49,"col":22,"text":"\n    __harkStartMark('app-mount-end');"},{"line":51,"col":50,"text":", diagnosticWinter = false"},{"line":53,"col":0,"text":"        if (diagnosticWinter) __harkStartMark('idle-ric-scheduled');\n"},{"line":55,"col":0,"text":"        if (diagnosticWinter) __harkStartMark('idle-timeout-scheduled');\n"},{"line":60,"col":24,"text":"\n      __harkStartMark('idle-enter');\n      __harkStartMark('import-begin');"},{"line":62,"col":48,"text":"\n          __harkStartMark('import-done');"},{"line":71,"col":0,"text":"          __harkStartMark('snow-mount-begin');\n"},{"line":71,"col":75,"text":"\n          __harkStartMark('snow-mount-end');"},{"line":73,"col":22,"text":" __harkStartMark('import-or-mount-failed'); "},{"line":74,"col":10,"text":", true"}],"src/components/common/WinterCardSnow.vue":[{"line":750,"col":0,"text":"    const __harkStartMark = (kind) => { try { globalThis.__harkStartupPhaseMark?.(kind); } catch {} };\n    let __harkFirstVisible = false;\n"},{"line":856,"col":24,"text":"\n      __harkStartMark('measure-enter');"},{"line":857,"col":100,"text":"\n        __harkStartMark('measure-unavailable');"},{"line":863,"col":49,"text":"\n        __harkStartMark('measure-small');"},{"line":869,"col":104,"text":"\n        __harkStartMark('measure-hidden');"},{"line":926,"col":29,"text":"\n      if (!__harkFirstVisible) { __harkFirstVisible = true; __harkStartMark('first-visible-state'); }"},{"line":930,"col":38,"text":"\n      __harkStartMark('measure-enqueued');"},{"line":1065,"col":75,"text":" {\n          if (event.isTrusted === true) __harkStartMark(event.type === 'transitionend' ? 'target-transform-end' : 'target-transform-cancel');\n         "},{"line":1065,"col":88,"text":"\n        }"},{"line":1108,"col":60,"text":"\n        __harkStartMark('portal-shift');"},{"line":1157,"col":23,"text":"\n      __harkStartMark('rescan-enter');"},{"line":1158,"col":34,"text":"\n        __harkStartMark('scan-route-excluded');"},{"line":1163,"col":43,"text":"\n      __harkStartMark(nextTarget ? 'scan-target-found' : 'scan-target-none');"},{"line":1168,"col":37,"text":"\n      __harkStartMark('rescan-enqueued');"},{"line":1177,"col":40,"text":"\n      __harkStartMark('route-rescan-scheduled');"},{"line":1225,"col":15,"text":"\n          __harkStartMark('route-watch');"},{"line":1245,"col":21,"text":"\n      __harkStartMark('snow-onmounted-begin');"},{"line":1291,"col":29,"text":"\n      __harkStartMark('snow-onmounted-end');"}]}
+def git(p,*args):return subprocess.check_output(["git","-C",str(p),*args],stderr=subprocess.DEVNULL)
+def main():
+ original,copy=map(Path,sys.argv[1:]);need(original.is_dir() and copy.is_dir() and not original.is_symlink() and not copy.is_symlink() and original!=copy)
+ need(git(original,"rev-parse","HEAD")==git(copy,"rev-parse","HEAD") and not git(original,"status","--porcelain") and not git(copy,"status","--porcelain"))
+ rows=[]
+ for name,inserts in INSERTS.items():
+  p=copy/name;q=original/name;need(p.is_file() and not p.is_symlink() and q.is_file() and not q.is_symlink())
+  raw=git(original,"show","HEAD:"+name);need(q.read_bytes()==raw==p.read_bytes())
+  # Exact source tree was already verified before runner-only copy. Offsets
+  # refer to that immutable source; no original parent source snippets are embedded.
+  text=raw.decode("utf-8");need("\r" not in text);lines=text.splitlines(keepends=True)
+  offsets=[]
+  for edit in inserts:
+   need(set(edit)=={"line","col","text"} and type(edit["line"]) is int and type(edit["col"]) is int and type(edit["text"]) is str and edit["text"])
+   line,col=edit["line"],edit["col"];need(1<=line<=len(lines) and 0<=col<=len(lines[line-1].removesuffix("\n")))
+   offsets.append((sum(map(len,lines[:line-1]))+col,edit["text"]))
+  need(len({q[0] for q in offsets})==len(offsets) and offsets==sorted(offsets))
+  parts=[];original_parts=[];cursor=0
+  for offset,new in offsets:
+   need(cursor<=offset);unchanged=text[cursor:offset];parts.extend((unchanged,new));original_parts.append(unchanged);cursor=offset
+  parts.append(text[cursor:]);original_parts.append(text[cursor:]);need("".join(original_parts)==text)
+  out="".join(parts).encode("utf-8");need(len(out)>len(raw));p.write_bytes(out)
+  rows.append({"path":name,"before":hashlib.sha256(raw).hexdigest(),"after":hashlib.sha256(out).hexdigest(),"insertions":len(inserts)})
+ need(git(copy,"diff","--name-status","--no-renames","HEAD").decode().splitlines()==["M\t"+k for k in sorted(INSERTS)])
+ need(not git(original,"status","--porcelain") and all((copy/q["path"]).is_file() and hashlib.sha256((copy/q["path"]).read_bytes()).hexdigest()==q["after"] for q in rows))
+ proof=hashlib.sha256(json.dumps(rows,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+ with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("instrumentation="+proof+"\n")
+ print("HARK_STARTUP_INSTRUMENTED exact_paths=2 insertions=29 original_bytes_preserved=1 original_source_unchanged=1 temporary_only=1 release_eligible=0")
+if __name__=="__main__":
+ try:main()
+ except Exception:print("HARK_STARTUP_INSTRUMENTATION_REJECTED no_values=1");raise SystemExit(78)
