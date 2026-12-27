@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export NOTICE_ONLINE='1'
+export NOTICE_BASE_URL='https://@@CANDIDATE_HOST@@'
+export HARK_UI_ONLY='1'
+set -euo pipefail
+umask 077
+test "$NOTICE_BASE_URL" = https://@@CANDIDATE_HOST@@
+test -d "$RUNNER_TEMP/snow-period-before"
+test "$(node --version)" = v22.24.0
+test -d "$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+test -f "$RUNNER_TEMP/notice-deploy-workflow.yml"
+unset NODE_OPTIONS HARK_WIDTH_ONLINE IMAGE_OUTPUT PLAYWRIGHT_BROWSERS_PATH
+python3 v2-runtime/ci/hark-snow-gif-r4.py --selftest
+log="$RUNNER_TEMP/hark-snow-b-live.raw"
+if ! bash v2-runtime/ci/hark-candidate-live-oci-r6.sh 850 v2-runtime/ci/hark-snow-b-live-run.cjs >"$log" 2>&1; then
+  LC_ALL=C grep -E '^HARK_SNOW_(B_ROW|B_FAILED|FRAME_SAMPLE|PAUSE_WITNESS|LIVE_PAGE_BYTES|GEOMETRY_FAIL)' "$log" | tail -24 || true
+  printf 'HARK_SNOW_FIXED_LIVE result=fail production=0\n'; exit 1
+fi
+timeout --signal=TERM --kill-after=8s 360 python3 v2-runtime/ci/hark-snow-b-live-receipt.py "$RUNNER_TEMP/hark-snow-b-evidence" "$RUNNER_TEMP/hark-snow-b-frames" "$GITHUB_WORKSPACE/v2-runtime/ci/hark-snow-gif-r4.py"
+test "$(grep -c '^HARK_SNOW_B_ROW ' "$log")" = 12
+test "$(grep -c '^HARK_SNOW_FRAME_SAMPLE ' "$log")" = 24
+test "$(grep -c '^HARK_SNOW_LIVE_PAGE_BYTES side=after ' "$log")" = 28
+test "$(grep -c '^HARK_SNOW_LIVE_PAGE_BYTES side=before ' "$log")" = 12
+grep -E '^HARK_SNOW_(B_ROW|FRAME_SAMPLE|PAUSE_WITNESS|LIVE_PAGE_BYTES|NATURAL_LIVE|B result=pass)' "$log"
+rm -rf -- "$RUNNER_TEMP/hark-snow-b-frames" "$RUNNER_TEMP/snow-period-before" "$GITHUB_WORKSPACE/v2-snow-old-dist"
+test ! -e "$RUNNER_TEMP/hark-snow-b-frames" && test ! -e "$RUNNER_TEMP/snow-period-before"
+printf 'HARK_SNOW_FIXED_LIVE result=pass rows=12 calendar=14 natural=2 png=16 gif=8 index=@@CANDIDATE_INDEX@@ production=0\n'
+

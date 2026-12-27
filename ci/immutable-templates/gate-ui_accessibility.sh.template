@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export HARK_WIDTH_EXPECTED_INDEX='@@CANDIDATE_INDEX@@'
+bash v2-runtime/ci/hark-candidate-ui-fixed-run.sh

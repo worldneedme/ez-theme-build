@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+
+python3 v2-runtime/ci/hark-snow-gif-r4.py --selftest

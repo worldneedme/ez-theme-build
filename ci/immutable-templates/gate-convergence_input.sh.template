@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export DEMO_URL='https://@@PREVIOUS_HOST@@'
+set -euo pipefail
+python3 v2-runtime/ci/hark-snow-fixed-convergence-r2.py --local-only
+python3 - <<'PY'
+from pathlib import Path
+candidate='@@CANDIDATE_INDEX@@'
+rollback='@@PREVIOUS_INDEX@@'
+for suite in ('notice','shop'):
+    content=Path(f'v2-runtime/ci/hark-demo-snow-live-{suite}-release.cjs').read_text()
+    assert content.count(candidate)==1 and rollback not in content
+print('HARK_SNOW_LIVE_PIN_PREFLIGHT candidate_local=1 notice=1 shop=1 rollback_not_used_as_candidate=1')
+PY
+

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export DEMO_URL='https://@@PREVIOUS_HOST@@'
+export EXPECTED_PREVIOUS_INDEX_SHA='@@PREVIOUS_INDEX@@'
+python3 - <<'PY'
+import hashlib, json, os, urllib.parse, urllib.request
+base = os.environ['DEMO_URL'].rstrip('/')
+assert base == 'https://@@PREVIOUS_HOST@@', f'Refusing non-DEMO URL: {base}'
+def get(path):
+    req = urllib.request.Request(base + path + '?_hark_anchor=' + os.environ['GITHUB_RUN_ID'], headers={'Cache-Control':'no-cache','Accept-Encoding':'identity'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        target = urllib.parse.urlsplit(r.geturl())
+        assert (target.scheme,target.netloc,target.path)==('https','@@PREVIOUS_HOST@@',path)
+        assert r.status == 200 and r.headers.get('Content-Encoding','identity').lower()=='identity'
+        return r.read()
+index_sha = hashlib.sha256(get('/')).hexdigest()
+assert index_sha == os.environ['EXPECTED_PREVIOUS_INDEX_SHA'] == '@@PREVIOUS_INDEX@@', f'Fixed Hark served wrong rollback bytes: index_sha256={index_sha}'
+glass_sha = hashlib.sha256(get('/css/hark-ios-fade.css')).hexdigest()
+assert glass_sha == '@@PREVIOUS_SEAM@@', 'Rollback CSS digest differs from the exact active edce17b3 deployment'
+with open('/tmp/demo_baseline.json', 'w') as f:
+    json.dump({'index_sha256': index_sha, 'lucky_css_sha256': ''}, f)
+print(f'DEMO_BASELINE_OK index={index_sha} css={glass_sha}')
+PY
+

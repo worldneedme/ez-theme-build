@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export HARK_WIDTH_EXPECTED_INDEX='@@CANDIDATE_INDEX@@'
+set -euo pipefail
+umask 077
+matrix="$GITHUB_WORKSPACE/v2-runtime/ci/hark-demo-width-matrix-snow-b-r4.cjs"
+printf '%s  %s\n' 27b3243f8b8fe11c010da640d6758c3112121b72820b1c661e13803752ecea4b "$matrix" | sha256sum --strict --status -c
+export HARK_WIDTH_ONLINE=1
+unset NOTICE_ONLINE NOTICE_BASE_URL NODE_OPTIONS IMAGE_OUTPUT
+test -f "$RUNNER_TEMP/notice-deploy-workflow.yml"
+test -d "$RUNNER_TEMP/ez-faq-playwright/node_modules/playwright"
+evidence="$RUNNER_TEMP/width-fixed-visual"
+test ! -e "$evidence"
+mkdir -m 700 -- "$evidence"
+for engine in chromium webkit; do
+  log="$RUNNER_TEMP/width-fixed-$engine.raw"
+  limit=330; if [[ "$engine" == webkit ]]; then limit=420; fi
+  env HARK_PARITY_ENGINE="$engine" bash v2-runtime/ci/hark-candidate-live-oci-r6.sh "$limit" "$matrix" >"$log" 2>&1 || {
+    LC_ALL=C grep -Em1 '^HARK_WIDTH_(BLOCKED (route [0-9]{3,4} (light|dark) [a-z0-9-]{1,24}|phase=bootstrap_or_proof)|GEOMETRY width [0-9]{3,4}/[0-9]{3,4}/(light|dark) [a-z0-9-]{1,24})$' "$log" || true
+    printf 'HARK_WIDTH_FIXED_ENGINE engine=%s status=failed\n' "$engine"
+    exit 1
+  }
+  python3 - "$log" "$engine" <<'PY'
+import json,os,re,sys
+from pathlib import Path
+raw=Path(sys.argv[1]).read_text().splitlines()
+index=os.environ['HARK_WIDTH_EXPECTED_INDEX']
+assert re.fullmatch('[a-f0-9]{64}',index)
+labels=[s[18:] for s in raw if s.startswith('HARK_WIDTH_RESULT ')]
+rects=[s[16:] for s in raw if s.startswith('HARK_WIDTH_RECT ')]
+assert len(labels)==1 and len(rects)==208
+result={'engine':sys.argv[2],'mode':'online','rows':208,'fixes':0,'widths':11,'baseline':None,'index':index}
+assert json.loads(labels[0])==result
+rows=[json.loads(x) for x in rects]
+assert len({(x['view'],x['route']) for x in rows})==208
+assert all(r['old'] is None and r['overflow']==0 for r in rows)
+for view,route in [('904/900/light','mobile-tickets'),('905/900/light','tickets'),('1440/900/light','tickets'),('1920/1080/light','tickets')]:
+ out=[r for r in rows if r['view']==view and r['route']==route]
+ assert len(out)==1 and all(abs(a-b)<=1 for a,b in zip(out[0]['new'],out[0]['home']))
+print('HARK_FIXED_WIDTH_MATRIX '+json.dumps(result,separators=(',',':')))
+PY
+  test "$(find "$RUNNER_TEMP/hark-width-visual" -type f -name 'online-*.png' | wc -l)" = 6
+  mv -T -- "$RUNNER_TEMP/hark-width-visual" "$evidence/$engine"
+done
+

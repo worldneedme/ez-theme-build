@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+
+set -euo pipefail
+[[ "$(git -C v2-control rev-parse HEAD)" == "$GITHUB_SHA" ]]
+for checkout in . v2-old-dist v2-snow-old-dist v2-rollback-dist v2-proof v2-historic notice-ci v2-control; do
+  [[ ! -e "$checkout/.git" ]] || { ! git -C "$checkout" config --local --get core.sshCommand >/dev/null 2>&1 && ! git -C "$checkout" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; }
+done

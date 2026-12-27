@@ -1,0 +1,13 @@
+'use strict';
+const a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),crypto=require('node:crypto');
+const PW_FEATURES=['AcceptCHFrame','AvoidUnnecessaryBeforeUnloadCheckSync','DestroyProfileOnBrowserClose','DialMediaRouteProvider','GlobalMediaControls','HttpsUpgrades','LensOverlay','MediaRouter','PaintHolding','ThirdPartyStoragePartitioning','Translate','AutoDeElevate','RenderDocument'];
+const PW_DEFAULT_SWITCH='--disable-features='+PW_FEATURES.join(','),TARGET_SWITCH=PW_DEFAULT_SWITCH+',PreconnectToSearch,AimEnabled,AutofillServerCommunication';
+module.exports=async function(type){
+ a(type.name()==='chromium'&&process.env.HARK_STATIC_ARM==='global'&&process.env.HARK_PARITY_ENGINE==='chromium');
+ a(Object.entries(os.networkInterfaces()).every(([k,v])=>k==='lo'&&v.every(x=>x.internal)));
+ for(const k of ['ACTIONS_ID_TOKEN_REQUEST_URL','ACTIONS_ID_TOKEN_REQUEST_TOKEN','VERCEL_TOKEN','SOURCE_READ_KEY','SOURCE_WRITE_KEY','GH_READ_TOKEN','GITHUB_TOKEN'])a(!process.env[k]);
+ a(!fs.existsSync('/hark-auth/token.sock')&&!fs.existsSync('/hark-auth/relay.sock')&&!fs.existsSync('/hark-auth/relay-chromium.sock')&&!fs.existsSync('/hark-auth/relay-webkit.sock'));
+ for(const path of ['/etc/chromium/policies/managed/hark-ech.json','/etc/opt/chrome_for_testing/policies/managed/hark-ech.json']){const st=fs.lstatSync(path),b=fs.readFileSync(path);a(st.isFile()&&!st.isSymbolicLink()&&(st.mode&0o777)===0o444&&crypto.createHash('sha256').update(b).digest('hex')==='efe9bfb50210db68e78c44625c4047f4f23fdf467e7e91a266dfda35e617f0e8');}
+ const b=await type.launch({channel:'chromium',headless:true,ignoreDefaultArgs:[PW_DEFAULT_SWITCH],args:['--disable-http2','--disable-quic','--lang=en-US',TARGET_SWITCH]});
+ try{const session=await b.newBrowserCDPSession();try{const v=await session.send('Browser.getVersion'),cmd=await session.send('Browser.getBrowserCommandLine');a(/^(Chrome|HeadlessChrome)\/141\.0\.7390\.37$/.test(v.product)&&b.version()==='141.0.7390.37');a(Array.isArray(cmd.arguments)&&cmd.arguments[0]==='/ms-playwright/chromium-1194/chrome-linux/chrome');const features=cmd.arguments.filter(x=>x.startsWith('--disable-features='));a(features.length===1&&features[0]===TARGET_SWITCH&&['--disable-http2','--disable-quic','--disable-background-networking','--disable-component-update','--disable-client-side-phishing-detection','--no-service-autorun','--disable-field-trial-config'].every(x=>cmd.arguments.includes(x)));}finally{await session.detach()}console.log('HARK_CANDIDATE_GLOBAL_CH_FLAGS full141=1 exact16=1 autofill_disabled=1 no_product_read=1 network_none=1 token_used=0');return b}catch(e){await b.close();throw new Error('Global sterile full Chromium scope rejected')}
+};

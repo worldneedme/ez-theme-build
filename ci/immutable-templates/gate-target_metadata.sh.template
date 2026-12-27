@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export EXPECTED_SOURCE_COMMIT='@@CANDIDATE_SOURCE@@'
+export EXPECTED_DIST_COMMIT='@@CANDIDATE_DIST@@'
+export EXPECTED_DIST_WIRE_SHA='@@CANDIDATE_WIRE@@'
+python3 v2-runtime/ci/hark-candidate-target-metadata.py

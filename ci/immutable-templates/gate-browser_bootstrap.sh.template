@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export NOTICE_ONLINE='1'
+export NOTICE_BASE_URL='https://@@PREVIOUS_HOST@@'
+export NOTICE_PLAYWRIGHT='/tmp/pw-hark-e2e/node_modules/playwright'
+set -euo pipefail
+umask 077
+mkdir -p "$RUNNER_TEMP/ez-faq-playwright"
+ln -sfn /tmp/pw-hark-e2e/node_modules "$RUNNER_TEMP/ez-faq-playwright/node_modules"
+install -m 0600 v2-historic/harness/notice-fixture.readonly "$RUNNER_TEMP/notice-deploy-workflow.yml"
+printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$RUNNER_TEMP/notice-deploy-workflow.yml" | sha256sum --strict -c -
+printf '%s  %s\n' \
+  54c05fce730e426d47650634b7e1ea7cbebe70f55332e1f8a3f7d1f711a1ee7f v2-runtime/ci/hark-v2-live-adapt.py \
+  25a0c14b285be5ce92cad8441d45b007cd5196e94840d818402d214fa1ce97c5 v2-runtime/ci/adapt-hark-route-online.py \
+  f486282ab6bc7f53ccf291f778d1e737b710cf85d4b35f135c0c47df5987c65b v2-runtime/ci/hark-v2-live-bootstrap.cjs \
+  c09e6add6d9065f19bc90418df49bb6af7d196f62edaeb6defd2dd21d4da2f90 v2-runtime/ci/adapt-hark-winter-timing-online.py \
+  16c96a66eb39b593c349ab59cb626740c151a02c90d3f19ebeb9978e8eee86e4 v2-runtime/ci/hark-winter-timed-capture.cjs \
+  f70b4f8d05a4f0c9abc9cccbfc10f83f82f9dee90816910bc58cd035a4c9cd4b v2-runtime/ci/hark-demo-notice-touch-r4.py \
+  | sha256sum --strict --status -c
+python3 v2-runtime/ci/hark-v2-live-adapt.py v2-proof/harness "$RUNNER_TEMP/v2-online-harness"
+python3 v2-runtime/ci/adapt-hark-route-online.py "$RUNNER_TEMP/v2-online-harness"
+printf '%s  %s\n' \
+  a0f048dc6ebd11bbd4de901cf50c07991ebb71d3ad8e11bae7e327ac7694e95e "$RUNNER_TEMP/v2-online-harness/smoke-hark-notice-route.cjs" \
+  5acca8013b13704feeaf890daef7e0f14d26449e1434ddab6061f762ae8ce8df "$RUNNER_TEMP/v2-online-harness/smoke-demo-oldlayout-calendar.cjs" \
+  | sha256sum --strict --status -c
+python3 v2-runtime/ci/hark-adapt-combined-calendar-r2.py "$RUNNER_TEMP/v2-online-harness"
+python3 v2-runtime/ci/hark-adapt-fixed-date-natural-landing.py "$RUNNER_TEMP/v2-online-harness"
+node --check "$RUNNER_TEMP/v2-online-harness/smoke-demo-oldlayout-calendar.cjs"
+python3 v2-runtime/ci/adapt-hark-winter-timing-online.py "$RUNNER_TEMP/v2-online-harness" v2-runtime/ci/hark-winter-timed-capture.cjs
+printf '%s  %s\n' \
+  d41423a19c9006e245708d659fae964162860a72109f90bee2e534ed50aff89d "$RUNNER_TEMP/v2-online-harness/smoke-hark-winter-composition.cjs" \
+  42f37302f6a5d9d18bb8ae72092ce4736239811208841d467f91cd142437d798 "$RUNNER_TEMP/v2-online-harness/hark-winter-diagnostics.cjs" \
+  | sha256sum --strict --status -c
+python3 v2-runtime/ci/hark-snow-live-classic-adapt.py "$RUNNER_TEMP/v2-online-harness" v2-runtime/ci/hark-snow-live-timed-capture.cjs
+python3 v2-runtime/ci/hark-paper-route-r3-adapter.py "$RUNNER_TEMP/v2-online-harness"
+node --check "$RUNNER_TEMP/v2-online-harness/paper-winter-inspect.cjs"
+node --check "$RUNNER_TEMP/v2-online-harness/smoke-hark-notice-route.cjs"
+node --check "$RUNNER_TEMP/v2-online-harness/smoke-hark-winter-composition.cjs"
+node --check "$RUNNER_TEMP/v2-online-harness/hark-winter-timed-capture.cjs"
+export NOTICE_DEPLOY_WORKFLOW="$GITHUB_WORKSPACE/v2-proof/harness/fixture-codec.yml"
+chmod u+w "$RUNNER_TEMP/v2-online-harness/smoke-hark-real-announcement-recovery4.cjs"
+python3 v2-runtime/ci/hark-demo-notice-touch-r4.py "$RUNNER_TEMP/v2-online-harness"
+printf '%s  %s\n' 0e74eaad92f91502e2a9a0b03b50151949b2d4e510837c70a8473cdeaa23d20c "$RUNNER_TEMP/v2-online-harness/smoke-hark-real-announcement-recovery4.cjs" | sha256sum --strict --status -c
+node v2-runtime/ci/hark-v2-live-bootstrap.cjs "$RUNNER_TEMP/v2-online-harness" "$GITHUB_WORKSPACE"
+

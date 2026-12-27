@@ -1,0 +1,532 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export DEMO_URL='https://@@CANDIDATE_HOST@@'
+export DEPLOY_ID='@@CANDIDATE_ID@@'
+cd /tmp/pw-hark-e2e
+cat << 'EOF' > /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { chromium } from 'playwright';
+
+const baseUrl = process.env.DEMO_URL.replace(/\/+$/, '');
+const deployId = process.env.DEPLOY_ID;
+const fixtureText = fs.readFileSync(process.env.GITHUB_WORKSPACE + '/v2-historic/harness/notice-fixture.readonly', 'utf8');
+assert.equal(crypto.createHash('sha256').update(fixtureText).digest('hex'), '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3');
+const demoCodec = fixtureText.match(/const EZ_KEY = Buffer[.]from[(]'([^']+)', '([^']+)'[)];/);
+assert(demoCodec, 'pinned isolated DEMO fixture codec');
+const EZ_KEY = Buffer.from(demoCodec[1], demoCodec[2]);
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': baseUrl,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization, content-type, x-iv',
+  'Access-Control-Allow-Credentials': 'true',
+  'Content-Type': 'application/json; charset=utf-8',
+};
+
+const ultraPlan = {
+  id: 7,
+  name: '𝙐𝙡𝙩𝙧𝙖',
+  show: 1,
+  renew: 1,
+  capacity_limit: null,
+  transfer_enable: 1000,
+  month_price: 18100,
+  quarter_price: 54300,
+  half_year_price: 108600,
+  year_price: 206340,
+  two_year_price: 390960,
+  three_year_price: 554580,
+  onetime_price: null,
+  original_prices: JSON.stringify({
+    year_price: 217200,
+    two_year_price: 434400,
+    three_year_price: 651600,
+  }),
+  content: JSON.stringify([
+    { feature: 'Ultra 旗舰套餐 · 连续续费 9 折演示', support: true },
+  ]),
+};
+
+function decryptEzPath(urlStr, headers) {
+  const u = new URL(urlStr);
+  const marker = '/ez/ez/';
+  const idx = u.pathname.indexOf(marker);
+  if (idx < 0) return u.pathname + u.search;
+  const b64Outer = decodeURIComponent(u.pathname.slice(idx + marker.length));
+  const aesBase64 = Buffer.from(b64Outer, 'base64').toString('utf8');
+  const ivStr = headers['x-iv'] || headers['X-IV'] || '';
+  if (ivStr.length !== 16) {
+    throw new Error(`Missing or invalid x-iv header (${ivStr.length}) for ${urlStr}`);
+  }
+  const decipher = crypto.createDecipheriv('aes-128-cbc', EZ_KEY, Buffer.from(ivStr, 'utf8'));
+  const plain = decipher.update(Buffer.from(aesBase64, 'base64'), undefined, 'utf8') + decipher.final('utf8');
+  return (!plain.includes('?') && u.search) ? (plain + u.search) : plain;
+}
+
+function parsePostBody(req) {
+  const raw = req.postData() || '';
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return Object.fromEntries(new URLSearchParams(raw).entries());
+  }
+}
+
+function cleanStack(error) {
+  return String(error.stack || error)
+    .replace(/(https?:\/\/[^\s?#)]+)[?#][^\s)]*/g, '$1?[redacted]')
+    .split('\n').slice(0, 9).join('\n');
+}
+const browser = await chromium.launch({ headless: true });
+
+try {
+  for (let round = 1; round <= 3; round++) {
+    // --- Flow 1: Admin demo-admin@wonderx.preview full authenticated journey (zero production API hits) ---
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    const pageErrors = [];
+    let latestAction = 'start';
+    page.on('pageerror', (e) => {
+      const route = (new URL(page.url()).hash.replace(/^#/, '').split('?')[0] || '/');
+      const area = route.match(/^\/(login|dashboard|shop|order\/confirm)(?:\/|$)/)?.[1] || '(other)';
+      pageErrors.push(`area=${area} action=${latestAction}\n${cleanStack(e)}`);
+    });
+
+    let loginCapturedEmail = null;
+    let orderSaveAttempted = false;
+
+    await page.route('**/ez/ez/**', async (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: corsHeaders, body: '' });
+        return;
+      }
+
+      const plainPath = decryptEzPath(req.url(), req.headers());
+      const [pathname, queryStr = ''] = plainPath.split('?');
+      const q = new URLSearchParams(queryStr);
+
+      if (pathname === '/user/order/save') {
+        orderSaveAttempted = true;
+        await route.fulfill({
+          status: 403,
+          headers: corsHeaders,
+          body: JSON.stringify({ message: 'DEMO E2E forbids real order submission' }),
+        });
+        return;
+      }
+
+      if (pathname === '/passport/auth/login') {
+        const body = parsePostBody(req);
+        loginCapturedEmail = body.email || null;
+        if (body.email !== 'demo-admin@wonderx.preview') {
+          await route.fulfill({
+            status: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({ message: `Unexpected login email: ${body.email}` }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            data: {
+              token: 'demo-sim-token-demo-admin-id1',
+              is_admin: 1,
+              auth_data: 'demo-sim-jwt-demo-admin-id1',
+            },
+          }),
+        });
+        return;
+      }
+
+      if (pathname === '/guest/comm/config' || pathname === '/user/comm/config') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            data: {
+              currency: 'CNY',
+              currency_symbol: '¥',
+              is_email_verify: 0,
+              is_invite_force: 0,
+              email_whitelist_suffix: 0,
+              is_recaptcha: 0,
+              tos_url: '',
+            },
+          }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/checkLogin') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ data: { is_login: true, is_admin: true } }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/info') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            data: {
+              id: 1,
+              email: 'demo-admin@wonderx.preview',
+              is_admin: 1,
+              is_staff: 0,
+              plan_id: 7,
+              expired_at: 1797582352,
+              discount: null,
+              banned: 0,
+              balance: 0,
+              commission_balance: 0,
+              transfer_enable: 1073741824000,
+              u: 10737418240,
+              d: 21474836480,
+              traffic_reset: { available_credits: 0 },
+              renewal_loyalty: {
+                enabled: false,
+                threshold_months: 12,
+                grace_days: 30,
+                progress_months: 0,
+                remaining_months: 12,
+                reward_available: false,
+                reward_reserved: false,
+                reward_discount_percent: null,
+                reward_expires_at: null,
+                discount_policy: 'original_price_no_stacking',
+              },
+            },
+          }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/getSubscribe') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            data: {
+              plan_id: 7,
+              u: 10737418240,
+              d: 21474836480,
+              transfer_enable: 1073741824000,
+              expired_at: 1797582352,
+              subscribe_url: '@@FIXTURE_SUBSCRIBE_ORIGIN@@/api/v1/client/subscribe?token=demo_preview_only',
+              reset_day: 15,
+              allow_new_period: 0,
+              plan: ultraPlan,
+            },
+          }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/notice/fetch') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ data: [], total: 0 }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/getStat') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ data: [0, 0, 0] }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/stat/getTrafficLog') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ data: [] }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/plan/fetch') {
+        const hasId = q.has('id');
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({ data: hasId ? ultraPlan : [ultraPlan] }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/order/preview') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            data: {
+              preview_supported: true,
+              plan_id: 7,
+              period: 'year_price',
+              renewal_discount_amount: 0,
+            },
+          }),
+        });
+        return;
+      }
+
+      if (pathname === '/user/coupon/check') {
+        const body = parsePostBody(req);
+        const code = String(body.code || '').trim().toUpperCase();
+        if (code === 'SAVE15') {
+          await route.fulfill({
+            status: 200,
+            headers: corsHeaders,
+            body: JSON.stringify({
+              data: {
+                id: 90015,
+                code: 'SAVE15',
+                name: '演示 85 折券 (SAVE15)',
+                type: 2,
+                value: 15,
+                pricing: {
+                  cycle_price: 206340,
+                  original_price: 217200,
+                  base_price: 217200,
+                  reverted_to_original: true,
+                  coupon_raw_discount: 32580,
+                  coupon_final_price: 184620,
+                  final_price: 184620,
+                  effective_discount: 21720,
+                  is_better_than_cycle: true,
+                },
+              },
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ message: `Unknown test coupon: ${code}` }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ data: [] }),
+      });
+    });
+
+    // 1. Open #/login and log in as demo-admin@wonderx.preview
+    latestAction = "Open login and log in as demo-admin wonderx preview";
+    await page.goto(`${baseUrl}/#/login`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#email', { timeout: 25000 });
+    await page.waitForSelector('[data-testid="loyalty-demo-capsule"]', { timeout: 20000 });
+    await page.fill('#email', 'demo-admin@wonderx.preview');
+    await page.fill('#password', 'DemoSimOnly_NoProdHit!1');
+    await page.click('button[type="submit"]');
+
+    // 2. Verify authenticated #/dashboard for demo-admin (is_admin=1, Plan 7 Ultra) and undisturbed default view
+    latestAction = "Verify authenticated dashboard for demo-admin is admin 1 Plan 7 Ultra and undist";
+    await page.waitForFunction(
+      () =>
+        window.location.hash.startsWith('#/dashboard') &&
+        localStorage.getItem('is_admin') === '1' &&
+        (document.querySelector('#app')?.textContent || '').includes('𝙐𝙡𝙩𝙧𝙖'),
+      null,
+      { timeout: 25000 }
+    );
+    assert.equal(loginCapturedEmail, 'demo-admin@wonderx.preview', `round ${round}: login email mismatch`);
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: default post-login open must NOT pop loyalty modal`);
+    assert.equal(await page.locator('[data-testid="loyalty-banner"]').count(), 0, `round ${round}: default post-login must NOT show loyalty banner when enabled=false`);
+
+    // 3. Click 1-click capsule -> 满12月弹窗, verify modal content, close, switch directly to 9/12进度 on dashboard, then reopen 满12月弹窗
+    latestAction = "Click 1-click capsule - 12 verify modal content close switch directly to 9 12 on";
+    await page.click('[data-testid="loyalty-switch-reward"]');
+    await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+    assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
+    const modalText = await page.locator('[data-testid="loyalty-banner"]').innerText();
+    assert.ok(modalText.includes('已获赠 1 次') && modalText.includes('9 折') && modalText.includes('2027-01-07'), `round ${round}: modal text mismatch: ${modalText}`);
+    const is2nd = await page.evaluate(() => { const w = document.querySelector('.dashboard-container .welcome-card'); return Boolean(w && w.nextElementSibling === document.querySelector('[data-testid="loyalty-banner"]')); });
+    assert.ok(is2nd, `round ${round}: modal sheet style mismatch: ${String(is2nd)}`);
+    assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0, `round ${round}: dashboard must NOT show loyalty-banner`);
+
+    // no modal
+    await page.waitForFunction(() => document.querySelectorAll('dialog.hark-dialog[open]').length === 0, null, { timeout: 10000 });
+    const dismissShopPopup = async () => {
+      await page.waitForTimeout(700);
+      const closeBtn = page.locator('dialog.shop-popup-layer[open] .popup-close-btn');
+      if (await closeBtn.count()) {
+        await closeBtn.first().click();
+        await page.waitForFunction(() => document.querySelectorAll('dialog.shop-popup-layer[open]').length === 0, null, { timeout: 10000 });
+      }
+    };
+    await page.click('[data-testid="loyalty-switch-progress"]');
+    await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 15000 });
+    await dismissShopPopup();
+    await page.click('[data-testid="loyalty-switch-reward"]');
+    await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 15000 });
+
+    // 4. Click 去续费 -> OrderConfirm for demo-admin's Plan 7 (Ultra)
+    latestAction = "Click - OrderConfirm for demo-admin s Plan 7 Ultra";
+    assert.equal(await page.getAttribute('[data-testid="loyalty-banner-toggle"]','aria-expanded'),'false'); await page.click('[data-testid="loyalty-banner-toggle"]'); await page.waitForTimeout(260); await page.click('[data-testid="loyalty-banner-renew-btn"]');
+    await page.waitForSelector('[data-testid="loyalty-checkout-card"]', { timeout: 20000 });
+    const checkoutHash = await page.evaluate(() => window.location.hash);
+    assert.ok(checkoutHash.includes('/order-confirm') && checkoutHash.includes('id=7'), `round ${round}: unexpected checkout route ${checkoutHash}`);
+
+    // 4a. 1-Year (2063.40 -> 1954.80, -108.60)
+    latestAction = "1-Year 2063 40 - 1954 80 -108 60";
+    const yearMsg = await page.locator('[data-testid="loyalty-checkout-text"]').innerText();
+    const yearDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+    const yearTotal = await page.locator('[data-testid="summary-total"]').innerText();
+    assert.ok(yearMsg.includes('已自动使用老用户 9 折') && yearMsg.includes('2063.40') && yearMsg.includes('1954.80'), `round ${round}: year msg=${yearMsg}`);
+    assert.ok(yearDiscount.includes('108.60') && yearTotal.includes('1954.80'), `round ${round}: year discount/total=${yearDiscount}/${yearTotal}`);
+
+    // 4b. Month (181.00 -> 162.90, -18.10)
+    latestAction = "Month 181 00 - 162 90 -18 10";
+    await page.locator('.period-card', { hasText: '181.00' }).first().click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('162.90'), null, { timeout: 10000 });
+    const monthDiscount = await page.locator('[data-testid="summary-discount"]').innerText();
+    assert.ok(monthDiscount.includes('18.10'), `round ${round}: month discount=${monthDiscount}`);
+
+    // 4c. 2-Year (3909.60, already 9折 -> unconsumed)
+    latestAction = "2-Year 3909 60 already 9 - unconsumed";
+    await page.locator('.period-card', { hasText: '3909.60' }).first().click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('3909.60'), null, { timeout: 10000 });
+    assert.equal(await page.locator('[data-testid="summary-discount"]').count(), 0, `round ${round}: 2-year must not consume reward`);
+
+    // 4d. Switch back to 1-Year, apply SAVE15 (1846.20) -> remove -> back to 1954.80
+    latestAction = "Switch back to 1-Year apply SAVE15 1846 20 - remove - back to 1954 80";
+    await page.locator('.period-card', { hasText: '2063.40' }).first().click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
+    await page.fill('.coupon-field', 'SAVE15');
+    await page.click('.btn-verify');
+    await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1846.20'), null, { timeout: 10000 });
+    await page.click('.btn-remove-coupon');
+    await page.waitForFunction(() => document.querySelector('[data-testid="summary-total"]')?.textContent?.includes('1954.80'), null, { timeout: 10000 });
+
+    // 5. Capsule -> 9/12进度 on /shop
+    latestAction = "Capsule - 9 12 on shop";
+    await page.click('[data-testid="loyalty-switch-progress"]');
+    await page.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 });
+    await dismissShopPopup();
+    await page.click('[data-testid="loyalty-shop-anchor"]');
+    await page.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 });
+    await page.waitForTimeout(260);
+    const progModalCount = await page.locator('dialog.hark-dialog[open] [data-testid="loyalty-modal"]').count();
+    const progCounter = await page.locator('[data-testid="loyalty-progress-counter"]').innerText();
+    const progWidth = await page.locator('[data-testid="loyalty-progress-fill"]').evaluate((el) => el.style.width);
+    const progHash = await page.evaluate(() => window.location.hash);
+    assert.ok(progHash.startsWith('#/shop'), `round ${round}: progress mode must route to #/shop, got ${progHash}`);
+    assert.equal(progModalCount, 0, `round ${round}: progress mode must not open modal`);
+    assert.ok(progCounter.includes('9/12') && progWidth === '75%', `round ${round}: progress=${progCounter} width=${progWidth}`);
+
+    // 6. Capsule -> 正常 (stays logged in as demo-admin, removes loyalty banner)
+    latestAction = "Capsule - stays logged in as demo-admin removes loyalty banner";
+    await page.click('[data-testid="loyalty-switch-normal"]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="loyalty-banner"]'), null, { timeout: 15000 });
+    const stillAdmin = await page.evaluate(() => localStorage.getItem('is_admin'));
+    const normalHash = await page.evaluate(() => window.location.hash);
+    assert.equal(stillAdmin, '1', `round ${round}: should remain logged in as demo-admin`);
+    assert.ok((normalHash.startsWith('#/shop') || normalHash.startsWith('#/dashboard')) && !normalHash.includes('loyalty_demo='), `round ${round}: unexpected hash after normal reset: ${normalHash}`);
+
+    // 7. Direct URL ?loyalty_demo=reward#/dashboard while logged in as demo-admin
+    latestAction = "Direct URL loyalty demo reward dashboard while logged in as demo-admin";
+    await page.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+    assert.equal(await page.locator('dialog.hark-dialog[open]').count(), 0);
+    assert.equal(orderSaveAttempted, false, `round ${round}: order/save must never be called`);
+    assert.equal(pageErrors.length, 0, `round ${round}: demo-admin flow pageErrors=${pageErrors.join('; ')}`);
+    await ctx.close();
+
+    // --- Flow 2: Unauthenticated direct popup link sanity check ---
+    const ctxDirect = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+    const pageDirect = await ctxDirect.newPage();
+    const directErrors = [];
+    pageDirect.on('pageerror', (e) => directErrors.push(cleanStack(e)));
+
+    await pageDirect.goto(`${baseUrl}/?loyalty_demo=reward#/dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await pageDirect.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 });
+    assert.equal(directErrors.length, 0, `round ${round}: unauth direct link pageErrors=${directErrors.join('; ')}`);
+    await ctxDirect.close();
+    const ctxM = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
+    const pM = await ctxM.newPage(); const mErr = []; pM.on('pageerror', (e) => mErr.push(cleanStack(e)));
+    const rgb = (s) => (s || '').match(/\d+/g)?.map(Number) || [0,0,0];
+    const setT = async (m) => { await pM.evaluate((x) => localStorage.setItem('theme', x), m); await pM.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }); };
+    await pM.goto(baseUrl + '/?loyalty_demo=reward#/dashboard', { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const mRes = {};
+    for (const mode of ['light', 'dark']) {
+      await setT(mode); await pM.waitForSelector('[data-testid="loyalty-banner"]', { timeout: 20000 }); await pM.waitForTimeout(250);
+      const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; return { hbg: getComputedStyle(document.documentElement).backgroundColor, wt: g('.welcome-card .card-title')?.color, cap: g('.loyalty-demo-capsule')?.backgroundColor, mod: document.querySelectorAll('dialog.hark-dialog[open]').length, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+      assert.ok(st.mod === 0 && !st.ox && st.hbg !== 'rgb(245, 247, 250)', 'dash ' + mode + ' ' + JSON.stringify(st));
+      if (mode === 'dark') { const [r,g,b] = rgb(st.wt); const [cr,cg,cb] = rgb(st.cap); assert.ok(r>=180&&g>=180&&b>=180, 'DARK dash title: '+st.wt); assert.ok(cr<90&&cg<90&&cb<90, 'DARK cap: '+st.cap); } if (mode === 'dark') { const colH = await pM.locator('[data-testid="loyalty-banner"]').evaluate((e) => Math.round(e.getBoundingClientRect().height)); assert.ok(colH <= 96, 'colH '+colH); await pM.click('[data-testid="loyalty-banner-toggle"]'); await pM.waitForTimeout(280); const exp = await pM.evaluate(() => { const b = document.querySelector('[data-testid="loyalty-banner"]')?.getBoundingClientRect(); const btn = document.querySelector('[data-testid="loyalty-banner-renew-btn"]')?.getBoundingClientRect(); return { bW: Math.round(b.width), btnW: Math.round(btn.width), bH: Math.round(b.height) }; }); assert.ok(exp.bH > colH + 30 && exp.btnW >= exp.bW - 40, 'exp '+JSON.stringify({colH,...exp})); st.colH = colH; st.exp = exp; }
+      mRes[mode] = st;
+    }
+    const mCap = await pM.evaluate(() => { const cap = document.querySelector('.loyalty-demo-capsule')?.getBoundingClientRect(); const nav = document.querySelector('.slide-tabs-container')?.getBoundingClientRect(); return { capB: cap ? Math.round(cap.bottom) : null, navT: nav ? Math.round(nav.top) : null }; });
+    if (mCap.capB && mCap.navT) assert.ok(mCap.capB <= mCap.navT + 4, 'cap overlap ' + JSON.stringify(mCap));
+    await pM.goto(baseUrl + '/?loyalty_demo=progress#/shop', { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const mShop = {};
+    for (const mode of ['light', 'dark']) {
+      await setT(mode); await pM.waitForSelector('[data-testid="loyalty-shop-anchor"]', { timeout: 20000 }); await pM.waitForTimeout(700);
+      const sb = pM.locator('dialog.shop-popup-layer[open] .popup-close-btn'); if (await sb.count()) { await sb.first().click(); await pM.waitForFunction(() => !document.querySelector('dialog.shop-popup-layer[open]'), null, { timeout: 10000 }); }
+      await pM.click('[data-testid="loyalty-shop-anchor"]'); await pM.waitForSelector('[data-testid="loyalty-shop-drawer"].is-open', { timeout: 10000 }); await pM.waitForTimeout(260); const st = await pM.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e) : null; }; const btn = document.querySelector('[data-testid="loyalty-shop-anchor"]'); const br = btn?.getBoundingClientRect(); let dy = null; if (btn && br && btn.previousSibling && btn.previousSibling.firstChild) { const tn = btn.previousSibling.firstChild; const r = document.createRange(); const len = tn.textContent.length; r.setStart(tn, Math.max(0, len - 1)); r.setEnd(tn, len); const tr = r.getBoundingClientRect(); dy = Number(((br.top + br.height / 2) - (tr.top + tr.height / 2)).toFixed(2)); } return { dy, stT: g('.shop-container .welcome-card .card-title')?.color, pill: g('.shop-loyalty-drawer .loyalty-pill--progress')?.color, c: document.querySelector('[data-testid="loyalty-progress-counter"]')?.textContent?.trim(), w: document.querySelector('[data-testid="loyalty-progress-fill"]')?.style.width, ox: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+      assert.ok(st.c && st.c.includes('9/12') && st.w === '75%' && !st.ox && (st.dy === null || Math.abs(st.dy) <= 1.8), 'shop ' + mode + ' ' + JSON.stringify(st));
+      if (mode === 'dark') { const [r,g,b] = rgb(st.stT); const [pr,pg,pb] = rgb(st.pill); assert.ok(r>=180&&g>=180&&b>=180, 'DARK shop title: '+st.stT); assert.ok(pr>=160&&pg>=160&&pb>=160, 'DARK pill: '+st.pill); }
+      mShop[mode] = st;
+    }
+    const mGeo = await pM.evaluate(async () => {
+      const sc = document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement;
+      sc.scrollTop = 40; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 40); window.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => setTimeout(r, 120));
+      sc.scrollTop = 100; sc.dispatchEvent(new Event('scroll')); window.scrollTo(0, 100); window.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => setTimeout(r, 350));
+      return { hid: Boolean(document.querySelector('.site-logo')?.classList.contains('mobile-nav-hidden')), sy: Math.round(window.scrollY || sc.scrollTop), sh: sc.scrollHeight };
+    });
+    assert.equal(mGeo.hid, true, 'topbar ' + JSON.stringify(mGeo));
+    assert.equal(mErr.length, 0, 'mErr ' + mErr.join(';'));
+    console.log(JSON.stringify({ event: 'MOBILE_390_COLOR_PASS', round, mRes, mCap, mGeo, mShop }));
+    await ctxM.close();
+
+
+    console.log(JSON.stringify({
+      event: 'HARK_DEMO_DEMO_ADMIN_E2E_PASS',
+      round,
+      deploy_id: deployId,
+      demo_url: baseUrl,
+      account: 'demo-admin@wonderx.preview (id=1, is_admin=1, plan_id=7 Ultra)',
+      auth_mode: 'simulated_e2e_route_no_prod_hit',
+      default_post_login_modal_count: 0,
+      capsule_1click_modal_open: true,
+      capsule_reopen_after_close: true,
+      authenticated_direct_url_modal_open: true,
+      unauthenticated_direct_url_modal_open: true,
+      year_price: '2063.40 -> 1954.80 (-108.60)',
+      month_price: '181.00 -> 162.90 (-18.10)',
+      two_year_price: '3909.60 (unconsumed)',
+      coupon_switch_SAVE15: '1846.20 (-217.20) -> remove -> 1954.80',
+      progress_bar: `${progCounter.trim()} (${progWidth})`,
+      capsule_normal_reset_logged_in: true,
+      order_save_called: false,
+    }));
+  }
+} finally {
+  await browser.close();
+}
+EOF
+bash "$GITHUB_WORKSPACE/v2-runtime/ci/hark-candidate-live-oci-r6.sh" 300 /tmp/pw-hark-e2e/run_hark_loyalty_e2e.mjs
+

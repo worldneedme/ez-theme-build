@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export DEMO_URL='https://@@PREVIOUS_HOST@@'
+python3 - <<'PY'
+import os, urllib.error, urllib.request
+target = 'https://@@CORS_TARGET_HOST@@/ez/ez/api/v1/passport/auth/login'
+demo_origin = os.environ['DEMO_URL'].rstrip('/')
+assert demo_origin == 'https://@@PREVIOUS_HOST@@', f'Refusing unexpected DEMO origin: {demo_origin}'
+origins = ['https://@@CORS_TARGET_HOST@@', demo_origin]
+for origin in origins:
+    req = urllib.request.Request(target, method='OPTIONS', headers={
+        'Origin': origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization,content-type,x-iv',
+        'User-Agent': 'ez-demo-cors-smoke/1.0',
+    })
+    try:
+        res = urllib.request.urlopen(req, timeout=20)
+    except urllib.error.HTTPError as exc:
+        res = exc
+    allow = res.headers.get('Access-Control-Allow-Origin', '')
+    assert res.status == 204, f'{origin}: OPTIONS status {res.status}'
+    assert allow == origin, f'{origin}: Access-Control-Allow-Origin={allow!r}'
+    print(f'[CORS PASS] origin={origin} status=204 allow-origin={allow}')
+PY
+

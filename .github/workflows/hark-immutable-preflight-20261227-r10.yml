@@ -1,0 +1,292 @@
+name: Exact immutable candidate preflight R10 (one scoped temporary rule, no alias)
+on:
+  push:
+    branches: [ci/hark-immutable-preflight-20261227-r10]
+    paths: [ci/hark-immutable-preflight-20261227-r10.request]
+permissions: {}
+concurrency:
+  group: hark-demo-header-sleigh-release-one-shot
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: No-secret exact push and pin diagnostics
+        env:
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_TRIGGER_SHA }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re
+          from pathlib import Path
+          e=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          g=os.environ;repo=e.get('repository') or {};sender=e.get('sender') or {}
+          c=g.get('APPROVED_CONTROL','');t=g.get('APPROVED_TRIGGER','')
+          ref='refs/heads/ci/hark-immutable-preflight-20261227-r10';rn=g.get('GITHUB_REPOSITORY','');rid=g.get('GITHUB_REPOSITORY_ID','');oid=g.get('GITHUB_REPOSITORY_OWNER_ID','');actor=g.get('GITHUB_REPOSITORY_OWNER','')
+          valid=lambda v: isinstance(v,str) and bool(re.fullmatch('[0-9a-f]{40}',v))
+          checks={
+            'github_actions':g.get('GITHUB_ACTIONS')=='true','hosted':g.get('RUNNER_ENVIRONMENT')=='github-hosted',
+            'repo_context':bool(re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',rn)),'repo_id_context':rid.isdigit() and int(rid)>0,
+            'repo_event':repo.get('full_name')==rn,'repo_id_event':rid.isdigit() and repo.get('id')==int(rid),
+            'public_event':repo.get('private') is False,'actor':g.get('GITHUB_ACTOR')==actor,
+            'triggering_actor':g.get('GITHUB_TRIGGERING_ACTOR')==actor,'sender_event':sender.get('login')==actor,
+            'event_name':g.get('GITHUB_EVENT_NAME')=='push','ref_context':g.get('GITHUB_REF')==ref,'ref_event':e.get('ref')==ref,
+            'workflow_ref':g.get('GITHUB_WORKFLOW_REF')==rn+'/.github/workflows/hark-immutable-preflight-20261227-r10.yml@'+ref,
+            'control_pin_format':valid(c),'trigger_pin_format':valid(t),'sha_context_matches_trigger':valid(t) and g.get('GITHUB_SHA')==t,
+            'after_event_matches_trigger':valid(t) and e.get('after')==t,'before_event_matches_control':valid(c) and e.get('before')==c,
+            'attempt_one':g.get('GITHUB_RUN_ATTEMPT')=='1','number_one':g.get('GITHUB_RUN_NUMBER')=='1',
+            'owner_context':bool(actor) and oid.isdigit() and int(oid)>0,'owner_event':oid.isdigit() and (repo.get('owner') or {}).get('id')==int(oid) and (repo.get('owner') or {}).get('login')==actor,'scope_digest_format':bool(re.fullmatch('[a-f0-9]{64}',g.get('HARK_IMMUTABLE_SCOPE_SHA256',''))),'not_created':e.get('created') is False,'not_deleted':e.get('deleted') is False,'not_forced':e.get('forced') is False}
+          print('HARK_IMMUTABLE_PREFLIGHT_PIN_DIAGNOSTIC '+json.dumps({'checks':checks,'control_length':len(c),'trigger_length':len(t),'all_ok':all(checks.values()),'secret_access':0,'settings_write':0},sort_keys=True,separators=(',',':')),flush=True)
+          if not all(checks.values()):raise SystemExit(78)
+          PY
+  admission:
+    needs: [preflight]
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot immutable OIDC scope before private or Vercel credentials
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_TRIGGER_SHA }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: bash v2-control/ci/hark-immutable-guard.sh
+      - name: Verify protected scope commitment and prepare runner-only control
+        env:
+          HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_SCOPE_RUNTIME_FILE="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 v2-control/ci/hark-immutable-scope.py "$HARK_SCOPE_RUNTIME_FILE"
+          printf 'HARK_SCOPE_RUNTIME_FILE=%s\nHARK_IMMUTABLE_SCOPE_SHA256=%s\n' "$HARK_SCOPE_RUNTIME_FILE" "$HARK_IMMUTABLE_SCOPE_SHA256" >>"$GITHUB_ENV"
+          unset HARK_IMMUTABLE_SCOPE_JSON
+          python3 v2-control/ci/hark-immutable-runtime-setup.py
+      - name: Verify prior stage and install only exact one-shot temporary Trusted Sources rule
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/hark-immutable-control-step.py install
+      - name: Remove runner-only scope material
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ${HARK_SCOPE_RUNTIME_FILE:-} == "$RUNNER_TEMP"/immutable-scope.*.json && ! -L "$HARK_SCOPE_RUNTIME_FILE" ]]; then rm -f -- "$HARK_SCOPE_RUNTIME_FILE"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/immutable-rendered-gates"
+          printf 'IMMUTABLE_SCOPE_CLEANUP no_values=1\n'
+  candidate_access:
+    name: candidate_access
+    needs: [admission]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'access'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_early:
+    name: candidate_early
+    needs: [admission, candidate_access]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'early'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_https:
+    name: candidate_https
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'https'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_e2e:
+    name: candidate_e2e
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'e2e'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_classic_route:
+    name: candidate_classic_route
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'classic_route'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_qr:
+    name: candidate_qr
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'qr'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_classic_matrix:
+    name: candidate_classic_matrix
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'classic_matrix'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_width_ui:
+    name: candidate_width_ui
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'width_ui'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_notice_shop:
+    name: candidate_notice_shop
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'notice_shop'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  candidate_snow:
+    name: candidate_snow
+    needs: [admission, candidate_early]
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/hark-immutable-preflight-20261227-r10-worker.yml
+    with:
+      lane: 'snow'
+      admission_proof: ${{ needs.admission.outputs.proof }}
+    secrets:
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+  verdict:
+    needs: [preflight, admission, candidate_access, candidate_early, candidate_https, candidate_e2e, candidate_classic_route, candidate_qr, candidate_classic_matrix, candidate_width_ui, candidate_notice_shop, candidate_snow]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot immutable scope before verdict
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_TRIGGER_SHA }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: bash v2-control/ci/hark-immutable-guard.sh
+      - name: Verify protected scope commitment and prepare runner-only control
+        env:
+          HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_SCOPE_RUNTIME_FILE="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 v2-control/ci/hark-immutable-scope.py "$HARK_SCOPE_RUNTIME_FILE"
+          printf 'HARK_SCOPE_RUNTIME_FILE=%s\nHARK_IMMUTABLE_SCOPE_SHA256=%s\n' "$HARK_SCOPE_RUNTIME_FILE" "$HARK_IMMUTABLE_SCOPE_SHA256" >>"$GITHUB_ENV"
+          unset HARK_IMMUTABLE_SCOPE_JSON
+          python3 v2-control/ci/hark-immutable-runtime-setup.py
+      - name: Verify all actual immutable candidate gates and unchanged fixed alias before cleanup
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 v2-control/ci/hark-immutable-control-step.py verdict
+      - name: Remove runner-only scope material
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ${HARK_SCOPE_RUNTIME_FILE:-} == "$RUNNER_TEMP"/immutable-scope.*.json && ! -L "$HARK_SCOPE_RUNTIME_FILE" ]]; then rm -f -- "$HARK_SCOPE_RUNTIME_FILE"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/immutable-rendered-gates"
+          printf 'IMMUTABLE_SCOPE_CLEANUP no_values=1\n'
+  cleanup:
+    concurrency:
+      group: hark-demo-immutable-oidc-mutation-one-at-a-time
+      cancel-in-progress: false
+    if: ${{ always() && needs.preflight.result == 'success' && needs.admission.result != 'skipped' }}
+    needs: [preflight, admission, candidate_access, candidate_early, candidate_https, candidate_e2e, candidate_classic_route, candidate_qr, candidate_classic_matrix, candidate_width_ui, candidate_notice_shop, candidate_snow, verdict]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {contents: read, actions: read}
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Exact one-shot scope before cleanup credential
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R10_APPROVED_TRIGGER_SHA }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: bash v2-control/ci/hark-immutable-guard.sh
+      - name: Verify protected scope commitment and prepare runner-only control
+        env:
+          HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+          HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_SCOPE_RUNTIME_FILE="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 v2-control/ci/hark-immutable-scope.py "$HARK_SCOPE_RUNTIME_FILE"
+          printf 'HARK_SCOPE_RUNTIME_FILE=%s\nHARK_IMMUTABLE_SCOPE_SHA256=%s\n' "$HARK_SCOPE_RUNTIME_FILE" "$HARK_IMMUTABLE_SCOPE_SHA256" >>"$GITHUB_ENV"
+          unset HARK_IMMUTABLE_SCOPE_JSON
+          python3 v2-control/ci/hark-immutable-runtime-setup.py
+      - name: Revoke only exact original-run Trusted Sources rule and confirm restored absent baseline
+        id: proof
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/hark-immutable-control-step.py cleanup
+      - name: Remove runner-only scope material
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ${HARK_SCOPE_RUNTIME_FILE:-} == "$RUNNER_TEMP"/immutable-scope.*.json && ! -L "$HARK_SCOPE_RUNTIME_FILE" ]]; then rm -f -- "$HARK_SCOPE_RUNTIME_FILE"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/immutable-rendered-gates"
+          printf 'IMMUTABLE_SCOPE_CLEANUP no_values=1\n'

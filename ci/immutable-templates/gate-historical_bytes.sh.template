@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+
+set -euo pipefail
+umask 077
+test "$(git -C v2-snow-old-dist rev-parse HEAD)" = @@HISTORICAL_DIST_REF@@
+test "$(cat v2-snow-old-dist/dist/SOURCE_COMMIT)" = @@HISTORICAL_SOURCE@@
+test "$(cat v2-snow-old-dist/dist/BUILD_RUN_ID)" = 51589450251
+grep -Fx 'full_run=51583493218' v2-snow-old-dist/INFO.txt
+(cd v2-snow-old-dist; sha256sum --strict --status -c SHA256SUMS)
+test "$(python3 v2-runtime/ci/hark-snow-b-current-files.py v2-snow-old-dist/dist v2-proof/FILE_SHA256SUMS stamped --wire)" = @@HISTORICAL_WIRE@@
+test "$(sha256sum v2-snow-old-dist/dist/index.html | cut -d' ' -f1)" = @@HISTORICAL_INDEX@@
+test ! -e "$RUNNER_TEMP/snow-period-before"
+cp -a v2-snow-old-dist/dist "$RUNNER_TEMP/snow-period-before"
+rm -f -- "$RUNNER_TEMP/snow-period-before/BUILD_RUN_ID" "$RUNNER_TEMP/snow-period-before/SOURCE_COMMIT" "$RUNNER_TEMP/snow-period-before/SMOKE_RESULT.txt"
+printf 'HARK_SNOW_HISTORICAL_BASELINE exact_413=1 wire_409=1 source=323323c2\n'
+

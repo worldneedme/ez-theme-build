@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export EXPECTED_SOURCE_COMMIT='@@CANDIDATE_SOURCE@@'
+export EXPECTED_BUILD_RUN_ID='@@CANDIDATE_BUILD_RUN@@'
+export EXPECTED_DIST_INDEX_SHA='@@CANDIDATE_INDEX@@'
+export EXPECTED_DIST_WIRE_SHA='@@CANDIDATE_WIRE@@'
+export EXPECTED_DIST_COMMIT='@@CANDIDATE_DIST@@'
+set -euo pipefail
+[[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+[[ "$EXPECTED_BUILD_RUN_ID" == @@CANDIDATE_BUILD_RUN@@ && "$EXPECTED_DIST_COMMIT" == @@CANDIDATE_DIST@@ ]]
+[[ "$EXPECTED_DIST_COMMIT" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_DIST_COMMIT" ]]
+for f in INFO.txt SHA256SUMS ez-theme-dist.tar.gz dist/index.html dist/SOURCE_COMMIT dist/BUILD_RUN_ID dist/SMOKE_RESULT.txt; do
+  test -s "$f" || { echo "Missing required file: $f"; exit 1; }
+done
+if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+  test "$(cat dist/SOURCE_COMMIT)" = "$EXPECTED_SOURCE_COMMIT" || { echo "FAQ source SHA mismatch"; exit 1; }
+fi
+test "$(cat dist/BUILD_RUN_ID)" = "$EXPECTED_BUILD_RUN_ID"
+grep -Fx "run=$EXPECTED_BUILD_RUN_ID" INFO.txt
+grep -Fx "source_commit=$EXPECTED_SOURCE_COMMIT" INFO.txt
+grep -Fx "full_run=@@CANDIDATE_FULL_RUN@@" INFO.txt
+[[ "$EXPECTED_DIST_INDEX_SHA" =~ ^[0-9a-f]{64}$ ]]
+test "$(sha256sum dist/index.html | cut -d' ' -f1)" = "$EXPECTED_DIST_INDEX_SHA"
+cp v2-proof/FILE_SHA256SUMS FILE_SHA256SUMS
+[[ "$EXPECTED_DIST_WIRE_SHA" =~ ^[a-f0-9]{64}$ ]]
+actual_wire=$(python3 v2-runtime/ci/hark-snow-b-release-files.py dist FILE_SHA256SUMS stamped --wire)
+test "$actual_wire" = "$EXPECTED_DIST_WIRE_SHA"
+printf 'HARK_SCREEN_EDGE_WIRE result=pass sha256=%s\n' "$actual_wire"
+test "$(git -C v2-proof rev-parse HEAD)" = @@PROOF_REF@@
+sha256sum --strict -c SHA256SUMS
+echo "=== INFO.txt ==="
+cat INFO.txt
+echo "=== dist/SMOKE_RESULT.txt ==="
+cat dist/SMOKE_RESULT.txt
+grep -E '  (dist/index\.html|dist/SMOKE_RESULT\.txt)$' SHA256SUMS | sha256sum -c -
+bad_env=$(find dist -type f \( -iname '.env' -o -iname '.env.*' \))
+if [ -n "$bad_env" ]; then
+  echo "Forbidden env file found in dist: $bad_env"
+  exit 1
+fi
+while IFS= read -r -d '' php_f; do
+  rel_p="${php_f#dist/}"
+  if [ "$rel_p" != "theme/Wxqq123/password.php" ] && [ "$rel_p" != "Wxqq123/pass.php" ]; then
+    echo "Forbidden PHP file in dist: $rel_p"; exit 1
+  fi
+  sz=$(wc -c < "$php_f")
+  if [ "$sz" -gt 256 ] || grep -qiE '<\?php|REAL_PASSWORD|API_MIDDLEWARE_KEY|@' "$php_f" || ! grep -q "/#/ios-account" "$php_f"; then
+    echo "Invalid redirect stub content: $rel_p"; exit 1
+  fi
+done < <(find dist -type f -iname '*.php' -print0)
+echo "INTEGRITY_OK"
+

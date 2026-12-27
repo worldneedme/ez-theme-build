@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export DEMO_URL='https://@@CANDIDATE_HOST@@'
+set -euo pipefail
+ctl="$GITHUB_WORKSPACE/v2-runtime/ci"
+source "$ctl/hark-candidate-auth-shell.sh"
+trap hark_auth_abort EXIT
+hark_auth_start http 175
+python3 v2-runtime/ci/hark-candidate-convergence-r6.py
+hark_auth_finish 0
+

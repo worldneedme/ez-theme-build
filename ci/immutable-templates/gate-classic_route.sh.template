@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export HARK_OIDC_AUD='@@AUDIENCE@@'
+export NOTICE_ONLINE='1'
+export NOTICE_BASE_URL='https://@@CANDIDATE_HOST@@'
+export NOTICE_PLAYWRIGHT='/tmp/pw-hark-e2e/node_modules/playwright'
+set -euo pipefail
+umask 077
+export NOTICE_DEPLOY_WORKFLOW="$GITHUB_WORKSPACE/v2-proof/harness/fixture-codec.yml"
+run() {
+  local engine="$1" stage="$2" script="$3"; shift 3
+  local log="$RUNNER_TEMP/v2-live-$engine-$stage.log" rc=0
+  env ENGINE="$engine" HARK_PARITY_ENGINE="$engine" WINTER_ONLINE=true "$@" bash v2-runtime/ci/hark-candidate-live-oci-r6.sh 600 "$RUNNER_TEMP/v2-online-harness/$script" >"$log" 2>&1 || rc=$?
+  python3 "$GITHUB_WORKSPACE/v2-proof/harness/hark-emit-recovery4-proof.py" "$log" 2>/dev/null || true
+  if [[ "$stage" == route ]]; then
+    python3 v2-runtime/ci/hark-paper-route-r3-receipt.py "$log" "$engine" "$rc" || rc=1
+  fi
+  printf 'HARK_V2_LIVE phase=%s engine=%s exit=%s\n' "$stage" "$engine" "$rc"
+  if [[ "$stage" == notices && "$engine" == chromium ]]; then
+    python3 v2-runtime/ci/hark-demo-touch-proof-r4.py "$log" "$rc" || rc=1
+  fi
+  return "$rc"
+}
+for engine in chromium webkit; do
+  run "$engine" latency smoke-hark-notice-route.cjs HARK_ROUTE_LATENCY_ONLY=1
+  run "$engine" route smoke-hark-notice-route.cjs
+  run "$engine" notices smoke-hark-real-announcement-recovery4.cjs
+done
+
