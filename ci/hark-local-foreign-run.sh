@@ -8,7 +8,7 @@ shadow=$(mktemp -d "$t/hark-local-foreign.XXXXXXXX");name=hark-local-foreign-$GI
 rp=
 cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; if [[ -n "$rp" ]];then kill -TERM "$rp" 2>/dev/null || true;wait "$rp" 2>/dev/null || true;fi;[[ "$shadow" == "$t"/hark-local-foreign.* && ! -L "$shadow" ]] && rm -rf -- "$shadow"; }
 trap cleanup EXIT
-mkdir -m 700 "$shadow/in" "$shadow/out" "$shadow/out/ez-faq-playwright" "$shadow/out/ez-faq-playwright/node_modules" "$shadow/auth"
+mkdir -m 700 "$shadow/in" "$shadow/in/node_modules" "$shadow/out" "$shadow/out/ez-faq-playwright" "$shadow/out/ez-faq-playwright/node_modules" "$shadow/auth"
 in="$shadow/in";out="$shadow/out"
 for f in hark-candidate-net.cjs hark-candidate-connect-relay.py hark-candidate-browser-adapt.py hark-static-online-open-diagnostic-r3.cjs hark-snow-static-online-atomic-witness-r3.cjs hark-combined-cold-diagnostics-r2.py hark-static-profile-r6-adapter.py;do
  before=$(git -C "$w/v2-control" rev-parse "HEAD^:ci/$f");[[ "$before" == "$(git -C "$w/v2-control" hash-object "$ctl/$f")" ]]
@@ -40,8 +40,15 @@ for i in {1..50};do [[ -S "$shadow/auth/relay-chromium.sock" ]] && break;kill -0
 image='mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2'
 [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]]
 nodebin=$(readlink -f "$(command -v node)");[[ "$("$nodebin" --version)" == v22.24.0 ]]
+# Existing R9 nested bind setup: precreate child mountpoint inside read-only parent.
+for p in "$in/node_modules" "$out/ez-faq-playwright/node_modules";do
+ [[ -d "$p" && ! -L "$p" && "$(stat -c %a "$p")" == 700 && -z "$(find "$p" -mindepth 1 -maxdepth 1 -print -quit)" ]]
+done
+[[ -f "$out/notice-deploy-workflow.yml" && ! -L "$out/notice-deploy-workflow.yml" && ! -s "$out/notice-deploy-workflow.yml" ]]
+[[ -d /tmp/pw-hark-e2e/node_modules && -d "$shadow/wire" && -S "$shadow/auth/relay-chromium.sock" ]]
+printf 'HARK_LOCAL_FOREIGN_DOCKER_PREFLIGHT nested_mountpoints=3 existing=1 readonly_parent_ready=1 netlog_tmpfs_owner=runner\n'
 rc=0
-timeout --signal=TERM --kill-after=2 90 docker run --rm --name "$name" --log-driver none --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --tmpfs /hark-netlog:rw,nosuid,nodev,noexec,mode=1777,size=16m --network none --workdir /hark-in \
+timeout --signal=TERM --kill-after=2 90 docker run --rm --name "$name" --log-driver none --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --tmpfs /hark-netlog:rw,nosuid,nodev,noexec,mode=0700,uid=$(id -u),gid=$(id -g),size=16m --network none --workdir /hark-in \
  --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GITHUB_ACTIONS=true --env CI=true --env RUNNER_ENVIRONMENT=github-hosted --env GITHUB_WORKSPACE=/hark-in --env RUNNER_TEMP=/hark-out --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
  --env "HARK_OIDC_EXPIRES_UTC_MS=$expiry" --env NOTICE_ONLINE=1 --env "NOTICE_BASE_URL=https://$host" --env NOTICE_DEPLOY_WORKFLOW=/hark-in/fixture-codec.yml --env HARK_STATIC_ARM=320-light --env HARK_PARITY_ENGINE=chromium \
  --mount "type=bind,src=$in,dst=/hark-in,readonly" --mount "type=bind,src=$out,dst=/hark-out" --mount "type=bind,src=$shadow/wire,dst=/hark-dist,readonly" --mount "type=bind,src=$nodebin,dst=/hark/node,readonly" \

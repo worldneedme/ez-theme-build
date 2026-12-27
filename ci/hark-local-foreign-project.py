@@ -3,6 +3,27 @@ import json,sys,re
 from collections import Counter
 p,q=map(Path,sys.argv[1:3]);rc=int(sys.argv[3]);assert 0<=rc<=255
 for f in (p,q):assert f.is_file() and not f.is_symlink() and f.stat().st_size<=16*1024*1024
+# Classify local Docker startup error without emitting raw stderr, arguments, paths or values.
+if rc in (125,126,127,124,137):
+ b=p.read_bytes().lower()
+ has=lambda *xs:any(x.encode() in b for x in xs)
+ if rc==125:
+  flags={
+   'readonly_nested_mount':has('read-only file system','read-only filesystem') and has('mount','mkdir'),
+   'missing_mount_source':has('bind source path does not exist','invalid mount config') and has('source','not exist'),
+   'tmpfs_config':has('tmpfs') and has('invalid','mount failed','operation not permitted'),
+   'mount_target_type':has('not a directory','are you trying to mount a directory onto a file','mount target'),
+   'permission':has('permission denied','operation not permitted'),
+   'runtime_init':has('oci runtime create failed','failed to create shim task','error during container init','runc create failed'),
+   'entrypoint':has('executable file not found','exec format error','no such file or directory') and has('exec','entrypoint'),
+   'daemon':has('cannot connect to the docker daemon','error during connect'),
+   'name_conflict':has('container name') and has('already in use','conflict')
+  }
+  classification=next((k for k,v in flags.items() if v),'unclassified_125')
+ elif rc==126:flags={};classification='entrypoint_not_invokable'
+ elif rc==127:flags={};classification='entrypoint_not_found'
+ else:flags={};classification='timeout_or_killed'
+ print('HARK_LOCAL_FOREIGN_DOCKER_FAILURE '+json.dumps({'rc':rc,'classification':classification,'flags':flags,'raw_export':0},separators=(',',':')))
 def rows(f,tag):return [json.loads(l[len(tag)+1:]) for l in f.read_text().splitlines() if l.startswith(tag+' ')]
 def numeric(x):assert type(x) is int and x>=0;return x
 def counters(d,pat):
