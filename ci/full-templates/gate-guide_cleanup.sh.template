@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash ci/hark-notice-guide-accent-oci-r2.sh cleanup
+rm -rf -- "$RUNNER_TEMP/hark-notice-ink-evidence"

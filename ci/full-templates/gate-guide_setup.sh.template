@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash ci/hark-notice-guide-accent-oci-r2.sh setup

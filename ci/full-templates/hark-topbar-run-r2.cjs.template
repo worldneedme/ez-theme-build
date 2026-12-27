@@ -29,7 +29,7 @@ const demourl = 'https://@@PREVIOUS_HOST@@';
 // smoke harness, not deployment secrets or real credentials. Never emit it.
 const workflow = fs.readFileSync(path.join(runner, 'notice-deploy-workflow.yml'), 'utf8');
 assert.equal(crypto.createHash('sha256').update(workflow).digest('hex'),
-  '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3', 'fixed DEMO fixture transport source');
+  '@@HISTORICAL_FIXTURE_SHA256@@', 'fixed DEMO fixture transport source');
 const codec = workflow.match(/const EZ_KEY = Buffer\.from\('([^']+)', '([^']+)'\);/);
 assert(codec, 'expected existing browser codec declaration');
 const key = Buffer.from(codec[1], codec[2]);
@@ -379,6 +379,6 @@ function compare(a,b,phase,inset){
  assert.equal(rows.length,40);assert.equal(rows.filter(x=>x.inset!==null).length,24);
  const names=[];for(const engine of ['chromium','webkit'])for(const [w,h,inset] of defs)for(const theme of themes)for(const phase of phases)for(const side of ['before','after','comparison','closeup'])names.push(nameOf(engine,w,h,inset,theme,phase)+'-'+side+'.png');
  assert.deepEqual(fs.readdirSync(OUT).sort(),names.sort());
- fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,candidate,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:6,oldStripeCases:8,forcedIOSRows:24,normalRows:16,toastDetachedCases:80,deployed:false,production:false},null,2)+'\n',{mode:0o600});
+ fs.writeFileSync(path.join(OUT,'receipt.json'),JSON.stringify({source,candidate,rows,screenshots:names.length,synthetic:true,sourceDiffPaths:7,oldStripeCases:8,forcedIOSRows:24,normalRows:16,toastDetachedCases:80,deployed:false,production:false},null,2)+'\n',{mode:0o600});
  console.log('HARK_TOPBAR_PREVIEW rows=40 screenshots=160 oldStripe=8 clean_capture=80 forced_ios=24 normal=16 synthetic_data=1 deployed=0 production=0');
 })().catch(e=>{console.error('HARK_TOPBAR_BLOCKED '+stage+' '+(e?.name||'error')+' '+JSON.stringify(where)+' '+(/^(?:candidate |missing sampled safety row|forced band too sparsely sampled|missing parsed iOS|all top declarations)/.test(String(e?.message||''))?String(e.message).split('\n')[0].slice(0,160):'assertion-or-runtime'));process.exitCode=1;});

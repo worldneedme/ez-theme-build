@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+fail(){ printf 'HARK_NOTICE_BUILD result=fail stage=%s\n' "$1"; exit 1; }
+w="$GITHUB_WORKSPACE"; t="$RUNNER_TEMP"; src="$w/.ez-period-source"; cand="$w/.ez-demo-candidate"; historic="$w/.ez-period-historic"
+[[ "$(git -C "$src" rev-parse HEAD)" == @@SNOW_BASELINE_DIST@@ ]] || fail accepted_dist_ref
+[[ "$(git -C "$historic" rev-parse HEAD)" == @@HISTORICAL_FIXTURE@@ ]] || fail historic
+for x in "$src" "$cand" "$historic"; do
+ [[ -z "$(git -C "$x" status --porcelain)" ]] || fail dirty_source
+ if git -C "$x" config --local --get core.sshCommand >/dev/null 2>&1 ||
+    git -C "$x" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then fail auth_persistence; fi
+done
+f="$historic/harness/notice-fixture.readonly"
+[[ -f "$f" && ! -L "$f" ]] || fail fixture
+printf '%s  %s\n' @@HISTORICAL_FIXTURE_SHA256@@ "$f"|sha256sum --strict --status -c || fail fixture_hash
+install -m 600 -T "$f" "$t/notice-deploy-workflow.yml"
+[[ "$(node --version)" = v20.20.2 && "$(npm --version)" = 10.8.2 ]] || fail toolchain
+cd "$src"
+[[ "$(cat dist/SOURCE_COMMIT)" == @@SNOW_COMPARE_SOURCE@@ ]] || fail accepted_dist_source
+[[ "$(cat dist/BUILD_RUN_ID)" == 51589450251 ]] || fail accepted_dist_run
+grep -Fx 'run=51589450251' INFO.txt >/dev/null || fail accepted_info_run
+grep -Fx 'source_commit=@@SNOW_COMPARE_SOURCE@@' INFO.txt >/dev/null || fail accepted_info_source
+grep -Fx 'full_run=51583493218' INFO.txt >/dev/null || fail accepted_info_qa
+sha256sum --strict --status -c SHA256SUMS || fail accepted_archive_receipt
+cp -a -- dist "$t/shop-period-before"
+rm -f -- "$t/shop-period-before/BUILD_RUN_ID" "$t/shop-period-before/SOURCE_COMMIT" "$t/shop-period-before/SMOKE_RESULT.txt"
+python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$cand" > "$t/notice-demo-source-private.log" 2>&1 || fail source_scope
+cd "$cand"
+timeout 480 npm ci --ignore-scripts --no-audit --no-fund >"$t/period-candidate-npm-private.log" 2>&1 || fail candidate_npm
+timeout 420 npm run build -- --outDir "$t/shop-period-after" >"$t/period-after-private.log" 2>&1 || fail after
+python3 - "$t/shop-period-before" "$t/shop-period-after" <<'PY'
+from pathlib import Path
+from collections import Counter
+import hashlib,re,sys,os,json
+def files(root):
+ root=Path(root);assert root.is_dir() and not root.is_symlink()
+ e=list(root.rglob('*'));assert not any(x.is_symlink() or not(x.is_dir() or x.is_file()) for x in e)
+ return {x.relative_to(root).as_posix():hashlib.file_digest(x.open('rb'),'sha256').hexdigest() for x in e if x.is_file()}
+a,b=map(files,sys.argv[1:])
+def identity(k):
+ m=re.fullmatch(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)',k)
+ return ('compiled',m[1],m[2]) if m else ('stable',k)
+assert len(a)==len(b)==413 and Counter(map(identity,a))==Counter(map(identity,b))
+assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k not in { 'index.html','seasonal-pointer-20261210-demo-overlap-r7.js','landing01.html' })
+# Exactly two copied holiday assets may change; bind both to the candidate Git blobs.
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'@@BLOB_POINTER@@','landing01.html':'@@BLOB_LANDING@@'}.items():
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
+for name in ('landing01.html','index.html'):
+ raw=(Path(sys.argv[2])/name).read_bytes()
+ assert b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230' in raw
+
+assert any(k.startswith('static/js/Dashboard.') for k in a) and any(k.startswith('static/js/Dashboard.') for k in b)
+assert a['index.html']!=b['index.html'] or set(a)!=set(b)
+def wire(vals,root):
+ exclude={'theme/Wxqq123/password.php','Wxqq123/pass.php'}
+ archives=('.zip','.rar','.7z','.tar.gz')
+ rows=[]
+ for name,digest in sorted(vals.items()):
+  bn=Path(name).name.lower()
+  assert bn!='.env' and not bn.startswith('.env.')
+  assert not bn.endswith('.php') or name in exclude
+  if name in exclude or name.lower().endswith(archives):continue
+  rows.append([name,digest,(Path(root)/name).stat().st_size])
+ assert len(rows)==409
+ return hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii')).hexdigest()
+for name,vals,root in [('before',a,sys.argv[1]),('after',b,sys.argv[2])]:
+ wd=wire(vals,root)
+ digest=hashlib.sha256(''.join(v+'  ./'+k+'\n' for k,v in sorted(vals.items())).encode()).hexdigest()
+ if name=='before':
+  print('HARK_NOTICE_DEMO_BASELINE '+digest+' '+vals['index.html']+' wire='+wd)
+  assert wd=='@@SNOW_COMPARE_WIRE@@'
+  assert digest=='@@SNOW_COMPARE_MANIFEST@@'
+  assert vals['index.html']=='@@SNOW_COMPARE_INDEX@@'
+ else:
+  print('HARK_NOTICE_DEMO_MANIFEST '+digest+' '+vals['index.html']+' wire='+wd)
+  assert (digest,vals['index.html'],wd)==('@@CANDIDATE_MANIFEST@@','@@CANDIDATE_INDEX@@','@@CANDIDATE_WIRE@@') and digest!='@@BASELINE_MANIFEST@@'
+  with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+digest+'\nindex='+vals['index.html']+'\nwire='+wd+'\n')
+print('HARK_NOTICE_BUILD result=pass both=413 source_diff_paths=7 combined_scope=1 prior_notice_readability_preserved=1 lifecycle=1 immutable_authored=1 stable_assets_match=1 production=0')
+PY

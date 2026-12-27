@@ -17,7 +17,7 @@ done
 python3 "$w/ci/hark-geometry-prior-proof.py" "$old" "$w/.geom-proof/FILE_SHA256SUMS" stamped
 f="$historic/harness/notice-fixture.readonly"
 [[ -f "$f" && ! -L "$f" ]] || fail fixture
-printf '%s  %s\n' 1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3 "$f"|sha256sum --strict --status -c || fail fixture_hash
+printf '%s  %s\n' @@HISTORICAL_FIXTURE_SHA256@@ "$f"|sha256sum --strict --status -c || fail fixture_hash
 install -m 600 -T "$f" "$t/notice-deploy-workflow.yml"
 [[ "$(node --version)" = v20.20.2 && "$(npm --version)" = 10.8.2 ]] || fail toolchain
 python3 "$w/ci/hark-verify-demo-notice-source-snow-b-r4.py" "$candidate" > "$t/period-source-scope-private.log" 2>&1 || fail scope
@@ -43,7 +43,7 @@ def identity(k):
 assert len(a)==len(b)==413 and Counter(map(identity,a))==Counter(map(identity,b))
 assert all(a[k]==b[k] for k in a if identity(k)[0]=='stable' and k != 'index.html')
 # Prior30b4 already has the exact holiday assets, now both must be unchanged and Git-pinned.
-for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'81aa976bd446cfa91efe5fa87a3d2b5543ce89e4','landing01.html':'d5a9befcad13eff43c6b67dfe19bc301e12e7048'}.items():
+for name,expected in {'seasonal-pointer-20261210-demo-overlap-r7.js':'@@BLOB_POINTER@@','landing01.html':'@@BLOB_LANDING@@'}.items():
  raw=(Path(sys.argv[2])/name).read_bytes()
  assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()==expected
 for name in ('landing01.html','index.html'):
@@ -70,7 +70,7 @@ assert (am,a['index.html'],aw)==('@@GEOMETRY_OLD_MANIFEST@@','@@GEOMETRY_OLD_IND
 assert bm!=am and (bm,b['index.html'],bw)==('@@CANDIDATE_MANIFEST@@','@@CANDIDATE_INDEX@@','@@CANDIDATE_WIRE@@')
 with open(os.environ['GITHUB_OUTPUT'],'a') as out: out.write('manifest='+bm+'\nindex='+b['index.html']+'\nwire='+bw+'\n')
 print('HARK_GEOMETRY_SINGLE_MANIFEST '+bm+' index='+b['index.html']+' wire='+bw)
-print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths=6 exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
+print('HARK_GEOMETRY_SINGLE_BUILD result=pass sealed_prior=413 candidate=413 builds=1 source_diff_paths=7 exact_candidate=1 immutable_authored=1 stable_assets_match=1 production=0')
 PY
 
 python3 - "$w/ci/hark-doc-carousel-fixture-r4.json" "$old" "$t/shop-period-after" <<'PY'

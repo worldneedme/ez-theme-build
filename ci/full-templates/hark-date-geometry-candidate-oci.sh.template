@@ -21,13 +21,12 @@ done
 python3 ci/hark-geometry-prior-proof.py "$old" "$w/.geom-proof/FILE_SHA256SUMS" stamped
 [[ -d "$after" && ! -L "$after" && "$after" != *,* ]]
 python3 ci/hark-date-geometry-candidate-proof.py "$after" "$HARK_GEOMETRY_CANDIDATE_MANIFEST" "$HARK_GEOMETRY_CANDIDATE_INDEX" "$HARK_GEOMETRY_CANDIDATE_WIRE"
-printf '%s  %s\n' '28039560bd336f03181d22d8a667edbdbe6ab4af329462efc47822d6cf75a614' ci/hark-geometry-prefix.cjs '53da446fea0f16c3158d75b46cbe3285c122281b9456d3f09b26e4d3c9b1e55a' ci/hark-geometry-witness.cjs '1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3' "$fixture" | sha256sum --strict --status -c
+printf '%s  %s\n' '28039560bd336f03181d22d8a667edbdbe6ab4af329462efc47822d6cf75a614' ci/hark-geometry-prefix.cjs '53da446fea0f16c3158d75b46cbe3285c122281b9456d3f09b26e4d3c9b1e55a' ci/hark-geometry-witness.cjs '@@HISTORICAL_FIXTURE_SHA256@@' "$fixture" | sha256sum --strict --status -c
 work=$(mktemp -d "$t/hark-geometry-regression.XXXXXXXX")
 cleanup(){ [[ "$work" == "$t"/hark-geometry-regression.* && ! -L "$work" ]] && rm -rf -- "$work"; }
 trap cleanup EXIT
 cat ci/hark-geometry-prefix.cjs ci/hark-geometry-witness.cjs >"$work/runner.cjs"
 python3 ci/hark-geometry-regression-adapt.py "$work/runner.cjs" ci/hark-geometry-regression-tail-webkit-split.cjs
-python3 ci/hark-full-geometry-passive-r3.py "$work/runner.cjs" "$HARK_GEOMETRY_ENGINE" "$HARK_GEOMETRY_LANE" "$HARK_GEOMETRY_MODE"
 node --check "$work/runner.cjs"
 failed=0;arms=0
 mode="$HARK_GEOMETRY_MODE"; lane="$HARK_GEOMETRY_LANE"
@@ -42,16 +41,23 @@ mode="$HARK_GEOMETRY_MODE"; lane="$HARK_GEOMETRY_LANE"
     timeout --signal=TERM --kill-after=2s 92 python3 ci/hark-host-quiescence.py "$lane" "$mode"
   fi
   python3 ci/hark-geometry-host-snapshot.py before-container
-  timeout --signal=TERM --kill-after=5s 100 docker run --rm --name "$name" --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none --workdir /hark-run \
+  # Optional read-only host/cgroup telemetry. Never gate browser or receipt on it.
+  cid="$work/container.cid"; stop_observer="$work/observer.stop"; observer_raw="$work/observer.raw"
+  python3 ci/hark-full-aggregate-observer.py "$cid" "$stop_observer" >"$observer_raw" 2>/dev/null &
+  observer_pid=$!
+  timeout --signal=TERM --kill-after=5s 100 docker run --cidfile "$cid" --rm --name "$name" --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none --workdir /hark-run \
    --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env CI=true --env GITHUB_ACTIONS=true --env RUNNER_TEMP=/hark-run --env NOTICE_ONLINE=0 --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
    --env "HARK_PARITY_ENGINE=$HARK_GEOMETRY_ENGINE" --env "HARK_GEOMETRY_LANE=$lane" --env "HARK_GEOMETRY_MODE=$mode" --env "HARK_GEOMETRY_INDEX=$index" \
    --mount "type=bind,src=$io,dst=/hark-run,readonly" --mount "type=bind,src=$dist,dst=/hark-run/dist,readonly" --mount "type=bind,src=$pkg,dst=/hark-run/ez-faq-playwright,readonly" \
    --mount "type=bind,src=$work/runner.cjs,dst=/hark-run/runner.cjs,readonly" --mount "type=bind,src=$fixture,dst=/hark-run/notice-deploy-workflow.yml,readonly" --mount "type=bind,src=$nodebin,dst=/hark/node,readonly" \
    --entrypoint /usr/bin/timeout "$image" --signal=KILL 95 /hark/node /hark-run/runner.cjs >"$raw" 2>&1 || rc=$?
+  : >"$stop_observer"
   docker rm -f "$name" >/dev/null 2>&1 || true
+  # Observer is bounded and finishes after this signal; do not change native rc.
+  wait "$observer_pid" || true
+  if [[ -f "$observer_raw" && ! -L "$observer_raw" && "$(stat -c %s "$observer_raw")" -le 2097152 ]];then cat "$observer_raw";else printf 'HARK_FULL_AGGREGATE_UNAVAILABLE observational_only=1\n';fi
   python3 ci/hark-geometry-host-snapshot.py after-container
   python3 ci/hark-geometry-regression-receipt-webkit-split.py "$raw" "$HARK_GEOMETRY_ENGINE" "$lane" "$mode" "$rc" || { rc=79; printf 'HARK_GEOMETRY_RECEIPT_FAILURE engine=%s lane=%s mode=%s rc=79\n' "$HARK_GEOMETRY_ENGINE" "$lane" "$mode"; }
-  python3 ci/hark-full-targeted-project-r3.py "$raw" "$HARK_FULL_LANE" || printf 'HARK_TARGETED_DIAGNOSTIC_PROJECTION_REJECTED release_eligible=0\n'
   rm -rf -- "$io";rm -f -- "$raw";arms=$((arms+1));if ((rc));then failed=$((failed+1));fi
 
 printf 'HARK_GEOMETRY_REGRESSION_SPLIT_SUMMARY engine=%s lane=%s mode=%s arms=%s failures=%s exact_index=%s candidate_source=@@CANDIDATE_SOURCE@@ old_negative_runtime=0 prior_static_reference=@@GEOMETRY_OLD_SOURCE_SHORT@@ native_transition=1 source_unmodified=1 release_eligible=0 deployment=0 production=0\n' "$HARK_GEOMETRY_ENGINE" "$lane" "$mode" "$arms" "$failed" "$HARK_GEOMETRY_CANDIDATE_INDEX"

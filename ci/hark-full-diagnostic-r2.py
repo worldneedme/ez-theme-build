@@ -4,7 +4,7 @@ ENG={"chromium","webkit"};MODES={"normal","cold-reduced"};ROLES={"old","candidat
 STAGES={"admission","launch","sterile-global","sterile-profile","open","cold","controlled","diagnostic-cold-failed","route-reentry","listener-lifecycle"}
 EVENTS={"transitionrun","transitionstart","transitionend","transitioncancel"}
 REASONS={"route-or-search","foreground-lost","duplicate-active-sleigh","live-toggle-node-changed","missing-original-shadow","art-violated-static-contract-during-entry","art-drift-during-entry","live-toggle-inactive-or-card-unready","deadline","frame-deadline","parse","other"}
-RESULTS={"aligned","observed_stale_recovered","observed_stale_deadline","deadline","setup_deadline","bad_transition_start","identity_or_art","missing_real_cancel","missing_real_end"}
+RESULTS={"old_defect_not_reproduced","old_transient_stale_recovered","aligned","observed_stale_recovered","observed_stale_deadline","deadline","setup_deadline","bad_transition_start","identity_or_art","missing_real_cancel","missing_real_end"}
 PHASES={"latency","route","notices","eight_width","calendar","micro","header_seam","static_sleigh_pose"}
 def req(x):
  if not x:raise ValueError("projection")
@@ -82,7 +82,7 @@ def geometry(line,q,lane):
     if k in d:a[k]=count(d[k])
    if "firstReady" in d:a["firstReady"]=optional(d["firstReady"],num)
    ev=d["events"];req(type(ev) is list and len(ev)<=128)
-   a["events"]=[{"kind":enum(z["kind"],EVENTS),"ms":num(z["ms"]),"elapsed":num(z["elapsed"])} for z in ev]
+   a["events"]=[{"kind":enum(z["kind"],EVENTS),"ms":num(z["ms"]),"elapsed":num(z["elapsed"]),**({"trusted":flag(z["trusted"])} if "trusted" in z else {})} for z in ev]
   elif p=="diagnostic-only":a.update(coldPassed=flag(d["coldPassed"]),controlled=bit(d["controlled"]),releaseEligible=flag(d["releaseEligible"]))
   elif p=="cleanup-reentry":a.update(fields(d,("oldDetached","newCard"),flag))
   elif p=="listener-lifecycle":
@@ -92,6 +92,7 @@ def geometry(line,q,lane):
    a["pairs"]=[{"active":flag(z["active"]),"delta":arr(z["delta"],3)} for z in pairs]
   elif p=="arm-pass":
    a.update(fields(d,("negative","routeReentry","coldPassed","oldKnownNegativeCold"),flag));a.update(fields(d,("controlled","gateMs","consecutive","tolerance"),num))
+   if r=="old":a.update(oldOutcome=enum(d["oldOutcome"],{"reproduced","not_reproduced","transient_stale_recovered"}),oldColdOutcome=enum(d["oldColdOutcome"],{"strict_pass","known_stale","deadline_failed"}),oldControlledKind=enum(d["oldControlledKind"],RESULTS))
   append(q,"geometry",a,40);return True
  if line.startswith("HARK_GEOMETRY_CONTROL result=fail"):
   x=re.fullmatch(r"HARK_GEOMETRY_CONTROL result=fail stage=([a-z-]+) kind=(cold|assertion|other)",line);req(x)
@@ -135,6 +136,9 @@ def route(line,q,lane):
  if line.startswith("HARK_THEME_ROUTE_DIAG_CLOCK "):
   d=payload(line);req(d["lane"]=="candidate")
   append(q,"theme_clock",{"profile":profile(d["profile"]),**fields(d,("ordinalExact","complete"),flag),**fields(d,("startBackward","intervalInvalid","maxDepth"),count)},8);return True
+ if line.startswith("HARK_THEME_LOGICAL_ORDER "):
+  d=payload(line);req(d["lane"]=="candidate");a={"profile":profile(d["profile"]),**fields(d,("logicalExact","browserClockAnomalyObserved"),flag),**fields(d,("rawStartBackward","rawEndToNextReversals","rawIntervalInvalid"),count),"rawMaxBackwardMs":num(d["rawMaxBackwardMs"])}
+  append(q,"theme_logical_order",a,8);return True
  if line.startswith("HARK_THEME_ROUTE_DIAG_ROW "):
   d=payload(line);req(d["lane"]=="candidate");p=profile(d["profile"]);key=str(p["round"])+("-mobile" if p["mobile"] else "-desktop");k=enum(d["kind"],{"before","input","input-microtask","mutation","final"})
   a={"ordinal":count(d["ordinal"]),"depth":count(d["depth"]),"kind":k,"complete":flag(d["complete"]),"ms":optional(d["ms"],num),"msAfter":optional(d["msAfter"],num)}

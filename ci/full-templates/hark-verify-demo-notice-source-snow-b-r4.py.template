@@ -1,0 +1,39 @@
+import subprocess,sys
+from pathlib import Path
+src=Path(sys.argv[1])
+def git(*a): return subprocess.check_output(['git','-C',src,*a])
+base='@@PREVIOUS_SOURCE@@'
+candidate='@@CANDIDATE_SOURCE@@'
+assert git('rev-parse','HEAD').decode().strip()==candidate
+prior='@@PRIOR_FULL_SOURCE@@'
+assert git('rev-list','--parents','-1','HEAD').decode().strip()==candidate+' '+prior
+assert git('diff-tree','--no-commit-id','--name-status','--no-renames','-r',prior,candidate).decode().splitlines()==['M\tsrc/views/dashboard/Dashboard.vue']
+assert git('rev-parse',prior+':src/views/dashboard/Dashboard.vue').decode().strip()=='@@BASE_BLOB_DASHBOARD@@'
+assert git('rev-list','--parents','-1',prior).decode().strip()==prior+' @@GEOMETRY_OLD_SOURCE@@'
+assert git('rev-list','--parents','-1','@@GEOMETRY_OLD_SOURCE@@').decode().strip()=='@@GEOMETRY_OLD_SOURCE@@ @@COMBINED_BASE_SOURCE@@'
+assert git('rev-list','--parents','-1','@@COMBINED_BASE_SOURCE@@').decode().strip()=='@@COMBINED_BASE_SOURCE@@ '+base
+assert git('diff-tree','--no-commit-id','--name-only','--no-renames','-r','@@GEOMETRY_OLD_SOURCE@@',prior).decode().splitlines()==['src/components/common/WinterCardSnow.vue']
+assert git('rev-parse','@@GEOMETRY_OLD_SOURCE@@:src/components/common/WinterCardSnow.vue').decode().strip()=='@@GEOMETRY_OLD_WINTER_BLOB@@'
+assert not git('status','--porcelain=v1','--untracked-files=all')
+expected={
+ 'src/views/layout/MainBoard.vue':('@@BASE_BLOB_TOPBAR@@','@@BLOB_TOPBAR@@'),
+ 'src/views/docs/DocDetail.vue':('@@BASE_BLOB_CAROUSEL@@','@@BLOB_CAROUSEL@@'),
+ 'src/components/common/WinterCardSnow.vue':('@@BASE_BLOB_GEOMETRY_CALENDAR@@','@@BLOB_GEOMETRY_CALENDAR@@'),
+ 'public/seasonal-pointer-20261210-demo-overlap-r7.js':('@@BASE_BLOB_POINTER@@','@@BLOB_POINTER@@'),
+ 'index.html':('@@BASE_BLOB_ENTRY@@','@@BLOB_ENTRY@@'),
+ 'public/landing01.html':('@@BASE_BLOB_LANDING@@','@@BLOB_LANDING@@'),
+ 'src/views/dashboard/Dashboard.vue':('@@BASE_BLOB_DASHBOARD@@','@@BLOB_DASHBOARD@@')}
+rows=git('diff-tree','--raw','--no-abbrev','--no-renames','-r','-z',base,candidate).split(b'\x00')
+assert rows[-1]==b'' and len(rows)==15
+seen=set()
+for a,p in zip(rows[:-1:2],rows[1:-1:2]):
+ path=p.decode();m,n,b,c,status=a.decode().split()
+ assert (m,n,status)==(':100644','100644','M') and path in expected and (b,c)==expected[path] and path not in seen
+ assert git('hash-object',path).decode().strip()==c
+ seen.add(path)
+assert seen==set(expected)
+for path in ('.env.production','src/config/index.js','src/utils/registrationPresentation.js','src/composables/useTheme.js','package.json','package-lock.json','vite.config.js','public/css/hark-ios-fade.css','src/views/shop/Shop.vue','.github','theme','server-only','src/assets/styles/components/_winter-snow.scss'):
+ assert git('rev-parse',base+':'+path)==git('rev-parse',candidate+':'+path)
+assert git('rev-parse',candidate+':src/utils/registrationPresentation.js').decode().strip()=='@@REGISTRATION_BLOB@@'
+assert git('rev-parse',candidate+':src/views/dashboard/Dashboard.vue').decode().strip()=='@@BLOB_DASHBOARD@@'
+print('HARK_DEMO_SOURCE base='+base+' candidate='+candidate+' changed=7 theme_snow_notice_shop_registration_exact=1')
