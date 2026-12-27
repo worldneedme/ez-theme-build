@@ -29,7 +29,9 @@ def geometry(line,q,lane):
  if line.startswith("HARK_GEOMETRY_REGRESSION "):
   d=payload(line);req((d["engine"],d["lane"],d["mode"])==(e,r,m))
   p=enum(d["phase"],{"stage","cold","seed","transition-frame","transition-result","diagnostic-only","route-reentry","cleanup-reentry","listener-lifecycle","lifecycle-reentry-1","lifecycle-reentry-2","arm-pass"});a={"phase":p,"engine":e,"lane":r,"mode":m}
-  if p=="stage":a.update(step=enum(d["step"],STAGES),state=enum(d["state"],{"begin","pass"}))
+  if p=="stage":
+   a.update(step=enum(d["step"],STAGES),state=enum(d["state"],{"begin","pass"}))
+   if "hostMonoNs" in d:req(type(d["hostMonoNs"]) is int and 0<=d["hostMonoNs"]<=10**18);a["host_mono_ns"]=d["hostMonoNs"]
   elif p in {"cold","route-reentry","lifecycle-reentry-1","lifecycle-reentry-2"}:
    passed=bit(d["passed"]);a["passed"]=passed
    if passed:

@@ -1,0 +1,210 @@
+"""Read-only fixed-cadence scheduler diagnostic on the current disposable runner."""
+from pathlib import Path
+import json,math,os,re,subprocess,sys,time
+ROLES=("web","network","gpu","browser","node","other")
+KINDS=("cpu","io","memory")
+MAX_SAMPLES=110;MAX_PROCESSES=64;MAX_TASKS=512
+class Unavailable(Exception):pass
+def need(x):
+ if not x:raise Unavailable()
+def intv(v):need(type(v) is int and 0<=v<=10**18);return v
+def val(v):need(type(v) in (int,float) and math.isfinite(v) and 0<=v<=10**18);return v
+def text(p,n=65536):
+ with p.open("r",encoding="ascii") as f:s=f.read(n+1)
+ need(len(s)<=n);return s
+def emit(tag,obj):print(tag+" "+json.dumps(obj,separators=(",",":"),allow_nan=False),flush=True)
+def pressure(p):
+ out={}
+ for line in text(p).splitlines():
+  k,*rest=line.split();need(k in ("some","full") and k not in out)
+  z=dict(x.split("=",1) for x in rest);need(set(z)=={"avg10","avg60","avg300","total"})
+  a=float(z["avg10"]);need(math.isfinite(a) and 0<=a<=100)
+  out[k]=(a,intv(int(z["total"])))
+ need("some" in out);return out
+def pressure_delta(cur,prev):
+ out={}
+ for k,(avg,total) in cur.items():
+  old=prev.get(k) if prev else None
+  need(old is None or total>=old[1]);out[k]={"avg10":avg,"delta_us":None if old is None else total-old[1]}
+ return out
+def cpu_stat(p):
+ wanted=("usage_usec","user_usec","system_usec","nr_periods","nr_throttled","throttled_usec")
+ z={k:intv(int(v)) for k,v in (l.split() for l in text(p).splitlines()) if k in wanted}
+ need(set(z)==set(wanted));return z
+def delta(cur,prev):
+ need(prev is None or set(cur)==set(prev))
+ return {k:None if prev is None else intv(v-prev[k]) for k,v in cur.items()}
+def host_snapshot():
+ raw=text(Path("/proc/stat"),1024*1024).splitlines();z=next(l.split()[1:] for l in raw if l.startswith("cpu "))
+ need(len(z)>=8)
+ ticks={k:intv(int(v)) for k,v in zip(("user","nice","system","idle","iowait","irq","softirq","steal"),z[:8])}
+ q={k:intv(int(v)) for k,v in (l.split() for l in raw if l.startswith(("procs_running ","procs_blocked ")))}
+ need(set(q)=={"procs_running","procs_blocked"})
+ pres={}
+ for k in KINDS:
+  try:pres[k]=pressure(Path("/proc/pressure")/k)
+  except (OSError,ValueError,Unavailable):pres[k]=None
+ return ticks,q,pres
+def identity(p):
+ # Numeric process/thread start time detects PID reuse; never output PID or path.
+ s=text(p/"stat",8192);a=s.rfind(")");need(a>=0);v=s[a+1:].split();need(len(v)>19);return intv(int(v[19]))
+def proc_role(p):
+ try:n=Path(os.readlink(p/"exe")).name
+ except OSError:return "other"
+ if n in ("WebKitWebProcess","WPEWebProcess"):return "web"
+ if n in ("WebKitNetworkProcess","WPENetworkProcess"):return "network"
+ if n in ("WebKitGPUProcess","WPEGPUProcess"):return "gpu"
+ if n in ("MiniBrowser","WPEMiniBrowser","PlaywrightWebKit"):return "browser"
+ if n=="node":return "node"
+ return "other"
+def members(cg,allow_empty=False):
+ pp=[int(x) for x in text(cg/"cgroup.procs").split()]
+ tt=[int(x) for x in text(cg/"cgroup.threads").split()]
+ need((allow_empty or bool(pp) and bool(tt)) and len(pp)<=MAX_PROCESSES and len(set(pp))==len(pp) and len(tt)<=MAX_TASKS and len(set(tt))==len(tt))
+ return set(pp),set(tt)
+def proc_snapshot(cg):
+ # Bracket direct container membership and each identity. Process/thread IDs are
+ # internal only; a disappearing or changed identity is never attributed.
+ pp,tt=members(cg);pending=[];skipped=0;seen=0
+ for pid in pp:
+  p=Path("/proc")/str(pid)
+  try:
+   start=identity(p);role=proc_role(p);tasks=list((p/"task").iterdir());need(len(tasks)<=MAX_TASKS)
+   local={}
+   for task in tasks:
+    seen+=1;need(seen<=MAX_TASKS)
+    try:
+     tid=int(task.name);need(tid in tt);ts=identity(task);z=text(task/"schedstat",256).split();need(len(z)==3);v=tuple(intv(int(x)) for x in z)
+     need(identity(task)==ts)
+     k=(pid,start,tid,ts);need(k not in local);local[k]=(role,pid==tid,v)
+    except (OSError,ValueError,Unavailable):skipped+=1
+   # Recheck process identity after all task stat reads.
+   if identity(p)!=start:skipped+=max(1,len(local));continue
+   pending.append((pid,start,role,local))
+  except (OSError,ValueError):skipped+=1
+ # Direct cgroup process and thread membership must bracket each accepted sample.
+ # New/exited/migrated members are diagnostic churn, never reassigned to another ID.
+ pp_after,tt_after=members(cg,allow_empty=True);out={};counts={r:{"processes":0,"threads":0,"main_threads":0} for r in ROLES}
+ for pid,start,role,local in pending:
+  try:need(pid in pp_after and identity(Path("/proc")/str(pid))==start)
+  except (OSError,ValueError,Unavailable):skipped+=max(1,len(local));continue
+  counts[role]["processes"]+=1
+  for k,v in local.items():
+   if k[2] not in tt_after:skipped+=1;continue
+   # The second task starttime and final direct scope check are necessary;
+   # no claim that membership could not briefly change between observations.
+   need(k not in out);out[k]=v;counts[role]["threads"]+=1;counts[role]["main_threads"]+=int(v[1])
+ return out,counts,skipped
+def proc_delta(cur,prev,counts):
+ out={r:{**counts[r],"paired":0,"paired_main":0,"new_threads":0,"exited_threads":0,"run_ns":0,"wait_ns":0,"slices":0,"main_run_ns":0,"main_wait_ns":0,"main_slices":0} for r in ROLES}
+ for k,(role,main,v) in cur.items():
+  q=out[role]
+  if k not in prev:q["new_threads"]+=1;continue
+  oldrole,oldmain,ov=prev[k];need((role,main)==(oldrole,oldmain))
+  ds=[intv(a-b) for a,b in zip(v,ov)]
+  q["paired"]+=1
+  for n,d in zip(("run_ns","wait_ns","slices"),ds):q[n]+=d
+  if main:
+   q["paired_main"]+=1
+   for n,d in zip(("main_run_ns","main_wait_ns","main_slices"),ds):q[n]+=d
+ for k,(role,_,__) in prev.items():
+  if k not in cur:out[role]["exited_threads"]+=1
+ return out
+def inspect(cidfile):
+ need(cidfile.is_file() and not cidfile.is_symlink());cid=text(cidfile,128).strip();need(re.fullmatch("[a-f0-9]{64}",cid))
+ q=subprocess.run(["docker","inspect","--format","{{.Id}} {{.State.Pid}} {{.State.Running}}",cid],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=.5,check=False)
+ if q.returncode!=0:return None
+ a=q.stdout.strip().split();need(len(a)==3 and a[0]==cid and re.fullmatch("[0-9]+",a[1]))
+ if a[2]!="true" or int(a[1])==0:return None
+ p=Path("/proc")/a[1];rows=text(p/"cgroup",8192).splitlines();need(len(rows)==1 and rows[0].startswith("0::/"))
+ rel=rows[0][3:];need(".." not in Path(rel).parts)
+ root=Path("/sys/fs/cgroup").resolve();c=(root/rel.lstrip("/")).resolve();need(c!=root and c.is_relative_to(root) and c.is_dir())
+ need(int(a[1]) in [int(x) for x in text(c/"cgroup.procs").split()])
+ return c
+def host_clock_ok():
+ # Runner-local clock only. Node hrtime has a separate unverified domain;
+ # compare in the same lane only when the formal bracket overlaps, never across runs.
+ q=time.get_clock_info('monotonic');return q.monotonic and q.implementation=='clock_gettime(CLOCK_MONOTONIC)'
+def watch(cidfile,stop,role):
+ need(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1")
+ need(role in ("date_reference","full_candidate") and os.environ.get("HARK_COLD_ROLE")==role and os.environ.get("GITHUB_JOB")==role)
+ need(cidfile.parent==stop.parent and cidfile.parent.name.startswith("hark-geometry-regression.") and not stop.exists() and host_clock_ok())
+ start=time.monotonic_ns();next_tick=start;prev_tick=None;seq=0;cg=None;host_prev=None;cg_prev=None;proc_prev={};active=0;web_paired=0;skipped=0;lost_slots=0;status="incomplete"
+ schedstats=False
+ try:
+  schedstats=text(Path("/proc/sys/kernel/sched_schedstats"),32).strip()=="1"
+  while seq<MAX_SAMPLES and not stop.exists() and time.monotonic_ns()-start<110*10**9:
+   now=time.monotonic_ns()
+   if now<next_tick:time.sleep((next_tick-now)/1e9)
+   if stop.exists():break
+   now=time.monotonic_ns();missed=max(0,(now-next_tick)//10**9);lost_slots+=missed;next_tick+=(missed+1)*10**9
+   ht,hq,hp=host_snapshot()
+   sample={"seq":seq,"role":role,"mono_ns":now,"elapsed_ms":round((now-start)/1e6,3),"interval_ms":None if prev_tick is None else round((now-prev_tick)/1e6,3),"missed_slots":missed,"host":{"runqueue":hq,"cpu_ticks_delta":delta(ht,None if host_prev is None else host_prev[0]),"pressure":{k:None if hp[k] is None else pressure_delta(hp[k],None if host_prev is None else host_prev[1][k]) for k in KINDS}},"container":None}
+   host_prev=(ht,hp);prev_tick=now
+   if cg is None and cidfile.exists():
+    try:cg=inspect(cidfile)
+    except (OSError,subprocess.TimeoutExpired):pass
+   if cg is not None and cg.is_dir():
+    try:
+     cs=cpu_stat(cg/"cpu.stat")
+     try:cp=pressure(cg/"cpu.pressure")
+     except (OSError,ValueError,Unavailable):cp=None
+     quota,period=text(cg/"cpu.max",128).split();need(quota=="max" or re.fullmatch("[0-9]+",quota))
+     cur,counts,miss=proc_snapshot(cg);pd=proc_delta(cur,proc_prev,counts)
+     sample["container"]={"cpu_delta":delta(cs,None if cg_prev is None else cg_prev[0]),"cpu_pressure":None if cp is None else pressure_delta(cp,None if cg_prev is None else cg_prev[1]),"quota_us":None if quota=="max" else intv(int(quota)),"period_us":intv(int(period)),"pids_current":intv(int(text(cg/"pids.current",128).strip())),"roles":pd,"skipped_proc_reads":miss}
+     skipped+=miss;active+=1;web_paired+=pd["web"]["paired_main"];cg_prev=(cs,cp);proc_prev=cur
+    except OSError:
+     # A dying container can disappear between reads. Never turn it into a clean sample.
+     skipped+=1;sample["container"]=None
+   emit("HARK_SCHED_SAMPLE",sample);seq+=1
+  status="complete" if stop.exists() and active>=2 and web_paired>=1 and schedstats and lost_slots==0 and skipped==0 else "incomplete"
+ except Exception:status="unsupported"
+ end=time.monotonic_ns()
+ emit("HARK_SCHED_STATUS",{"role":role,"result":status,"samples":seq,"active_samples":active,"web_paired_main":web_paired,"skipped_proc_reads":skipped,"missed_slots":lost_slots,"schedstats_enabled":schedstats,"start_ns":start,"end_ns":end,"host_clock_domain":"linux_clock_monotonic","node_clock_domain_verified":False,"diagnostic_only":1,"release_eligible":0})
+ return 0 if status=="complete" else 78
+def exact(d,keys):need(type(d) is dict and set(d)==set(keys.split()));return d
+def nullable(v,f):return None if v is None else f(v)
+def fixed_pressure(d):
+ need(type(d) is dict and "some" in d and set(d)<={"some","full"});out={}
+ for k,z in d.items():
+  exact(z,"avg10 delta_us");need(0<=val(z["avg10"])<=100);out[k]={"avg10":z["avg10"],"delta_us":nullable(z["delta_us"],intv)}
+ return out
+def map_counts(d,keys,fn=intv):exact(d," ".join(keys));return {k:fn(d[k]) for k in keys}
+def project(line,role):
+ tag,sep,raw=line.partition(" ")
+ if tag not in ("HARK_SCHED_SAMPLE","HARK_SCHED_STATUS"):return None
+ need(sep and len(raw)<=16384);x=json.loads(raw);need(x["role"]==role and role in ("date_reference","full_candidate"))
+ if tag=="HARK_SCHED_SAMPLE":
+  exact(x,"seq role mono_ns elapsed_ms interval_ms missed_slots host container");need(intv(x["seq"])<MAX_SAMPLES)
+  h=exact(x["host"],"runqueue cpu_ticks_delta pressure")
+  out={"seq":x["seq"],"role":role,"mono_ns":intv(x["mono_ns"]),"elapsed_ms":val(x["elapsed_ms"]),"interval_ms":nullable(x["interval_ms"],val),"missed_slots":intv(x["missed_slots"]),"host":{"runqueue":map_counts(h["runqueue"],("procs_running","procs_blocked")),"cpu_ticks_delta":map_counts(h["cpu_ticks_delta"],("user","nice","system","idle","iowait","irq","softirq","steal"),lambda v:nullable(v,intv)),"pressure":{k:nullable(exact(h["pressure"],"cpu io memory")[k],fixed_pressure) for k in KINDS}},"container":None}
+  if x["container"] is not None:
+   c=exact(x["container"],"cpu_delta cpu_pressure quota_us period_us pids_current roles skipped_proc_reads")
+   fields=("processes","threads","main_threads","paired","paired_main","new_threads","exited_threads","run_ns","wait_ns","slices","main_run_ns","main_wait_ns","main_slices")
+   out["container"]={"cpu_delta":map_counts(c["cpu_delta"],("usage_usec","user_usec","system_usec","nr_periods","nr_throttled","throttled_usec"),lambda v:nullable(v,intv)),"cpu_pressure":nullable(c["cpu_pressure"],fixed_pressure),"quota_us":nullable(c["quota_us"],intv),"period_us":intv(c["period_us"]),"pids_current":intv(c["pids_current"]),"roles":{r:map_counts(exact(c["roles"]," ".join(ROLES))[r],fields) for r in ROLES},"skipped_proc_reads":intv(c["skipped_proc_reads"])}
+  return out
+ exact(x,"role result samples active_samples web_paired_main skipped_proc_reads missed_slots schedstats_enabled start_ns end_ns host_clock_domain node_clock_domain_verified diagnostic_only release_eligible")
+ need(x["result"] in ("complete","incomplete","unsupported") and type(x["schedstats_enabled"]) is bool and x["diagnostic_only"]==1 and x["release_eligible"]==0 and x["host_clock_domain"]=="linux_clock_monotonic" and x["node_clock_domain_verified"] is False)
+ q={"role":role,"result":x["result"],"schedstats_enabled":x["schedstats_enabled"],"host_clock_domain":"linux_clock_monotonic","node_clock_domain_verified":False,"diagnostic_only":1,"release_eligible":0,**{k:intv(x[k]) for k in ("samples","active_samples","web_paired_main","skipped_proc_reads","missed_slots","start_ns","end_ns")}}
+ need(q["start_ns"]<=q["end_ns"] and q["active_samples"]<=q["samples"]<=MAX_SAMPLES)
+ if q["result"]=="complete":need(q["active_samples"]>=2 and q["web_paired_main"]>=1 and q["schedstats_enabled"] and q["missed_slots"]==0 and q["skipped_proc_reads"]==0)
+ return q
+def preflight(role):
+ need(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1")
+ need(role in ("date_reference","full_candidate") and os.environ.get("HARK_COLD_ROLE")==role and os.environ.get("GITHUB_JOB")==role)
+ cgroup=Path("/sys/fs/cgroup/cgroup.controllers").is_file();procfs=False;schedstats=False;flag_available=False;host_psi=False
+ try:
+  z=text(Path("/proc/self/schedstat"),256).split();need(len(z)==3 and all(intv(int(x))>=0 for x in z));_,__,hp=host_snapshot();host_psi=all(v is not None for v in hp.values());procfs=True
+ except Exception:pass
+ try:
+  raw=text(Path("/proc/sys/kernel/sched_schedstats"),32).strip();need(raw in ("0","1"));flag_available=True;schedstats=raw=="1"
+ except Exception:pass
+ clock=host_clock_ok();good=cgroup and procfs and schedstats and clock
+ reason="supported" if good else "cgroup_v2_unavailable" if not cgroup else "procfs_unavailable" if not procfs else "schedstat_flag_unavailable" if not flag_available else "schedstat_disabled" if not schedstats else "monotonic_clock_unavailable"
+ emit("HARK_SCHED_CAPABILITY",{"role":role,"cgroup_v2":cgroup,"procfs":procfs,"host_psi_available":host_psi,"schedstats_enabled":schedstats,"host_clock_monotonic":clock,"supported":good,"reason":reason,"diagnostic_only":1,"release_eligible":0})
+ return 0 if good else 78
+if __name__=="__main__":
+ try:
+  if len(sys.argv)==3 and sys.argv[1]=="--check":raise SystemExit(preflight(sys.argv[2]))
+  raise SystemExit(watch(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]))
+ except Exception:print("HARK_SCHED_OBSERVER_REJECTED diagnostic_only=1 release_eligible=0",flush=True);raise SystemExit(78)

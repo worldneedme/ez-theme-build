@@ -9,6 +9,7 @@ def once(a,b):
  s=s.replace(a,b,1)
 if (e,l)==('webkit','candidate'):
  # Store only passive native event observations; never touch product DOM/style/clock or add a frame.
+ once("const report=(phase,data)=>console.log('HARK_GEOMETRY_REGRESSION '+JSON.stringify({lane,engine:which,mode,phase,...data}));","const report=(phase,data)=>console.log('HARK_GEOMETRY_REGRESSION '+JSON.stringify({lane,engine:which,mode,phase,...data,...(phase==='stage'?{hostMonoNs:Number(process.hrtime.bigint())}:{})}));")
  once("  const page = await ctx.newPage();", """  await ctx.addInitScript(()=>{const rows=[];let lost=0;const events=['animationstart','animationend','animationcancel','transitionrun','transitionstart','transitionend','transitioncancel'];const handler=e=>{if(e.isTrusted!==true)return;const n=e.target;if(!(n instanceof Element))return;let kind=null;if(e.type.startsWith('animation')&&e.animationName==='cardFadeUp'&&n.matches('.dashboard-container .welcome-card'))kind='card-'+e.type;else if(e.type.startsWith('transition')&&e.propertyName==='transform'&&n.matches('.view-wrapper'))kind='wrapper-'+e.type;if(!kind)return;if(rows.length<128)rows.push({seq:rows.length,kind,ms:performance.now(),elapsed:e.elapsedTime});else lost++};for(const k of events)document.addEventListener(k,handler,{capture:true,passive:true});window.__harkColdNativeTiming=()=>({rows:rows.slice(),lost});});\n  const page = await ctx.newPage();""")
  once("  const page = await ctx.newPage();\n  let routeStage='goto';","""  const page = await ctx.newPage();
   const diagHostStart=process.hrtime.bigint(),diagHostRows=[];let diagHostLost=0;
@@ -20,8 +21,8 @@ if (e,l)==('webkit','candidate'):
  once("    await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});","    diagHostMark('goto-begin');await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});diagHostMark('goto-done');")
  once("    await page.locator('button[type=submit]').click();","    diagHostMark('login-click-begin');await page.locator('button[type=submit]').click();diagHostMark('login-click-done');")
  once("    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});","    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});diagHostMark('dashboard-route-done');")
- once("    return [ctx,page];","    diagHostMark('open-pass');page.__harkColdHostTiming=()=>({rows:diagHostRows.slice(),lost:diagHostLost});page.__harkColdHostMark=diagHostMark;return [ctx,page];")
- once("    const state=await page.evaluate(({base,fixtureEntrySearch})=>{","    diagHostMark('open-fail');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost}));const state=await page.evaluate(({base,fixtureEntrySearch})=>{")
+ once("    return [ctx,page];","    diagHostMark('open-pass');page.__harkColdHostTiming=()=>({rows:diagHostRows.slice(),lost:diagHostLost,origin_ns:Number(diagHostStart)});page.__harkColdHostMark=diagHostMark;return [ctx,page];")
+ once("    const state=await page.evaluate(({base,fixtureEntrySearch})=>{","    diagHostMark('open-fail');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost,origin_ns:Number(diagHostStart)}));const state=await page.evaluate(({base,fixtureEntrySearch})=>{")
  once("const runCold=async(p,phase)=>{\n   try {","const runCold=async(p,phase)=>{\n   try{if(phase==='cold')p.__harkColdHostMark?.('cold-begin');\n   try {")
  once("     throw Error('GEOMETRY_COLD_FAILED_'+phase);\n   }\n };","""     throw Error('GEOMETRY_COLD_FAILED_'+phase);
    }

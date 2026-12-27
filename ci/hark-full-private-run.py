@@ -4,6 +4,7 @@ import hashlib,json,os,re,runpy,stat,subprocess,sys,tempfile,signal,time
 HERE=Path(__file__).resolve().parent;S=runpy.run_path(str(HERE/"hark-full-scope.py"));req=S["req"]
 DIAG=runpy.run_path(str(HERE/"hark-full-diagnostic-r2.py"))["project"]
 DIAG3=runpy.run_path(str(HERE/"full-templates/hark-full-targeted-project-r3.py.template"))["project"]
+SCHED=runpy.run_path(str(HERE/"full-templates/hark-cold-scheduler-observer.py.template"))["project"]
 def write_output(k,v):
  req(k in ("seal","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
  with open(out,"a") as f:f.write(k+"="+v+"\n")
@@ -172,7 +173,7 @@ def project_static_line(line,result):
  return False
 
 def safe_diagnostics(raw,gate,lane):
- q={};invalid=0
+ q={};invalid=0;sched_seq=0;sched_status=0
  if not raw.is_file() or raw.is_symlink() or raw.stat().st_size>64*1024*1024:return
  try:
   with raw.open("r",encoding="utf-8",errors="replace") as f:
@@ -181,6 +182,14 @@ def safe_diagnostics(raw,gate,lane):
     if len(line)>65536:continue
     try:
      if line=="HARK_COLD_REFERENCE_SEAL exact=1 stamped=416 canonical=413 wire=409 release_eligible=0 production=0":q["reference_seal"]={"exact":1,"stamped":416,"canonical":413,"wire":409,"release_eligible":0};continue
+     if line.startswith(("HARK_SCHED_SAMPLE ","HARK_SCHED_STATUS ")):
+      row=SCHED(line,os.environ["HARK_COLD_ROLE"]);req(row is not None)
+      if line.startswith("HARK_SCHED_SAMPLE "):req(row["seq"]==sched_seq and sched_status==0);sched_seq+=1
+      else:req(sched_status==0 and row["samples"]==sched_seq);sched_status=1
+      print("HARK_FULL_SCHEDULER_DIAGNOSTIC "+S["DUMP"](row),flush=True);continue
+     mm=re.fullmatch(r"HARK_SCHED_FORMAL_RECEIPT gate_rc=([0-9]{1,3}) observer_rc=([0-9]{1,3}) diagnostic_only=1 release_eligible=0",line)
+     if mm:req(all(0<=int(x)<=255 for x in mm.groups()));q["scheduler_formal"]={"gate_rc":int(mm[1]),"observer_rc":int(mm[2]),"samples_projected":sched_seq,"status_projected":sched_status};continue
+     if line=="HARK_SCHED_OBSERVER_REJECTED diagnostic_only=1 release_eligible=0":q["scheduler_observer_rejected"]=1;continue
      if project_static_line(line,q):continue
      if DIAG(line,q,lane):continue
      if DIAG3(line,q,lane):continue
