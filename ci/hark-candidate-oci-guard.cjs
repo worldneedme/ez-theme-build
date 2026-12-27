@@ -1,0 +1,8 @@
+'use strict';
+const a=require('node:assert/strict'),os=require('node:os'),fs=require('node:fs'),crypto=require('node:crypto');
+a(Object.entries(os.networkInterfaces()).every(([k,v])=>k==='lo'&&v.every(x=>x.internal)));
+for(const k of ['ACTIONS_ID_TOKEN_REQUEST_URL','ACTIONS_ID_TOKEN_REQUEST_TOKEN','VERCEL_TOKEN','SOURCE_READ_KEY','SOURCE_WRITE_KEY'])a(!process.env[k]);
+const engines=process.env.HARK_CANDIDATE_ENGINES; a(['chromium','webkit','chromium,webkit'].includes(engines)); a(fs.statSync('/hark-auth/token.sock').isSocket()); for(const e of ['chromium','webkit']){const p='/hark-auth/relay-'+e+'.sock';if(engines.split(',').includes(e))a(fs.statSync(p).isSocket());else a(!fs.existsSync(p));}a(!fs.existsSync('/hark-auth/relay.sock'));
+if(engines.split(',').includes('chromium')){const expected=Buffer.from('{"EncryptedClientHelloEnabled":false}\n');for(const [kind,path] of [['chromium','/etc/chromium/policies/managed/hark-ech.json'],['cft','/etc/opt/chrome_for_testing/policies/managed/hark-ech.json']]){const st=fs.lstatSync(path),b=fs.readFileSync(path),sha256=crypto.createHash('sha256').update(b).digest('hex');a(st.isFile()&&!st.isSymbolicLink()&&(st.mode&0o777)===0o444&&b.equals(expected)&&sha256==='efe9bfb50210db68e78c44625c4047f4f23fdf467e7e91a266dfda35e617f0e8');console.log('HARK_CANDIDATE_CHROMIUM_POLICY_MOUNT '+JSON.stringify({kind,mode:444,bytes:b.length,sha256,exact:1}));}}
+a(Number.isSafeInteger(Number(process.env.HARK_OIDC_EXPIRES_UTC_MS))&&Date.now()<Number(process.env.HARK_OIDC_EXPIRES_UTC_MS));
+console.log('HARK_CANDIDATE_OCI_ISOLATION network_none=1 external_interfaces=0 issuer_env=0 sockets_only=1');
