@@ -11,8 +11,8 @@ def main():
  t=Path(os.environ["RUNNER_TEMP"]);w=Path(os.environ["GITHUB_WORKSPACE"]);runtime=w/"v2-runtime/ci"
  sd=os.environ["HARK_IMMUTABLE_SCOPE_SHA256"];scope=S["load_runtime"](os.environ["HARK_SCOPE_RUNTIME_FILE"],sd);i=S["github_identity"]()
  run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"]
- mainref="refs/heads/ci/hark-immutable-preflight-20261227-r10"
- mainwf=i["repo"]+"/.github/workflows/hark-immutable-preflight-20261227-r10.yml@"+mainref
+ mainref="refs/heads/ci/hark-immutable-preflight-20261227-r11"
+ mainwf=i["repo"]+"/.github/workflows/hark-immutable-preflight-20261227-r11.yml@"+mainref
  worker=mainwf.replace(".yml@","-worker.yml@")
  if mode=="emergency":
   # Emergency caller separately pins and verifies exact original run/T.

@@ -1,0 +1,242 @@
+name: Exact native H1 immutable candidate preflight single phase, no alias
+on:
+  workflow_call:
+    inputs:
+      lane: {type: string, required: true}
+      admission_proof: {type: string, required: true}
+    secrets:
+      SOURCE_READ_KEY: {required: true}
+      HARK_IMMUTABLE_SCOPE_JSON: {required: true}
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    name: arm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: {contents: read, id-token: write}
+    env:
+      HARK_CANDIDATE_LANE: ${{ inputs.lane }}
+      HARK_CANDIDATE_ADMISSION: ${{ inputs.admission_proof }}
+      HARK_IMMUTABLE_SCOPE_SHA256: ${{ vars.HARK_IMMUTABLE_SCOPE_SHA256 }}
+    outputs:
+      proof: ${{ steps.proof.outputs.proof }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-guard, fetch-depth: 12, persist-credentials: false}
+      - name: Exact immutable one-shot context before scope or private read key
+        working-directory: v2-guard
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R11_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_IMMUTABLE_PREFLIGHT_R11_APPROVED_TRIGGER_SHA }}
+        run: bash ci/hark-immutable-guard.sh
+      - name: Verify protected scope commitment before private checkouts
+        working-directory: v2-guard
+        env:
+          HARK_IMMUTABLE_SCOPE_JSON: ${{ secrets.HARK_IMMUTABLE_SCOPE_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_SCOPE_RUNTIME_FILE="$RUNNER_TEMP/immutable-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 ci/hark-immutable-scope.py "$HARK_SCOPE_RUNTIME_FILE"
+          printf 'HARK_SCOPE_RUNTIME_FILE=%s\n' "$HARK_SCOPE_RUNTIME_FILE" >>"$GITHUB_ENV"
+          unset HARK_IMMUTABLE_SCOPE_JSON
+          python3 ci/hark-immutable-worker-proof.py authorize
+      - name: Checkout private dist branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).candidate.dist_commit }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout immutable prior fixed DEMO distribution for direct comparison
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.prior_dist }}
+          path: v2-old-dist
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout historical pre-Snow B distribution for retained animation comparison
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.historical_dist }}
+          path: v2-snow-old-dist
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout exact actual fixed DEMO rollback distribution
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.rollback_dist }}
+          path: v2-rollback-dist
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout isolated notice smoke harness
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.notice_harness }}
+          path: notice-ci
+          persist-credentials: false
+
+      - name: Checkout verified V2 browser fixtures
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.proof_ref }}
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+
+      - name: Checkout immutable historical notice fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_IMMUTABLE_SCOPE_JSON).fixtures.historical_fixture }}
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+
+      - name: Checkout current public CI control
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: v2-control
+          persist-credentials: false
+
+      - name: Stage reviewed generic runner-only controls after exact checkout
+        run: python3 v2-control/ci/hark-immutable-runtime-setup.py
+      - name: Verify fresh private dist integrity and provenance
+        run: python3 v2-control/ci/hark-immutable-private-step.py dist_integrity "$RUNNER_TEMP/immutable-rendered-gates/dist_integrity.sh"
+      - name: Verify canonical and wire bytes of exact prior DEMO
+        run: python3 v2-control/ci/hark-immutable-private-step.py prior_bytes "$RUNNER_TEMP/immutable-rendered-gates/prior_bytes.sh"
+      - name: Verify historical pre-Snow B comparison 413 and wire409 bytes
+        run: python3 v2-control/ci/hark-immutable-private-step.py historical_bytes "$RUNNER_TEMP/immutable-rendered-gates/historical_bytes.sh"
+      - name: Verify immutable actual rollback source, index and wire bytes
+        run: python3 v2-control/ci/hark-immutable-private-step.py rollback_bytes "$RUNNER_TEMP/immutable-rendered-gates/rollback_bytes.sh"
+      - name: Verify original Hark is serving the exact rollback build
+        run: python3 v2-control/ci/hark-immutable-private-step.py old_fixed_entry "$RUNNER_TEMP/immutable-rendered-gates/old_fixed_entry.sh"
+      - name: Setup Node.js 22 for live DEMO Playwright E2E
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.24.0'
+
+      - name: Provision exact preinstalled native browser OCI; no host browser installation
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        timeout-minutes: 9
+        run: python3 v2-control/ci/hark-immutable-private-step.py oci_prepare "$RUNNER_TEMP/immutable-rendered-gates/oci_prepare.sh"
+      - name: Resolve Playwright and core in every actual OCI mount and verify native engines before any alias write
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        timeout-minutes: 3
+        run: python3 v2-control/ci/hark-immutable-private-step.py native_resolver "$RUNNER_TEMP/immutable-rendered-gates/native_resolver.sh"
+      - name: Stage only historical public comparison wire assets (no tutorial runtime or mount) for browser OCI
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py historical_wire_stage "$RUNNER_TEMP/immutable-rendered-gates/historical_wire_stage.sh"
+      - name: Require sterile foreground browser scheduler readiness before any DEMO alias write
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        timeout-minutes: 2
+        run: python3 v2-control/ci/hark-immutable-private-step.py sterile_scheduler "$RUNNER_TEMP/immutable-rendered-gates/sterile_scheduler.sh"
+      - name: Preflight all fixed-host browser entry points without browser or alias writes
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py browser_bootstrap "$RUNNER_TEMP/immutable-rendered-gates/browser_bootstrap.sh"
+      - name: Preflight deterministic Snow evidence codec before alias
+        if: ${{ inputs.lane != 'access' && inputs.lane != 'https' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py evidence_codec "$RUNNER_TEMP/immutable-rendered-gates/evidence_codec.sh"
+      - name: Verify convergence inputs and all online candidate index pins before any alias write
+        run: python3 v2-control/ci/hark-immutable-private-step.py convergence_input "$RUNNER_TEMP/immutable-rendered-gates/convergence_input.sh"
+      - name: Verify exact current control and removed checkout authentication
+        run: python3 v2-control/ci/hark-immutable-private-step.py control_auth_removed "$RUNNER_TEMP/immutable-rendered-gates/control_auth_removed.sh"
+      - name: Prepare immutable target metadata from exact sealed distribution only
+        run: python3 v2-control/ci/hark-immutable-private-step.py target_metadata "$RUNNER_TEMP/immutable-rendered-gates/target_metadata.sh"
+      - name: Verify exact OIDC candidate anonymous denial and authenticated bytes
+        if: ${{ inputs.lane == 'access' }}
+        timeout-minutes: 3
+        run: python3 v2-control/ci/hark-immutable-private-step.py access_proof "$RUNNER_TEMP/immutable-rendered-gates/access_proof.sh"
+      - name: Verify bounded immutable candidate exact-byte convergence before any browser
+        if: ${{ inputs.lane == 'access' }}
+        timeout-minutes: 3
+        run: python3 v2-control/ci/hark-immutable-private-step.py immutable_convergence "$RUNNER_TEMP/immutable-rendered-gates/immutable_convergence.sh"
+      - name: Verify both natural online entrypoints and cache-safe seasonal pointer bytes
+        if: ${{ inputs.lane == 'access' }}
+        timeout-minutes: 3
+        run: python3 v2-control/ci/hark-immutable-private-step.py natural_entry_bytes "$RUNNER_TEMP/immutable-rendered-gates/natural_entry_bytes.sh"
+      - name: Verify exact online static readiness first, fail closed before expensive regressions
+        if: ${{ inputs.lane == 'early' }}
+        timeout-minutes: 8
+        run: python3 v2-control/ci/hark-immutable-private-step.py static_early "$RUNNER_TEMP/immutable-rendered-gates/static_early.sh"
+      - name: Check documented middleware CORS preflights
+        if: ${{ inputs.lane == 'https' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py cors_preflight "$RUNNER_TEMP/immutable-rendered-gates/cors_preflight.sh"
+      - name: Run 3-round live HTTPS smoke tests
+        if: ${{ inputs.lane == 'https' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py https_smoke_3 "$RUNNER_TEMP/immutable-rendered-gates/https_smoke_3.sh"
+      - name: Run 3-round real-browser Playwright E2E on immutable candidate (demo-admin admin)
+        if: ${{ inputs.lane == 'e2e' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py loyalty_e2e_3 "$RUNNER_TEMP/immutable-rendered-gates/loyalty_e2e_3.sh"
+      - name: Verify live notices and complete route with trusted input
+        if: ${{ inputs.lane == 'classic_route' }}
+        timeout-minutes: 19
+        run: python3 v2-control/ci/hark-immutable-private-step.py classic_route "$RUNNER_TEMP/immutable-rendered-gates/classic_route.sh"
+      - name: Repeat native live WebKit QR keyboard open, Escape and return with both motion modes
+        if: ${{ inputs.lane == 'qr' }}
+        timeout-minutes: 8
+        run: python3 v2-control/ci/hark-immutable-private-step.py qr_native "$RUNNER_TEMP/immutable-rendered-gates/qr_native.sh"
+      - name: Verify live eight-width composition, calendar and desktop/mobile micro
+        if: ${{ inputs.lane == 'classic_matrix' }}
+        timeout-minutes: 25
+        run: python3 v2-control/ci/hark-immutable-private-step.py classic_matrix "$RUNNER_TEMP/immutable-rendered-gates/classic_matrix.sh"
+      - name: Verify fixed online width matrix and capture sanitized images
+        if: ${{ inputs.lane == 'width_ui' }}
+        timeout-minutes: 14
+        run: python3 v2-control/ci/hark-immutable-private-step.py width_matrix "$RUNNER_TEMP/immutable-rendered-gates/width_matrix.sh"
+      - name: Verify fixed DEMO accessibility and capture hosted images
+        if: ${{ inputs.lane == 'width_ui' }}
+        timeout-minutes: 11
+        run: python3 v2-control/ci/hark-immutable-private-step.py ui_accessibility "$RUNNER_TEMP/immutable-rendered-gates/ui_accessibility.sh"
+      - name: Verify and capture live fixed DEMO notice and shop comparisons
+        if: ${{ inputs.lane == 'notice_shop' }}
+        timeout-minutes: 15
+        run: python3 v2-control/ci/hark-immutable-private-step.py notice_shop "$RUNNER_TEMP/immutable-rendered-gates/notice_shop.sh"
+      - name: Verify actual fixed DEMO Snow B performance, motion and screenshots
+        if: ${{ inputs.lane == 'snow' }}
+        timeout-minutes: 18
+        run: python3 v2-control/ci/hark-immutable-private-step.py snow_motion "$RUNNER_TEMP/immutable-rendered-gates/snow_motion.sh"
+      - name: Pin exact live Snow B evidence before transfer
+        if: ${{ inputs.lane == 'snow' }}
+        run: python3 v2-control/ci/hark-immutable-private-step.py snow_evidence "$RUNNER_TEMP/immutable-rendered-gates/snow_evidence.sh"
+      - name: Emit exact successful immutable lane receipt
+        id: proof
+        run: python3 v2-control/ci/hark-immutable-worker-proof.py emit
+      - name: Remove runner-only candidate material and verify no auth sockets remain
+        if: always()
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for p in "$RUNNER_TEMP"/hark-candidate-auth.*; do
+            [[ ! -e "$p" && ! -L "$p" ]] || { echo 'HARK_CANDIDATE_AUTH_CLEANUP unexpected auth path'; exit 78; }
+          done
+          if [[ ${HARK_CANDIDATE_PROOF_DIR:-} == "$RUNNER_TEMP"/hark-candidate-proofs.* && -d "$HARK_CANDIDATE_PROOF_DIR" && ! -L "$HARK_CANDIDATE_PROOF_DIR" ]]; then rm -rf -- "$HARK_CANDIDATE_PROOF_DIR"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/dist" "$GITHUB_WORKSPACE/v2-old-dist" "$GITHUB_WORKSPACE/v2-snow-old-dist" "$GITHUB_WORKSPACE/v2-rollback-dist" "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic" "$GITHUB_WORKSPACE/ez-theme-dist.tar.gz" "$GITHUB_WORKSPACE/INFO.txt" "$GITHUB_WORKSPACE/SHA256SUMS" "$GITHUB_WORKSPACE/FILE_SHA256SUMS" "$RUNNER_TEMP/v2-online-harness" "$RUNNER_TEMP/hark-snow-b-evidence" /tmp/demo_baseline.json /tmp/demo_targets.json
+          if [[ ${HARK_SCOPE_RUNTIME_FILE:-} == "$RUNNER_TEMP"/immutable-scope.*.json && ! -L "$HARK_SCOPE_RUNTIME_FILE" ]]; then rm -f -- "$HARK_SCOPE_RUNTIME_FILE"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/immutable-rendered-gates"
+          for p in "$RUNNER_TEMP"/hark-sleigh-*.log "$RUNNER_TEMP"/immutable-private-gate.*;do [[ -e "$p" && ! -L "$p" ]] && rm -rf -- "$p";done
+          printf 'HARK_IMMUTABLE_WORKER_CLEANUP result=pass no_auth_sockets=1 alias_write=0 production=0\n'
