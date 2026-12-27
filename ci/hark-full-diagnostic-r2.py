@@ -48,8 +48,8 @@ def geometry(line,q,lane):
     fs=d.get("frameStates")
     if type(fs) is list:
      req(len(fs)<=2000);v=[{**fields(z,("eligible","cardOK"),flag),"ms":num(z["ms"]),"count":count(z["count"])} for z in fs]
-     a["frame_states"]={"count":len(v),"eligible":sum(z["eligible"] for z in v),"card_ok":sum(z["cardOK"] for z in v),"last":v[-6:]}
-     for dst,src in zip(a["frame_states"]["last"],fs[-6:]):
+     a["frame_states"]={"count":len(v),"eligible":sum(z["eligible"] for z in v),"card_ok":sum(z["cardOK"] for z in v),"all":v}
+     for dst,src in zip(a["frame_states"]["all"],fs):
       c=src.get("card");art=src.get("art")
       if type(c) is dict:
        dst["card"]={**fields(c,("loaded","fadeDone","identity","portal","aligned"),flag),"opacity":num(c["opacity"])}

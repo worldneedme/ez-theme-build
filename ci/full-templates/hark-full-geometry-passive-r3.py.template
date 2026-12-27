@@ -8,9 +8,11 @@ def once(a,b):
  assert s.count(a)==1
  s=s.replace(a,b,1)
 if (e,l)==('webkit','candidate'):
+ # Store only passive native event observations; never touch product DOM/style/clock or add a frame.
+ once("  const page = await ctx.newPage();", """  await ctx.addInitScript(()=>{const rows=[];let lost=0;const events=['animationstart','animationend','animationcancel','transitionrun','transitionstart','transitionend','transitioncancel'];const handler=e=>{if(e.isTrusted!==true)return;const n=e.target;if(!(n instanceof Element))return;let kind=null;if(e.type.startsWith('animation')&&e.animationName==='cardFadeUp'&&n.matches('.dashboard-container .welcome-card'))kind='card-'+e.type;else if(e.type.startsWith('transition')&&e.propertyName==='transform'&&n.matches('.view-wrapper'))kind='wrapper-'+e.type;if(!kind)return;if(rows.length<128)rows.push({seq:rows.length,kind,ms:performance.now(),elapsed:e.elapsedTime});else lost++};for(const k of events)document.addEventListener(k,handler,{capture:true,passive:true});window.__harkColdNativeTiming=()=>({rows:rows.slice(),lost});});\n  const page = await ctx.newPage();""")
  once("  const page = await ctx.newPage();\n  let routeStage='goto';","""  const page = await ctx.newPage();
   const diagHostStart=process.hrtime.bigint(),diagHostRows=[];let diagHostLost=0;
-  const diagHostMark=(kind)=>{if(diagHostRows.length>=128){diagHostLost++;return}diagHostRows.push({kind,seq:diagHostRows.length,ns:Number(process.hrtime.bigint()-diagHostStart)})};
+  const diagHostMark=(kind)=>{if(diagHostRows.length>=256){diagHostLost++;return}diagHostRows.push({kind,seq:diagHostRows.length,ns:Number(process.hrtime.bigint()-diagHostStart)})};
   page.on('domcontentloaded',()=>diagHostMark('domcontentloaded'));page.on('load',()=>diagHostMark('load'));
   let routeStage='goto';""")
  once("  page.on('response',r=>add(diag.responses,classify(r.request())+'-'+r.status()));","  page.on('response',r=>{const kind=classify(r.request());add(diag.responses,kind+'-'+r.status());diagHostMark('response-'+kind)});")
@@ -18,8 +20,15 @@ if (e,l)==('webkit','candidate'):
  once("    await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});","    diagHostMark('goto-begin');await page.goto(base + (fixtureEntrySearch ? '/?'+fixtureEntrySearch+'#/dashboard' : '/#/login'), {waitUntil:'domcontentloaded'});diagHostMark('goto-done');")
  once("    await page.locator('button[type=submit]').click();","    diagHostMark('login-click-begin');await page.locator('button[type=submit]').click();diagHostMark('login-click-done');")
  once("    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});","    await page.waitForURL(/#\\/dashboard(?:\\?|$)/,{timeout:60000,waitUntil:\"domcontentloaded\"});diagHostMark('dashboard-route-done');")
- once("    return [ctx,page];","    diagHostMark('open-pass');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost}));return [ctx,page];")
+ once("    return [ctx,page];","    diagHostMark('open-pass');page.__harkColdHostTiming=()=>({rows:diagHostRows.slice(),lost:diagHostLost});page.__harkColdHostMark=diagHostMark;return [ctx,page];")
  once("    const state=await page.evaluate(({base,fixtureEntrySearch})=>{","    diagHostMark('open-fail');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify({rows:diagHostRows,lost:diagHostLost}));const state=await page.evaluate(({base,fixtureEntrySearch})=>{")
+ once("const runCold=async(p,phase)=>{\n   try {","const runCold=async(p,phase)=>{\n   try{if(phase==='cold')p.__harkColdHostMark?.('cold-begin');\n   try {")
+ once("     throw Error('GEOMETRY_COLD_FAILED_'+phase);\n   }\n };","""     throw Error('GEOMETRY_COLD_FAILED_'+phase);
+   }
+   }finally{if(phase==='cold'){
+     try{p.__harkColdHostMark?.('cold-end');console.log('HARK_DIAGNOSTIC_NAV '+JSON.stringify(p.__harkColdHostTiming?.()??null));let timer;try{const q=await Promise.race([p.evaluate(()=>window.__harkColdNativeTiming?.()??null),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),750)})]);console.log('HARK_COLD_NATIVE_TIMING '+JSON.stringify(q))}finally{clearTimeout(timer)}}catch{console.log('HARK_COLD_NATIVE_TIMING null')}
+   }}
+ };""")
 if (e,l)==('chromium','old'):
  once("     window.__harkGeometryControl={card,wrap,origin,a,img,baseline:cardRect.top};","""     window.__harkGeometryControl={card,wrap,origin,a,img,baseline:cardRect.top};
      // Passive event ledger: no rAF, no layout getters, no style or geometry mutation.
