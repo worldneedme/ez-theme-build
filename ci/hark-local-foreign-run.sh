@@ -21,7 +21,10 @@ python3 "$ctl/hark-combined-cold-diagnostics-r2.py" "$in/hark-sleigh-early.cjs"
 python3 "$ctl/hark-static-profile-r6-adapter.py" "$in/hark-sleigh-early.cjs"
 python3 "$ctl/hark-candidate-browser-adapt.py" "$in/hark-sleigh-early.cjs" >"$shadow/adapt.raw"
 node --check "$in/hark-sleigh-early.cjs";node --check "$in/hark-candidate-net.cjs";node --check "$in/hark-local-foreign-netlog.cjs"
+python3 "$ctl/hark-local-foreign-reuse-pins.py" stage "$shadow/wire"
 install -m 0400 "$w/v2-proof/harness/fixture-codec.yml" "$in/fixture-codec.yml"
+install -m 0400 "$w/v2-historic/harness/notice-fixture.readonly" "$in/notice-deploy-workflow.yml"
+: >"$out/notice-deploy-workflow.yml"
 printf '%s\n' '{"EncryptedClientHelloEnabled":false}' >"$shadow/hark-ech.json";chmod 0444 "$shadow/hark-ech.json"
 [[ "$(sha256sum "$shadow/hark-ech.json" | cut -d' ' -f1)" == efe9bfb50210db68e78c44625c4047f4f23fdf467e7e91a266dfda35e617f0e8 ]]
 host=$(python3 - "$ctl/hark-candidate-net.cjs" <<'PY'
@@ -38,11 +41,12 @@ image='mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a4
 [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]]
 nodebin=$(readlink -f "$(command -v node)");[[ "$("$nodebin" --version)" == v22.24.0 ]]
 rc=0
-timeout --signal=TERM --kill-after=2 90 docker run --rm --name "$name" --log-driver none --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none --workdir /hark-in \
+timeout --signal=TERM --kill-after=2 90 docker run --rm --name "$name" --log-driver none --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --tmpfs /hark-netlog:rw,nosuid,nodev,noexec,mode=1777,size=16m --network none --workdir /hark-in \
  --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GITHUB_ACTIONS=true --env CI=true --env RUNNER_ENVIRONMENT=github-hosted --env GITHUB_WORKSPACE=/hark-in --env RUNNER_TEMP=/hark-out --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
  --env "HARK_OIDC_EXPIRES_UTC_MS=$expiry" --env NOTICE_ONLINE=1 --env "NOTICE_BASE_URL=https://$host" --env NOTICE_DEPLOY_WORKFLOW=/hark-in/fixture-codec.yml --env HARK_STATIC_ARM=320-light --env HARK_PARITY_ENGINE=chromium \
- --mount "type=bind,src=$in,dst=/hark-in,readonly" --mount "type=bind,src=$out,dst=/hark-out" --mount "type=bind,src=$w/v2-dist/dist,dst=/hark-dist,readonly" --mount "type=bind,src=$nodebin,dst=/hark/node,readonly" \
+ --mount "type=bind,src=$in,dst=/hark-in,readonly" --mount "type=bind,src=$out,dst=/hark-out" --mount "type=bind,src=$shadow/wire,dst=/hark-dist,readonly" --mount "type=bind,src=$nodebin,dst=/hark/node,readonly" \
  --mount "type=bind,src=/tmp/pw-hark-e2e/node_modules,dst=/hark-out/ez-faq-playwright/node_modules,readonly" --mount "type=bind,src=/tmp/pw-hark-e2e/node_modules,dst=/hark-in/node_modules,readonly" \
+ --mount "type=bind,src=$in/notice-deploy-workflow.yml,dst=/hark-out/notice-deploy-workflow.yml,readonly" \
  --mount "type=bind,src=$shadow/auth/relay-chromium.sock,dst=/hark-auth/relay-chromium.sock,readonly" \
  --mount "type=bind,src=$shadow/hark-ech.json,dst=/etc/chromium/policies/managed/hark-ech.json,readonly" --mount "type=bind,src=$shadow/hark-ech.json,dst=/etc/opt/chrome_for_testing/policies/managed/hark-ech.json,readonly" \
  --entrypoint /usr/bin/timeout "$image" --signal=KILL 90 /hark/node /hark-in/hark-sleigh-early.cjs >"$shadow/browser.raw" 2>&1 || rc=$?

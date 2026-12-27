@@ -12,7 +12,7 @@ assert 'async function token(){' in net
 a=net.index('async function token(){');b=net.index('function cleanHeaders',a)
 net=net[:a]+"async function token(){throw new Error('diagnostic forbids tokens')}\n"+net[b:]
 net=once(net,"const broker='/hark-auth/token.sock';const bridgePorts=new Map(),bridgePending=new Map();let tokenCache=null,pendingToken=null;","const bridgePorts=new Map(),bridgePending=new Map();")
-net=once(net,"const b=await type.launch(launchOpts(engine,opts));","const launch=launchOpts(engine,opts);if(kind==='formal'){assert(engine==='chromium');launch.args=[...launch.args,'--log-net-log=/tmp/hark-local-foreign-netlog.json','--net-log-capture-mode=Default'];}const b=await type.launch(launch);")
+net=once(net,"const b=await type.launch(launchOpts(engine,opts));","const launch=launchOpts(engine,opts);if(kind==='formal'){assert(engine==='chromium');launch.args=[...launch.args,'--log-net-log=/hark-netlog/control.json','--net-log-capture-mode=Default','--net-log-max-size-mb=8'];}const b=await type.launch(launch);")
 net=once(net,"finally{await close(...a)}assert(state.contexts.every(x=>!x.violated)","finally{try{await close(...a)}finally{require('./hark-local-foreign-netlog.cjs').consume(HOST)}}assert(state.contexts.every(x=>!x.violated)")
 a=net.index('async function candidateContinue');b=net.index('const http=require',a)
 net=net[:a]+r"""const fixtureFS=require('node:fs'),fixturePath=require('node:path');

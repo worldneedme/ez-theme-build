@@ -57,6 +57,18 @@ jobs:
           persist-credentials: false
           lfs: false
           submodules: false
+      - name: Read pinned historical synthetic harness fixture only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ steps.pins.outputs.repo }}
+          ref: ${{ steps.pins.outputs.historical }}
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
       - name: Verify sealed distribution bytes and fixture without emitting paths
         run: python3 v2-control/ci/hark-local-foreign-reuse-pins.py verify
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -72,6 +84,6 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          rm -rf -- "$GITHUB_WORKSPACE/v2-dist" "$GITHUB_WORKSPACE/v2-proof"
-          [[ ! -e "$GITHUB_WORKSPACE/v2-dist" && ! -e "$GITHUB_WORKSPACE/v2-proof" ]]
+          rm -rf -- "$GITHUB_WORKSPACE/v2-dist" "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic"
+          [[ ! -e "$GITHUB_WORKSPACE/v2-dist" && ! -e "$GITHUB_WORKSPACE/v2-proof" && ! -e "$GITHUB_WORKSPACE/v2-historic" ]]
           printf 'HARK_LOCAL_FOREIGN_CLEANUP result=pass no_export=1 alias_write=0 production=0\n'
