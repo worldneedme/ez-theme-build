@@ -1,5 +1,5 @@
 import base64,hashlib,json,os,re,ssl,time,urllib.error,urllib.parse,urllib.request
-HOST='@@CANDIDATE_HOST@@';URL='https://'+HOST+'/';AUD='@@AUDIENCE@@';INDEX='@@CANDIDATE_INDEX@@';REPO='@@CURRENT_REPO@@';WF='hark-immutable-preflight-20261227-r12';REF='refs/heads/ci/'+WF;WR=REPO+'/.github/workflows/'+WF+'.yml@'+REF;JWR=REPO+'/.github/workflows/'+WF+'-worker.yml@'+REF
+HOST='@@CANDIDATE_HOST@@';URL='https://'+HOST+'/';AUD='@@AUDIENCE@@';INDEX='@@CANDIDATE_INDEX@@';REPO='@@CURRENT_REPO@@';WF='hark-immutable-preflight-20261227-r13';REF='refs/heads/ci/'+WF;WR=REPO+'/.github/workflows/'+WF+'.yml@'+REF;JWR=REPO+'/.github/workflows/'+WF+'-worker.yml@'+REF
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*a,**k):return None
 ctx=ssl.create_default_context();ctx.set_alpn_protocols(['http/1.1']);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPSHandler(context=ctx))

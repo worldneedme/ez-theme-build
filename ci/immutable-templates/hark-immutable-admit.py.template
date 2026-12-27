@@ -73,7 +73,7 @@ def check_current():
   if expected_id==CAND:assert d.get("url")==HOST
  a=vc("/v2/deployments/"+CAND+"/aliases");assert a.get("aliases")==[]
  print("HARK_IMMUTABLE_PREFLIGHT_CURRENT candidate_exact=1 old_alias_exact=1 candidate_alias_count=0 provenance=1",flush=True)
-WF="hark-immutable-preflight-20261227-r12"
+WF="hark-immutable-preflight-20261227-r13"
 REF="refs/heads/ci/"+WF
 WR=REPO+"/.github/workflows/"+WF+".yml@"+REF
 JWR=REPO+"/.github/workflows/"+WF+"-worker.yml@"+REF
@@ -313,7 +313,7 @@ def main():
   assert os.environ["GITHUB_REF"]==REF and os.environ["GITHUB_WORKFLOW_REF"]==WR
   cleanup(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"])
  elif len(sys.argv)==4 and sys.argv[1]=="emergency-cleanup":
-  assert os.environ["GITHUB_REF"]=="refs/heads/ci/hark-immutable-emergency-20261227-r12" and os.environ["GITHUB_WORKFLOW_REF"]==REPO+"/.github/workflows/hark-immutable-emergency-20261227-r12.yml@"+os.environ["GITHUB_REF"]
+  assert os.environ["GITHUB_REF"]=="refs/heads/ci/hark-immutable-emergency-20261227-r13" and os.environ["GITHUB_WORKFLOW_REF"]==REPO+"/.github/workflows/hark-immutable-emergency-20261227-r13.yml@"+os.environ["GITHUB_REF"]
   cleanup(int(sys.argv[2]),sys.argv[3])
  else:raise AssertionError("exact install/cleanup mode required")
 if __name__=="__main__":main()
