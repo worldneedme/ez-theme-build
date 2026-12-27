@@ -32,7 +32,7 @@ function tunnel(p,HOST){
  return m?category(m[1].toLowerCase(),HOST):'missing';
 }
 function consume(HOST){
- let status='missing',bytes=0,events=0,seedCount=0,clipped=false,rows=[],tunnelRows={},initiatorRows={};
+ let status='missing',bytes=0,events=0,seedCount=0,clipped=false,links=[],tunnelRows={},initiatorRows={},annotationCounts={},graphNodes=0,graphEdges=0;
  try{
   const st=fs.lstatSync(FILE);a(st.isFile()&&!st.isSymbolicLink());bytes=st.size;
   if(bytes>=7*1024*1024){clipped=true;status='near_cap';return}
@@ -40,36 +40,50 @@ function consume(HOST){
   const doc=JSON.parse(fs.readFileSync(FILE,'utf8'));a(doc&&Array.isArray(doc.events)&&doc.events.length<=100000);
   const em=map(doc.constants?.logEventTypes),sm=map(doc.constants?.logSourceType),pm=map(doc.constants?.logEventPhase);
   const list=doc.events;events=list.length;const src=e=>e.source&&isid(e.source.id)&&isid(e.source.type)?e.source:null;
-  const key=s=>s.type+':'+s.id,seeds=new Set(),adj=new Map();function edge(x,y){if(!adj.has(x))adj.set(x,new Set());adj.get(x).add(y)}
+  const key=s=>s.type+':'+s.id,nodes=new Map(),adj=new Map(),seeds=new Set(),tunnels=[],reqs=new Map(),controllers=new Map();
+  function node(s){const k=key(s);if(!nodes.has(k)){if(nodes.size>=4096){clipped=true;return null}nodes.set(k,{source:s.id,sourceTypeId:s.type,sourceKind:name(sm,s.type,TYPE)})}return k}
+  function edge(x,y,via){if(!adj.has(x))adj.set(x,new Map());const m=adj.get(x);if(!m.has(y)){if(graphEdges>=16384){clipped=true;return}m.set(y,via);graphEdges++}else if(m.get(y)!==via)m.set(y,'both')}
   const originEvents=new Set(['REQUEST_ALIVE','URL_REQUEST_START_JOB','HTTP_STREAM_JOB_CONTROLLER','HTTP_STREAM_POOL_JOB_CONTROLLER_ALIVE','HTTP_STREAM_JOB']);
   const foreign=k=>!['candidate','missing','chrome_internal','chrome_extension','about','none'].includes(k);
-  function count(o,k){o[k]=(o[k]||0)+1}
-  for(const e of list){const s=src(e),p=e.params;if(!s||!p||typeof p!=='object')continue;const t=em.get(e.type),cats=originEvents.has(t)?['url','origin_destination','destination','logical_destination'].map(k=>origin(p[k],HOST)):[];const tun=t==='HTTP_TRANSACTION_SEND_TUNNEL_HEADERS'||t==='HTTP_TRANSACTION_TUNNEL_SEND_REQUEST'?tunnel(p,HOST):'missing';
-   if(foreign(tun)){seeds.add(key(s));count(tunnelRows,tun)}
-   if(cats.some(foreign)){seeds.add(key(s));if(t==='REQUEST_ALIVE'||t==='URL_REQUEST_START_JOB')for(const c of new Set(cats.filter(foreign)))count(initiatorRows,(t==='REQUEST_ALIVE'?'request_alive_':'url_request_')+c)}
-   const d=p.source_dependency;if(d&&isid(d.id)&&isid(d.type)){edge(key(s),key(d));edge(key(d),key(s))}
+  function count(o,k){if(!Object.hasOwn(o,k)&&Object.keys(o).length>=512){clipped=true;return}o[k]=(o[k]||0)+1}
+  function item(m,k){if(!m.has(k))m.set(k,[]);return m.get(k)}
+  for(let i=0;i<list.length;i++){
+   const e=list[i],s=src(e),p=e.params;if(!s||!p||typeof p!=='object')continue;const k=node(s);if(k===null)continue;
+   const t=em.get(e.type),cats=originEvents.has(t)?['url','origin_destination','destination','logical_destination'].map(x=>origin(p[x],HOST)):[];
+   const tun=t==='HTTP_TRANSACTION_SEND_TUNNEL_HEADERS'||t==='HTTP_TRANSACTION_TUNNEL_SEND_REQUEST'?tunnel(p,HOST):'missing';
+   if(foreign(tun)){seeds.add(k);count(tunnelRows,tun);if(tunnels.length>=64)clipped=true;else tunnels.push({ordinal:i,key:k,category:tun,event:t})}
+   if(cats.some(foreign)){seeds.add(k);if(t==='REQUEST_ALIVE'||t==='URL_REQUEST_START_JOB')for(const c of new Set(cats.filter(foreign)))count(initiatorRows,(t==='REQUEST_ALIVE'?'request_alive_':'url_request_')+c)}
+   if(t==='REQUEST_ALIVE'&&sm.get(s.type)==='URL_REQUEST'&&isint(p.traffic_annotation)){count(annotationCounts,String(p.traffic_annotation));const r=item(reqs,k);if(r.length>=32)clipped=true;else r.push({ordinal:i,annotation:p.traffic_annotation,origin:origin(p.url,HOST),initiator:'missing',event:'REQUEST_ALIVE'})}
+   if(t==='URL_REQUEST_START_JOB'&&sm.get(s.type)==='URL_REQUEST'){const r=item(reqs,k);if(r.length>=32)clipped=true;else r.push({ordinal:i,annotation:null,origin:origin(p.url,HOST),initiator:origin(p.initiator,HOST),event:'URL_REQUEST_START_JOB'})}
+   if(t==='HTTP_STREAM_JOB_CONTROLLER'&&typeof p.is_preconnect==='boolean'||t==='HTTP_STREAM_JOB'&&['main','preconnect','alternative','dns_alpn_h3'].includes(p.type)){
+    const r=item(controllers,k);if(r.length>=32)clipped=true;else r.push({ordinal:i,event:t,preconnect:t==='HTTP_STREAM_JOB_CONTROLLER'&&typeof p.is_preconnect==='boolean'?p.is_preconnect:null,jobType:t==='HTTP_STREAM_JOB'?p.type:'missing'});
+   }
+   const dep=p.source_dependency;if(dep&&isid(dep.id)&&isid(dep.type)){const d=node(dep);if(d!==null){edge(k,d,'source_to_dependency');edge(d,k,'dependency_to_source')}}
   }
-  seedCount=seeds.size;const seen=new Set(seeds),queue=[...seeds].map(id=>[id,0]);if(seen.size>128){clipped=true;status='graph_cap';return}
-  for(let i=0;i<queue.length;i++){const [id,depth]=queue[i];if(depth>=6){if([...(adj.get(id)||[])].some(n=>!seen.has(n)))clipped=true;continue}for(const n of adj.get(id)||[]){if(seen.has(n))continue;if(seen.size>=128){clipped=true;continue}seen.add(n);queue.push([n,depth+1])}}
-  for(let i=0;i<list.length;i++){const e=list[i],s=src(e);if(!s||!seen.has(key(s)))continue;const p=e.params||{},kind=name(em,e.type,EVT),d=p.source_dependency,seed=seeds.has(key(s));
-   if(kind==='other'&&!(d&&isid(d.id)&&isid(d.type)))continue;if(rows.length>=240){clipped=true;continue}
-   const q={ordinal:i,source:s.id,sourceTypeId:s.type,sourceKind:name(sm,s.type,TYPE),event:kind,eventId:isid(e.type)?e.type:null,phase:name(pm,e.phase,['PHASE_BEGIN','PHASE_END','PHASE_NONE','BEGIN','END','NONE']),seed,dependency:d&&isid(d.id)&&isid(d.type)?d.id:null,dependencyTypeId:d&&isid(d.id)&&isid(d.type)?d.type:null,dependencyKind:d&&isid(d.id)&&isid(d.type)?name(sm,d.type,TYPE):'other',
-    url:originEvents.has(kind)?origin(p.url,HOST):'missing',destination:originEvents.has(kind)?origin(p.destination,HOST):'missing',logicalDestination:originEvents.has(kind)?origin(p.logical_destination,HOST):'missing',originDestination:originEvents.has(kind)?origin(p.origin_destination,HOST):'missing',
-    initiator:kind==='URL_REQUEST_START_JOB'?origin(p.initiator,HOST):'missing',requestType:['main frame','subframe','other'].includes(p.request_type)?p.request_type:'missing',
-    annotation:kind==='REQUEST_ALIVE'&&name(sm,s.type,TYPE)==='URL_REQUEST'&&isint(p.traffic_annotation)?p.traffic_annotation:null,
-    tunnel:kind==='HTTP_TRANSACTION_SEND_TUNNEL_HEADERS'||kind==='HTTP_TRANSACTION_TUNNEL_SEND_REQUEST'?tunnel(p,HOST):'missing',
-    jobType:kind==='HTTP_STREAM_JOB'&&['main','preconnect','alternative','dns_alpn_h3'].includes(p.type)?p.type:'missing',
-    preconnect:kind==='HTTP_STREAM_JOB_CONTROLLER'&&typeof p.is_preconnect==='boolean'?p.is_preconnect:null,
-    netError:isint(p.net_error)?p.net_error:null};
-   a(['url','destination','logicalDestination','originDestination','initiator','tunnel'].every(k=>CATS.includes(q[k])));rows.push(q);
+  seedCount=seeds.size;graphNodes=nodes.size;
+  // Complete bounded explicit dependency graph. Linked routes are not causal claims.
+  for(const tun of tunnels){
+   const start=tun.key,prev=new Map([[start,null]]),via=new Map(),queue=[start];for(let i=0;i<queue.length;i++)for(const [n,v] of adj.get(queue[i])||[]){if(prev.has(n))continue;prev.set(n,queue[i]);via.set(n,v);queue.push(n)}
+   function path(n){const reverse=[];for(let k=n;k!==null;k=prev.get(k)){if(reverse.length>=128){clipped=true;return []}reverse.push({...nodes.get(k),via:via.get(k)||'root'})}return reverse.reverse()}
+   const associated=[],linkedControllers=[];
+   for(const n of queue){
+    if(reqs.has(n)){
+     for(const r of reqs.get(n)){if(associated.length>=128){clipped=true;break}associated.push({...r,...nodes.get(n),dependencyPath:path(n)})}
+    }
+    if(controllers.has(n)){
+     for(const r of controllers.get(n)){if(linkedControllers.length>=128){clipped=true;break}linkedControllers.push({...r,...nodes.get(n),dependencyPath:path(n)})}
+    }
+   }
+   links.push({ordinal:tun.ordinal,...nodes.get(start),category:tun.category,event:tun.event,associated,controllers:linkedControllers,linkedRequests:associated.filter(x=>x.event==='REQUEST_ALIVE').length,interpretation:'dependency_link_not_causal'});
   }
+  if(JSON.stringify(links).length>1024*1024){clipped=true;links=[]}
   status='parsed';
- }catch(e){status=e&&e.code==='ENOENT'?'missing':'invalid';rows=[]}
+ }catch(e){status=e&&e.code==='ENOENT'?'missing':'invalid';links=[]}
  finally{
   for(const f of [FILE,FILE+'.inprogress'])try{fs.rmSync(f,{force:true,recursive:true})}catch{}
   const deleted=!fs.existsSync(FILE)&&!fs.existsSync(FILE+'.inprogress');
-  for(const q of rows)console.log('HARK_LOCAL_FOREIGN_NETLOG_EVENT '+JSON.stringify(q));
-  console.log('HARK_LOCAL_FOREIGN_NETLOG '+JSON.stringify({status,bytes,events,seedCount,tunnelRows,initiatorRows,clipped,rows:rows.length,deleted,rawExport:0}));
+  for(const q of links)console.log('HARK_LOCAL_FOREIGN_TUNNEL_LINK '+JSON.stringify(q));
+  console.log('HARK_LOCAL_FOREIGN_NETLOG '+JSON.stringify({status,bytes,events,seedCount,tunnelRows,initiatorRows,annotationCounts,clipped,links:links.length,graphNodes,graphEdges,graphComplete:status==='parsed'&&!clipped,deleted,rawExport:0}));
  }
 }
 module.exports={consume};

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_RUN_ATTEMPT" == 1 && ( "$HARK_LOCAL_FOREIGN_ARM" == A || "$HARK_LOCAL_FOREIGN_ARM" == B ) ]]
 [[ ! -v VERCEL_TOKEN && ! -v ACTIONS_ID_TOKEN_REQUEST_TOKEN && ! -v ACTIONS_ID_TOKEN_REQUEST_URL && ! -v SOURCE_READ_KEY ]]
 w="$GITHUB_WORKSPACE";t="$RUNNER_TEMP";ctl="$w/v2-control/ci"
-shadow=$(mktemp -d "$t/hark-local-foreign.XXXXXXXX");name=hark-local-foreign-$GITHUB_RUN_ID
+shadow=$(mktemp -d "$t/hark-local-foreign.XXXXXXXX");name=hark-local-foreign-$GITHUB_RUN_ID-$HARK_LOCAL_FOREIGN_ARM
 rp=
 cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; if [[ -n "$rp" ]];then kill -TERM "$rp" 2>/dev/null || true;wait "$rp" 2>/dev/null || true;fi;[[ "$shadow" == "$t"/hark-local-foreign.* && ! -L "$shadow" ]] && rm -rf -- "$shadow"; }
 trap cleanup EXIT
@@ -50,7 +50,7 @@ printf 'HARK_LOCAL_FOREIGN_DOCKER_PREFLIGHT nested_mountpoints=3 existing=1 read
 rc=0
 timeout --signal=TERM --kill-after=2 90 docker run --rm --name "$name" --log-driver none --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --tmpfs /hark-netlog:rw,nosuid,nodev,noexec,mode=0700,uid=$(id -u),gid=$(id -g),size=16m --network none --workdir /hark-in \
  --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GITHUB_ACTIONS=true --env CI=true --env RUNNER_ENVIRONMENT=github-hosted --env GITHUB_WORKSPACE=/hark-in --env RUNNER_TEMP=/hark-out --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
- --env "HARK_OIDC_EXPIRES_UTC_MS=$expiry" --env NOTICE_ONLINE=1 --env "NOTICE_BASE_URL=https://$host" --env NOTICE_DEPLOY_WORKFLOW=/hark-in/fixture-codec.yml --env HARK_STATIC_ARM=320-light --env HARK_PARITY_ENGINE=chromium \
+ --env "HARK_LOCAL_FOREIGN_ARM=$HARK_LOCAL_FOREIGN_ARM" --env "HARK_OIDC_EXPIRES_UTC_MS=$expiry" --env NOTICE_ONLINE=1 --env "NOTICE_BASE_URL=https://$host" --env NOTICE_DEPLOY_WORKFLOW=/hark-in/fixture-codec.yml --env HARK_STATIC_ARM=320-light --env HARK_PARITY_ENGINE=chromium \
  --mount "type=bind,src=$in,dst=/hark-in,readonly" --mount "type=bind,src=$out,dst=/hark-out" --mount "type=bind,src=$shadow/wire,dst=/hark-dist,readonly" --mount "type=bind,src=$nodebin,dst=/hark/node,readonly" \
  --mount "type=bind,src=/tmp/pw-hark-e2e/node_modules,dst=/hark-out/ez-faq-playwright/node_modules,readonly" --mount "type=bind,src=/tmp/pw-hark-e2e/node_modules,dst=/hark-in/node_modules,readonly" \
  --mount "type=bind,src=$in/notice-deploy-workflow.yml,dst=/hark-out/notice-deploy-workflow.yml,readonly" \

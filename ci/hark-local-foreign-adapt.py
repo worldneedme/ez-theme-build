@@ -12,6 +12,11 @@ assert 'async function token(){' in net
 a=net.index('async function token(){');b=net.index('function cleanHeaders',a)
 net=net[:a]+"async function token(){throw new Error('diagnostic forbids tokens')}\n"+net[b:]
 net=once(net,"const broker='/hark-auth/token.sock';const bridgePorts=new Map(),bridgePending=new Map();let tokenCache=null,pendingToken=null;","const bridgePorts=new Map(),bridgePending=new Map();")
+# Run both arms with the same exact Chromium defaults. Only B adds one named feature.
+net=once(net,"const PW_DEFAULT_SWITCH='--disable-features='+PW_FEATURES.join(','),TARGET_SWITCH=PW_DEFAULT_SWITCH+',PreconnectToSearch,AimEnabled';","const arm=process.env.HARK_LOCAL_FOREIGN_ARM;assert(['A','B'].includes(arm));const extra=arm==='B'?['AutofillServerCommunication']:[];const PW_DEFAULT_SWITCH='--disable-features='+PW_FEATURES.join(','),TARGET_SWITCH=PW_DEFAULT_SWITCH+',PreconnectToSearch,AimEnabled'+(extra.length?','+extra.join(','):'');")
+net=once(net,"const expected=[...PW_FEATURES,'PreconnectToSearch','AimEnabled'];","const expected=[...PW_FEATURES,'PreconnectToSearch','AimEnabled',...extra];")
+net=once(net,"['PreconnectToSearch','AimEnabled'].includes(x)","['PreconnectToSearch','AimEnabled',...extra].includes(x)")
+net=once(net,"obsoleteEchArg:features.some(x=>x.includes('EncryptedClientHello')),tokenUsed:0","obsoleteEchArg:features.some(x=>x.includes('EncryptedClientHello')),autofillDisabled:actual.includes('AutofillServerCommunication'),tokenUsed:0,arm")
 net=once(net,"const b=await type.launch(launchOpts(engine,opts));","const launch=launchOpts(engine,opts);if(kind==='formal'){assert(engine==='chromium');launch.args=[...launch.args,'--log-net-log=/hark-netlog/control.json','--net-log-capture-mode=Default','--net-log-max-size-mb=8'];}const b=await type.launch(launch);")
 net=once(net,"finally{await close(...a)}assert(state.contexts.every(x=>!x.violated)","finally{try{await close(...a)}finally{require('./hark-local-foreign-netlog.cjs').consume(HOST)}}assert(state.contexts.every(x=>!x.violated)")
 a=net.index('async function candidateContinue');b=net.index('const http=require',a)

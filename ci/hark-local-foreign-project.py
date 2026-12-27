@@ -1,7 +1,8 @@
 from pathlib import Path
-import json,sys,re
+import json,sys,re,os
 from collections import Counter
 p,q=map(Path,sys.argv[1:3]);rc=int(sys.argv[3]);assert 0<=rc<=255
+arm=os.environ['HARK_LOCAL_FOREIGN_ARM'];assert arm in ('A','B')
 for f in (p,q):assert f.is_file() and not f.is_symlink() and f.stat().st_size<=16*1024*1024
 # Classify local Docker startup error without emitting raw stderr, arguments, paths or values.
 if rc in (125,126,127,124,137):
@@ -30,7 +31,7 @@ def counters(d,pat):
  assert type(d) is dict and len(d)<=200 and all(re.fullmatch(pat,k) for k in d);return {k:numeric(v) for k,v in d.items()}
 categories='(?:candidate|candidate_exact|candidate_wrong_port|fixed_demo|production_api|loopback|ipwho|crisp|google_public|other|malformed)'
 selftest=rows(q,'HARK_CANDIDATE_CONNECT_PROFILE_SELFTEST');assert len(selftest)==1 and selftest[0]=={'engine':'chromium','negative':17,'positive':1,'old_form_preserved':1,'webkit_exact_only':1,'mixed_reject':1,'network':0};print('HARK_LOCAL_FOREIGN_CONNECT_SELFTEST negative=17 positive=1 network=0')
-r=rows(q,'HARK_CANDIDATE_RELAY_SUMMARY');assert len(r)==1;r=r[0]
+r=rows(q,'HARK_CANDIDATE_RELAY_SUMMARY');assert len(r)==1;r=r[0];relay=r.copy()
 assert r.get('accepted')==r.get('sni_h1')==0 and not any(k.startswith('bytes_') or k=='phase_upstream' or k=='phase_dns' for k in r)
 target=counters({k:v for k,v in r.items() if k.startswith('target_')},'target_'+categories)
 phase=counters({k:v for k,v in r.items() if k.startswith('phase_')},r'phase_[a-z_]{1,48}')
@@ -39,35 +40,55 @@ page=rows(p,'HARK_LOCAL_FOREIGN_PAGE');assert len(page)<=2
 for x in page:
  assert set(x)=={'kind','counts','initiators','raw'} and x['kind']=='candidate' and x['raw']==0
  print('HARK_LOCAL_FOREIGN_PAGE '+json.dumps({'counts':counters(x['counts'],categories+r'_(?:document|stylesheet|image|media|font|script|xhr|fetch|websocket|other)|invalid'),'initiators':counters(x['initiators'],categories+r'_(?:parser|script|preload|preflight|other|SignedExchange)|invalid'),'raw':0},separators=(',',':')))
-net=rows(p,'HARK_LOCAL_FOREIGN_NETLOG');ev=rows(p,'HARK_LOCAL_FOREIGN_NETLOG_EVENT');assert len(net)<=1 and len(ev)<=240
+net=rows(p,'HARK_LOCAL_FOREIGN_NETLOG');links=rows(p,'HARK_LOCAL_FOREIGN_TUNNEL_LINK');assert len(net)<=1 and len(links)<=64
 cats=set(('candidate','fixed_demo','production_api','loopback','ipwho','crisp','google_public','other','missing','chrome_internal','chrome_extension','about','none'))
 types=set(('URL_REQUEST','HTTP_STREAM_JOB_CONTROLLER','HTTP_STREAM_JOB','HTTP_STREAM_REQUEST','HTTP_PROXY_CONNECT_JOB','CONNECT_JOB','SOCKET','SOCKET_POOL','HTTP_TRANSACTION','HTTP_STREAM_POOL_JOB_CONTROLLER','HTTP_STREAM_POOL_JOB','HTTP_STREAM_POOL_GROUP','TCP_CONNECT','SSL_CONNECT','HOST_RESOLVER_IMPL_JOB','HOST_RESOLVER_MANAGER_JOB','PROXY_RESOLUTION_SERVICE','HTTP_STREAM_POOL_ATTEMPT_MANAGER','TRANSPORT_CONNECT_JOB','SSL_CONNECT_JOB','other'))
-events=set(('URL_REQUEST_START_JOB','REQUEST_ALIVE','HTTP_STREAM_JOB_CONTROLLER','HTTP_STREAM_JOB_CONTROLLER_BOUND','HTTP_STREAM_JOB_CONTROLLER_PROXY_SERVER_RESOLVED','HTTP_STREAM_JOB','HTTP_STREAM_JOB_BOUND_TO_REQUEST','HTTP_STREAM_REQUEST','HTTP_STREAM_REQUEST_BOUND_TO_JOB','HTTP_STREAM_JOB_INIT_CONNECTION','HTTP_TRANSACTION_TUNNEL_SEND_REQUEST','HTTP_TRANSACTION_SEND_TUNNEL_HEADERS','HTTP_TRANSACTION_READ_TUNNEL_RESPONSE_HEADERS','HTTP_PROXY_CONNECT_JOB_CONNECT','HTTP_PROXY_CONNECT_JOB','CONNECT_JOB','CONNECT_JOB_SET_SOCKET','SOCKET_POOL_BOUND_TO_CONNECT_JOB','SOCKET_POOL_BOUND_TO_SOCKET','SOCKET_POOL_CONNECT_JOB_CREATED','SOCKET_ALIVE','TCP_CONNECT','SSL_CONNECT','HTTP_STREAM_POOL_JOB_CONTROLLER_ALIVE','HTTP_STREAM_POOL_JOB_CONTROLLER_JOB_BOUND','HTTP_STREAM_POOL_JOB_CONTROLLER_PRECONNECT_BOUND','HTTP_STREAM_POOL_JOB_ALIVE','PROXY_RESOLUTION_SERVICE','PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST','HTTP_TRANSACTION_SEND_REQUEST','HTTP_TRANSACTION_SEND_REQUEST_HEADERS','other'))
-def uint(x,nullable=False):assert (nullable and x is None) or type(x) is int and 0<=x<=4294967295
+def uint(x):assert type(x) is int and 0<=x<=4294967295
 def sint(x):assert x is None or type(x) is int and -2147483648<=x<=2147483647
 def en(x,vals):assert x in vals
-for q in ev:
- assert set(q)=={'ordinal','source','sourceTypeId','sourceKind','event','eventId','phase','seed','dependency','dependencyTypeId','dependencyKind','url','destination','logicalDestination','originDestination','initiator','requestType','annotation','tunnel','jobType','preconnect','netError'}
- for k in ('ordinal','source','sourceTypeId'):uint(q[k])
- for k in ('eventId','dependency','dependencyTypeId'):uint(q[k],True)
- assert (q['dependency'] is None)==(q['dependencyTypeId'] is None) and type(q['seed']) is bool
- en(q['sourceKind'],types);en(q['dependencyKind'],types);en(q['event'],events)
- en(q['phase'],('PHASE_BEGIN','PHASE_END','PHASE_NONE','BEGIN','END','NONE','other'))
- for k in ('url','destination','logicalDestination','originDestination','initiator','tunnel'):en(q[k],cats)
- en(q['requestType'],('main frame','subframe','other','missing'));en(q['jobType'],('main','preconnect','alternative','dns_alpn_h3','missing'))
- assert q['preconnect'] is None or type(q['preconnect']) is bool;sint(q['annotation']);sint(q['netError'])
- assert q['annotation'] is None or q['event']=='REQUEST_ALIVE' and q['sourceKind']=='URL_REQUEST'
- assert q['preconnect'] is None or q['event']=='HTTP_STREAM_JOB_CONTROLLER'
- assert q['jobType']=='missing' or q['event']=='HTTP_STREAM_JOB'
- print('HARK_LOCAL_FOREIGN_NETLOG_EVENT '+json.dumps(q,separators=(',',':')))
-assert [q['ordinal'] for q in ev]==sorted(set(q['ordinal'] for q in ev))
-net_ok=False
+def node(x):
+ uint(x['source']);uint(x['sourceTypeId']);en(x['sourceKind'],types);return (x['source'],x['sourceTypeId'])
+def checkpath(p,source,end):
+ assert type(p) is list and 1<=len(p)<=128
+ for i,n in enumerate(p):
+  assert set(n)=={'source','sourceTypeId','sourceKind','via'};node(n)
+  en(n['via'],('root',) if i==0 else ('source_to_dependency','dependency_to_source','both'))
+ assert node(p[0])==source and node(p[-1])==end and len({node(n) for n in p})==len(p)
+known_tunnel=Counter();linked_autofill_only=0;linked_network_time_only=0;linked_ambiguous=0;linked_unannotated=0
+for q in links:
+ assert set(q)=={'ordinal','source','sourceTypeId','sourceKind','category','event','associated','controllers','linkedRequests','interpretation'}
+ uint(q['ordinal']);source=node(q);en(q['category'],cats-{'candidate','missing','chrome_internal','chrome_extension','about','none'})
+ en(q['event'],('HTTP_TRANSACTION_SEND_TUNNEL_HEADERS','HTTP_TRANSACTION_TUNNEL_SEND_REQUEST'));assert q['interpretation']=='dependency_link_not_causal'
+ assert type(q['associated']) is list and len(q['associated'])<=128 and type(q['controllers']) is list and len(q['controllers'])<=128
+ for r in q['associated']:
+  assert set(r)=={'ordinal','annotation','origin','initiator','event','source','sourceTypeId','sourceKind','dependencyPath'}
+  uint(r['ordinal']);assert r['sourceKind']=='URL_REQUEST';end=node(r);checkpath(r['dependencyPath'],source,end);sint(r['annotation']);en(r['origin'],cats);en(r['initiator'],cats);en(r['event'],('REQUEST_ALIVE','URL_REQUEST_START_JOB'));assert (r['annotation'] is not None)==(r['event']=='REQUEST_ALIVE')
+ for r in q['controllers']:
+  assert set(r)=={'ordinal','event','preconnect','jobType','source','sourceTypeId','sourceKind','dependencyPath'}
+  uint(r['ordinal']);end=node(r);checkpath(r['dependencyPath'],source,end)
+  en(r['event'],('HTTP_STREAM_JOB_CONTROLLER','HTTP_STREAM_JOB'));assert r['preconnect'] is None or type(r['preconnect']) is bool
+  en(r['jobType'],('main','preconnect','alternative','dns_alpn_h3','missing'));assert (r['preconnect'] is not None)==(r['event']=='HTTP_STREAM_JOB_CONTROLLER') and (r['jobType']!='missing')==(r['event']=='HTTP_STREAM_JOB')
+ assert numeric(q['linkedRequests'])==sum(x['event']=='REQUEST_ALIVE' for x in q['associated'])
+ annotations={x['annotation'] for x in q['associated'] if x['event']=='REQUEST_ALIVE'}
+ if annotations=={88863520}:linked_autofill_only+=1
+ elif annotations=={46188932}:linked_network_time_only+=1
+ elif len(annotations)>1:linked_ambiguous+=1
+ elif not annotations:linked_unannotated+=1
+ known_tunnel[q['category']]+=1
+ print('HARK_LOCAL_FOREIGN_TUNNEL_LINK '+json.dumps({'arm':arm,**q},separators=(',',':')))
+assert [q['ordinal'] for q in links]==sorted(set(q['ordinal'] for q in links))
+net_ok=False;anno={}
 for x in net:
- assert set(x)=={'status','rawExport','deleted','bytes','events','seedCount','tunnelRows','initiatorRows','clipped','rows'} and x['rawExport']==0 and type(x['deleted']) is bool and type(x['clipped']) is bool
- en(x['status'],('parsed','near_cap','graph_cap','missing','empty','invalid'));assert numeric(x['rows'])==len(ev)
- z={'status':x['status'],'bytes':numeric(x['bytes']),'events':numeric(x['events']),'seedCount':numeric(x['seedCount']),'rows':numeric(x['rows']),'tunnelRows':counters(x['tunnelRows'],categories),'initiatorRows':counters(x['initiatorRows'],r'(?:request_alive|url_request)_'+categories),'rawExport':0,'deleted':x['deleted'],'clipped':x['clipped']}
+ assert set(x)=={'status','rawExport','deleted','bytes','events','seedCount','tunnelRows','initiatorRows','annotationCounts','clipped','links','graphNodes','graphEdges','graphComplete'} and x['rawExport']==0 and type(x['deleted']) is bool and type(x['clipped']) is bool and type(x['graphComplete']) is bool
+ en(x['status'],('parsed','near_cap','graph_cap','missing','empty','invalid'));assert numeric(x['links'])==len(links)
+ anno=counters(x['annotationCounts'],r'-?[0-9]{1,10}')
+ assert all(-2147483648<=int(k)<=2147483647 and str(int(k))==k and v>0 for k,v in anno.items())
+ z={'arm':arm,'status':x['status'],'bytes':numeric(x['bytes']),'events':numeric(x['events']),'seedCount':numeric(x['seedCount']),'links':numeric(x['links']),'graphNodes':numeric(x['graphNodes']),'graphEdges':numeric(x['graphEdges']),'graphComplete':x['graphComplete'],'tunnelRows':counters(x['tunnelRows'],categories),'initiatorRows':counters(x['initiatorRows'],r'(?:request_alive|url_request)_'+categories),'annotationCounts':anno,'rawExport':0,'deleted':x['deleted'],'clipped':x['clipped']}
+ assert z['graphComplete']==(z['status']=='parsed' and not z['clipped']) and z['graphNodes']<=4096 and z['graphEdges']<=16384
  print('HARK_LOCAL_FOREIGN_NETLOG '+json.dumps(z,separators=(',',':')))
- net_ok=z['status']=='parsed' and z['deleted'] and not z['clipped'] and 0<z['bytes']<7*1024*1024
+ # Exact complete raw tunnel counts and strict relay-target counts must agree; no unclassified refusal can be called a clean arm.
+ relay_foreign={k[len('target_'):]:v for k,v in target.items() if k!='target_candidate_exact' and v}
+ net_ok=z['graphComplete'] and z['deleted'] and 0<z['bytes']<7*1024*1024 and dict(known_tunnel)==z['tunnelRows']==relay_foreign and sum(relay_foreign.values())==relay['denied']==relay.get('phase_connect_target',0)
 f=rows(p,'HARK_LOCAL_FOREIGN_FIXTURE');assert len(f)<=1
 for x in f:
  assert set(x)=={'served','missed','upstream','oidc','raw'} and x['upstream']==x['oidc']==x['raw']==0
@@ -75,8 +96,13 @@ for x in f:
 atomic=rows(p,'HARK_STATIC_ATOMIC_READY');modes=['cold-reduced','normal','live-reduced','live-normal'];assert all(x['engine']=='chromium' and x['width']==320 and x['theme']=='light' and x['mode'] in modes for x in atomic)
 pol=rows(p,'HARK_CANDIDATE_CHROMIUM_POLICY');flags=rows(p,'HARK_CANDIDATE_CHROMIUM_LAUNCH_FLAGS');controls=rows(p,'HARK_CANDIDATE_CONTEXT_PROXY_CONTROL')
 assert all(x['policyValue'] is False and x['fullChrome']==x['machine']==x['mandatory']==x['platform']==x['ok']==1 for x in pol)
-assert all(x['defaultsExact'] and x['networkFlags'] and x['disabledFeaturesCount']==15 for x in flags)
+assert all(x['defaultsExact'] and x['networkFlags'] and x['disabledFeaturesCount']==(15 if arm=='A' else 16) and x['arm']==arm and x['autofillDisabled']==(arm=='B') and x['pwDefaultFeaturesCount']==13 and x['diagnosticFeaturesCount']==(2 if arm=='A' else 3) for x in flags)
 assert all(x['directCandidate']==x['unknownDenied']==x['tokenUsed']==x['productRead']==0 and len(x['cases'])==7 for x in controls)
 complete=rc==0 and [x['mode'] for x in atomic]==modes and len(page)==2 and net_ok and len(net)==len(f)==len(controls)==1 and f[0]['served']>0 and f[0]['missed']==0 and [x['kind'] for x in pol]==['direct','formal_after'] and [x['kind'] for x in flags]==['direct','proxy_control','formal']
-print('HARK_LOCAL_FOREIGN_DIAGNOSTIC '+json.dumps({'browser_rc':rc,'local_modes':[x['mode'] for x in atomic],'controls':len(controls),'policy':len(pol),'launch_flags':len(flags),'complete':bool(complete),'reproduced_foreign_target':r.get('phase_connect_target',0)>0,'upstream':0,'oidc':0,'alias_write':0,'product_acceptance':0,'local_http_headers_differ':1,'raw_export':0},separators=(',',':')))
+print('HARK_LOCAL_FOREIGN_DIAGNOSTIC '+json.dumps({'arm':arm,'browser_rc':rc,'local_modes':[x['mode'] for x in atomic],'controls':len(controls),'policy':len(pol),'launch_flags':len(flags),'complete':bool(complete),'reproduced_foreign_target':relay.get('phase_connect_target',0)>0,'upstream':0,'oidc':0,'alias_write':0,'product_acceptance':0,'local_http_headers_differ':1,'raw_export':0},separators=(',',':')))
+receipt={'arm':arm,'complete':bool(complete),'foreign':numeric(relay['denied']),'google_public':numeric(target.get('target_google_public',0)),'autofill_requests':numeric(anno.get('88863520',0)),'network_time_requests':numeric(anno.get('46188932',0)),'linked_autofill_only':linked_autofill_only,'linked_network_time_only':linked_network_time_only,'linked_ambiguous':linked_ambiguous,'linked_unannotated':linked_unannotated,'local_modes':len(atomic),'upstream':0,'oidc':0,'product_acceptance':0}
+d=Path(os.environ['RUNNER_TEMP'])/('hark-local-foreign-ab-'+os.environ['GITHUB_RUN_ID']);assert d.is_dir() and not d.is_symlink() and d.stat().st_mode&0o777==0o700
+out=d/(arm+'.json');assert not out.exists() and not out.is_symlink()
+with open(out,'x') as f:os.chmod(out,0o600);json.dump(receipt,f,separators=(',',':'))
+print('HARK_LOCAL_FOREIGN_AB_ARM '+json.dumps(receipt,separators=(',',':')))
 assert complete
