@@ -13,29 +13,40 @@ def exact(x,keys):req(type(x) is dict and set(x)==set(keys.split()));return x
 def token(x,pat):req(type(x) is str and re.fullmatch(pat,x) is not None);return x
 def sha(x):return token(x,r"[a-f0-9]{64}")
 def commit(x):return token(x,r"[a-f0-9]{40}")
-BLOBS={"topbar":"src/views/layout/MainBoard.vue","carousel":"src/views/docs/DocDetail.vue","geometry_calendar":"src/components/common/WinterCardSnow.vue","entry":"index.html","landing":"public/landing01.html","pointer":"public/seasonal-pointer-20261210-demo-overlap-r7.js"}
-def validate(x):
- exact(x,"schema nonce source_repository candidate_source previous_source previous_host refs expected geometry_old_expected blobs")
+BLOBS={"topbar":"src/views/layout/MainBoard.vue","carousel":"src/views/docs/DocDetail.vue","geometry_calendar":"src/components/common/WinterCardSnow.vue","entry":"index.html","landing":"public/landing01.html","pointer":"public/seasonal-pointer-20261210-demo-overlap-r7.js","notice_guide":"src/views/dashboard/Dashboard.vue"}
+def validate_base(x):
+ exact(x,"schema nonce source_repository candidate_source previous_source previous_host refs prior_full_expected geometry_old_expected blobs")
  req(x["schema"]=="immutable-full-precheck-v1" and len(set(bytes.fromhex(sha(x["nonce"]))))>=16)
  token(x["source_repository"],r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}");commit(x["candidate_source"]);commit(x["previous_source"]);req(x["candidate_source"]!=x["previous_source"])
  token(x["previous_host"],r"[a-z0-9][a-z0-9-]{1,100}\.vercel\.app")
  r=exact(x["refs"],"baseline_dist proof_ref historical_fixture snow_baseline_dist geometry_old_dist geometry_old_source");[commit(v) for v in r.values()]
- for name in ("expected","geometry_old_expected"):
+ for name in ("prior_full_expected","geometry_old_expected"):
   q=exact(x[name],"manifest index wire");[sha(v) for v in q.values()]
- req(x["expected"]!=x["geometry_old_expected"])
+ req(x["prior_full_expected"]!=x["geometry_old_expected"])
  b=exact(x["blobs"]," ".join(BLOBS));[commit(v) for v in b.values()]
  return x
+def validate(x):
+ exact(x,"schema nonce base_sha256 base baseline_parent baseline_parent_dashboard_blob");req(x["schema"]=="immutable-cold-clock-v1" and len(set(bytes.fromhex(sha(x["nonce"]))))>=16)
+ b=validate_base(x["base"]);req(SHA(b)==sha(x["base_sha256"]))
+ commit(x["baseline_parent"]);commit(x["baseline_parent_dashboard_blob"]);req(x["baseline_parent"] not in (b["candidate_source"],b["previous_source"]) and x["baseline_parent_dashboard_blob"]!=b["blobs"]["notice_guide"])
+ return x
+def active(x,role=None):
+ role=role or os.environ.get("HARK_DEDUP_ROLE","baseline" if os.environ.get("GITHUB_JOB")=="admission" else "")
+ req(role=="baseline")
+ b=dict(x["base"]);b["blobs"]=dict(b["blobs"]);b["_comparison_role"]=role;b["_original_candidate"]=x["base"]["candidate_source"];b["_original_winter_blob"]=x["base"]["blobs"]["geometry_calendar"];b["_baseline_parent"]=x["baseline_parent"];b["_baseline_parent_dashboard_blob"]=x["baseline_parent_dashboard_blob"]
+ return b
 def read_secret():
  raw=os.environ.get("HARK_FULL_SCOPE_JSON","");digest=os.environ.get("HARK_FULL_SCOPE_SHA256","");sha(digest);req(0<len(raw.encode())<=8192)
  x=validate(json.loads(raw,object_pairs_hook=unique));req(DUMP(x)==raw and SHA(x)==digest);return x,digest
 def load(path,digest):
  p=Path(path);req(p.is_file() and not p.is_symlink() and stat.S_IMODE(p.stat().st_mode)==0o600 and 0<p.stat().st_size<=8192)
- x=validate(json.loads(p.read_text(),object_pairs_hook=unique));req(SHA(x)==sha(digest));return x
+ x=validate(json.loads(p.read_text(),object_pairs_hook=unique));req(SHA(x)==sha(digest));return active(x)
 def values(x,d):
  v={"SOURCE_REPOSITORY":x["source_repository"],"CANDIDATE_SOURCE":x["candidate_source"],"PREVIOUS_SOURCE":x["previous_source"],"PREVIOUS_HOST":x["previous_host"],"SCOPE_SHA":d}
  for k,q in x["refs"].items():v[k.upper()]=q
+ v["BASELINE_PARENT"]=x["_baseline_parent"];v["BASELINE_PARENT_DASHBOARD_BLOB"]=x["_baseline_parent_dashboard_blob"]
  v["GEOMETRY_OLD_SOURCE_SHORT"]=x["refs"]["geometry_old_source"][:8];v["CANDIDATE_SOURCE_SHORT"]=x["candidate_source"][:8]
- for name,prefix in (("expected","CANDIDATE"),("geometry_old_expected","GEOMETRY_OLD")):
+ for name,prefix in (("prior_full_expected","CANDIDATE"),("geometry_old_expected","GEOMETRY_OLD")):
   for k,q in x[name].items():v[prefix+"_"+k.upper()]=q
  for k,q in x["blobs"].items():v["BLOB_"+k.upper()]=q
  req(all(re.fullmatch(r"[A-Za-z0-9_.:/-]+",q) for q in v.values()));return v
@@ -46,12 +57,17 @@ def verify_candidate(root,x):
  diff=git("diff","--name-status","--no-renames",x["previous_source"],"HEAD").splitlines()
  req(diff==["M\t"+k for k in sorted(BLOBS.values())])
  for role,name in BLOBS.items():req(git("hash-object",name)==x["blobs"][role])
+ baseA=x["_original_candidate"];parentA=x["_baseline_parent"]
+ req(git("rev-list","--parents","-n1",baseA)==baseA+" "+parentA)
+ req(git("diff","--name-status","--no-renames",parentA,baseA)=="M\tsrc/views/dashboard/Dashboard.vue")
+ req(git("diff","--numstat","--no-renames",parentA,baseA)=="40\t0\tsrc/views/dashboard/Dashboard.vue")
+ req(git("rev-parse",parentA+":src/views/dashboard/Dashboard.vue")==x["_baseline_parent_dashboard_blob"])
  req(not git("status","--porcelain"))
 def seal(x,d,run,T,old=False):
- q=x["geometry_old_expected" if old else "expected"];return SHA({"scope_sha":d,"run":run,"T":T,"role":"old" if old else "candidate",**q})
+ q=x["geometry_old_expected" if old else "prior_full_expected"];return SHA({"scope_sha":d,"run":run,"T":T,"role":"old" if old else "candidate",**q})
 def main():
  req(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("RUNNER_DEBUG","0")!="1")
- x,d=read_secret();v=values(x,d)
+ x,d=read_secret();v=values(active(x,"baseline"),d)
  # GitHub workflow commands mask every protected value before private checkout.
  for q in sorted(set(v.values())-{d},key=len,reverse=True):
   req(8<=len(q)<=1024 and "%" not in q);print("::add-mask::"+q,flush=True)

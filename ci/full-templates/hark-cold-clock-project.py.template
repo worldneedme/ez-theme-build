@@ -1,0 +1,27 @@
+"""Project only bounded numeric same-clock evidence, never a gate vote."""
+import json,math,sys
+from pathlib import Path
+
+def req(v):
+ if not v:raise ValueError('clock telemetry rejected')
+def num(v):req(type(v) in (int,float) and math.isfinite(v) and 0<=v<=30000);return v
+def summ(v):
+ req(type(v) is list and len(v)<=512);q=sorted(num(x) for x in v)
+ def percentile(frac):return round(q[max(0,math.ceil(len(q)*frac)-1)],3) if q else None
+ return {'count':len(q),'max_ms':round(max(q),3) if q else None,'p50_ms':percentile(.5),'p90_ms':percentile(.9)}
+def project(path):
+ p=Path(path);req(p.is_file() and not p.is_symlink() and p.stat().st_size<=64*1024*1024)
+ rows=[]
+ for l in p.read_text(errors='replace').splitlines():
+  if l.startswith('HARK_GEOMETRY_REGRESSION '):
+   q=json.loads(l.split(' ',1)[1]);req((q['engine'],q['lane'],q['mode'])==('webkit','candidate','normal'))
+   if q['phase']=='cold':rows.append(q)
+ req(len(rows)==1);q=rows[0];v=q.get('clockLedger');req(type(v) is dict and set(v)=={'work','wait','lost'} and type(v['lost']) is int and 0<=v['lost']<=100000)
+ req(type(v['wait']) is list and len(v['wait'])<=512 and all(type(x) is dict and set(x)=={'ms','expired'} and type(x['expired']) is bool for x in v['wait']))
+ work=summ(v['work']);wait=summ([x['ms'] for x in v['wait'] if not x['expired']]);expired=summ([x['ms'] for x in v['wait'] if x['expired']]);req(expired['count']<=1)
+ if q['passed']==1:ready=num(q['ready']);qualified=q['frames'];observed=None;req(type(qualified) is int and qualified>=6 and expired['count']==0)
+ else:ready=num(q['readyMs']);qualified=q['readyFrames'];observed=q['frames'];req(type(qualified) is int and type(observed) is int and 0<=qualified<=observed<=512)
+ return {'clock_domain':'page_performance_now','work':work,'callback_wait':wait,'deadline_wait':expired,'lost':v['lost'],'cold_passed':q['passed']==1,'ready_ms':ready,'ready_frames':qualified,'observed_frames':observed,'diagnostic_only':True,'release_eligible':False}
+if __name__=='__main__':
+ try:print('HARK_COLD_CLOCK_SUMMARY '+json.dumps(project(sys.argv[1]),separators=(',',':'),allow_nan=False),flush=True)
+ except Exception:print('HARK_COLD_CLOCK_UNAVAILABLE diagnostic_only=1 release_eligible=0',flush=True);raise SystemExit(78)

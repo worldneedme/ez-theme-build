@@ -4,12 +4,13 @@ import hashlib,json,os,re,runpy,stat,subprocess,sys,tempfile,signal,time
 HERE=Path(__file__).resolve().parent;S=runpy.run_path(str(HERE/"hark-full-scope.py"));req=S["req"]
 DIAG=runpy.run_path(str(HERE/"hark-full-diagnostic-r2.py"))["project"]
 DIAG3=runpy.run_path(str(HERE/"full-templates/hark-full-targeted-project-r3.py.template"))["project"]
+
 def write_output(k,v):
- req(k in ("seal","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
+ req(k in ("diagnostic_receipt","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
  with open(out,"a") as f:f.write(k+"="+v+"\n")
 def project_proof(raw,x,sd,lane,run,T):
  req(len(raw.encode())<2048);q=json.loads(raw,object_pairs_hook=S["unique"]);req(type(q) is dict)
- z=x["expected"];req(q.pop("wire")==z["wire"] and q.pop("index")==z["index"] and q.pop("build_manifest")==z["manifest"])
+ z=x["prior_full_expected"];req(q.pop("wire")==z["wire"] and q.pop("index")==z["index"] and q.pop("build_manifest")==z["manifest"])
  engine=os.environ["HARK_PARITY_ENGINE"];suite=os.environ["HARK_WIDTH_SUITE"];req(engine in ("chromium","webkit") and suite in ("classic","route","static","width","ui"))
  if suite=="ui":
   req(q=={"source":x["candidate_source"],"sha":T,"run":run,"attempt":1,"core":4,"engine":engine,"registration":8,"otherAuth":4,"screenshots":16})
@@ -180,6 +181,20 @@ def safe_diagnostics(raw,gate,lane):
     line=line.rstrip("\r\n")
     if len(line)>65536:continue
     try:
+     if line=="HARK_COLD_REFERENCE_SEAL exact=1 stamped=416 canonical=413 wire=409 release_eligible=0 production=0":q["reference_seal"]={"exact":1,"stamped":416,"canonical":413,"wire":409,"release_eligible":0};continue
+     if line=="HARK_COLD_CLOCK_UNAVAILABLE diagnostic_only=1 release_eligible=0":q["cold_clock_unavailable"]=True;continue
+     if line.startswith("HARK_COLD_CLOCK_SUMMARY "):
+      x=json.loads(line.split(" ",1)[1]);req(set(x)=={"clock_domain","work","callback_wait","deadline_wait","lost","cold_passed","ready_ms","ready_frames","observed_frames","diagnostic_only","release_eligible"} and x["clock_domain"]=="page_performance_now" and x["diagnostic_only"] is True and x["release_eligible"] is False and type(x["cold_passed"]) is bool)
+      import math
+      def n(v):req(type(v) in (int,float) and math.isfinite(v) and 0<=v<=30000);return v
+      def c(v):req(type(v) is int and 0<=v<=100000);return v
+      def stats(v):
+       req(set(v)=={"count","max_ms","p50_ms","p90_ms"} and c(v["count"])<=512)
+       for k in ("max_ms","p50_ms","p90_ms"):
+        if v["count"]==0:req(v[k] is None)
+        else:n(v[k])
+       return v
+      req("cold_clock" not in q);q["cold_clock"]={"clock_domain":x["clock_domain"],"work":stats(x["work"]),"callback_wait":stats(x["callback_wait"]),"deadline_wait":stats(x["deadline_wait"]),"lost":c(x["lost"]),"cold_passed":x["cold_passed"],"ready_ms":n(x["ready_ms"]),"ready_frames":c(x["ready_frames"]),"observed_frames":None if x["observed_frames"] is None else c(x["observed_frames"]),"diagnostic_only":True,"release_eligible":False};continue
      if project_static_line(line,q):continue
      if DIAG(line,q,lane):continue
      if DIAG3(line,q,lane):continue
@@ -196,14 +211,37 @@ def safe_diagnostics(raw,gate,lane):
      m=re.fullmatch(r"HARK_ARTIFACT_EVIDENCE mode=(snapshot|verify) count=([0-9]+) tree_sha256=[a-f0-9]{64}",line)
      if m:req(0<int(m[2])<=1000);q["local_evidence"]={"mode":m[1],"count":int(m[2]),"public_upload":0}
     except Exception:invalid+=1
-   if q or invalid:print("HARK_FULL_SAFE_DIAGNOSTIC "+S["DUMP"]({"gate":gate,"lane":lane,"data":q,"invalid":min(invalid,100000),"raw_export":0}),flush=True)
+   if q or invalid:print("HARK_FULL_SAFE_DIAGNOSTIC "+S["DUMP"]({"gate":gate,"lane":lane,"comparison_role":os.environ["HARK_DEDUP_ROLE"],"data":q,"invalid":min(invalid,100000),"raw_export":0}),flush=True)
  except Exception:print("HARK_FULL_SAFE_DIAGNOSTIC_REJECTED raw_export=0",flush=True)
 ALIASES={"grid_03":"notice_03","grid_08":"notice_08","snow_03":"notice_03","doc_chromium_03":"notice_03","doc_webkit_03":"notice_03","doc_webkit_08":"doc_chromium_08","doc_webkit_10":"doc_chromium_10","doc_webkit_11":"doc_chromium_11","doc_webkit_12":"doc_chromium_12","doc_webkit_14":"doc_chromium_14","topbar_03":"notice_03","topbar_08":"doc_chromium_08","geometry_webkit_old_normal_03":"notice_03","geometry_webkit_old_normal_11":"doc_chromium_10","geometry_webkit_old_normal_13":"geometry_chromium_14","geometry_webkit_old_reduced_03":"notice_03","geometry_webkit_old_reduced_07":"geometry_webkit_old_normal_07","geometry_webkit_old_reduced_08":"geometry_webkit_old_normal_08","geometry_webkit_old_reduced_09":"geometry_webkit_old_normal_09","geometry_webkit_old_reduced_11":"doc_chromium_10","geometry_webkit_old_reduced_12":"geometry_webkit_old_normal_12","geometry_webkit_old_reduced_13":"geometry_chromium_14","geometry_chromium_candidate_normal_03":"notice_03","geometry_chromium_candidate_normal_09":"geometry_webkit_old_normal_07","geometry_chromium_candidate_normal_11":"geometry_webkit_old_normal_09","geometry_chromium_candidate_normal_13":"doc_chromium_10","geometry_chromium_candidate_normal_15":"geometry_chromium_14","geometry_chromium_candidate_reduced_03":"notice_03","geometry_chromium_candidate_reduced_09":"geometry_webkit_old_normal_07","geometry_chromium_candidate_reduced_10":"geometry_chromium_candidate_normal_10","geometry_chromium_candidate_reduced_11":"geometry_webkit_old_normal_09","geometry_chromium_candidate_reduced_13":"doc_chromium_10","geometry_chromium_candidate_reduced_14":"geometry_chromium_candidate_normal_14","geometry_chromium_candidate_reduced_15":"geometry_chromium_14","geometry_webkit_candidate_normal_03":"notice_03","geometry_webkit_candidate_normal_09":"geometry_webkit_old_normal_07","geometry_webkit_candidate_normal_10":"geometry_chromium_candidate_normal_10","geometry_webkit_candidate_normal_11":"geometry_webkit_old_normal_09","geometry_webkit_candidate_normal_13":"doc_chromium_10","geometry_webkit_candidate_normal_14":"geometry_chromium_candidate_normal_14","geometry_webkit_candidate_normal_15":"geometry_chromium_14","geometry_webkit_candidate_reduced_03":"notice_03","geometry_webkit_candidate_reduced_09":"geometry_webkit_old_normal_07","geometry_webkit_candidate_reduced_10":"geometry_chromium_candidate_normal_10","geometry_webkit_candidate_reduced_11":"geometry_webkit_old_normal_09","geometry_webkit_candidate_reduced_13":"doc_chromium_10","geometry_webkit_candidate_reduced_14":"geometry_chromium_candidate_normal_14","geometry_webkit_candidate_reduced_15":"geometry_chromium_14"}
+def measured_binding(x,sd,run,T):
+ role=x["_comparison_role"];req(role=="baseline" and os.environ["GITHUB_JOB"]=="product" and os.environ["GITHUB_RUN_ATTEMPT"]=="1")
+ return {"scope_sha":sd,"run":run,"T":T,"attempt":1,"role":role,"source":x["candidate_source"],"winter_blob":x["blobs"]["geometry_calendar"],"build_count":1,"node":"20.20.2","npm":"10.8.2","canonical_files":413,"wire_files":409,"diagnostic_only":1,"release_eligible":0}
+def measured_path(t,role):
+ req(role in ("baseline","optimized"));return t/("hark-dedup-measured."+role+".json")
+def read_measurement(t,x,sd,run,T,expected_receipt=None):
+ p=measured_path(t,x["_comparison_role"]);req(p.is_file() and not p.is_symlink() and stat.S_IMODE(p.stat().st_mode)==0o600 and 0<p.stat().st_size<=4096)
+ raw=p.read_text();q=json.loads(raw,object_pairs_hook=S["unique"]);req(S["DUMP"](q)==raw)
+ b=measured_binding(x,sd,run,T);req(set(q)==set(b)|{"measured"} and all(q[k]==v for k,v in b.items()))
+ z=q["measured"];req(set(z)=={"manifest","index","wire"});[S["sha"](v) for v in z.values()]
+ req(z not in (x["geometry_old_expected"],x["prior_full_expected"]))
+ if expected_receipt is not None:req(S["SHA"](q)==S["sha"](expected_receipt))
+ return z
+def store_measurement(t,x,sd,run,T,vals):
+ req(set(vals)=={"manifest","index","wire"});[S["sha"](v) for v in vals.values()]
+ req(vals not in (x["geometry_old_expected"],x["prior_full_expected"]))
+ q={**measured_binding(x,sd,run,T),"measured":vals}
+ p=measured_path(t,x["_comparison_role"]);req(not p.exists() and not p.is_symlink())
+ fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+ with os.fdopen(fd,"w") as f:f.write(S["DUMP"](q))
+ req(read_measurement(t,x,sd,run,T)==vals)
+ digest=S["SHA"](q);write_output("diagnostic_receipt",digest)
+ print("HARK_DEDUP_BUILD_RECEIPT "+S["DUMP"]({"role":x["_comparison_role"],"run":run,"T":T,"attempt":1,"scope_sha":sd,"digest":digest,"builds":1,"canonical_files":413,"wire_files":409,"raw_hash_export":0,"diagnostic_only":1,"release_eligible":0}),flush=True)
 def main():
  gate,kind=sys.argv[1:];req(re.fullmatch("[a-z0-9_-]{1,100}",gate) and kind in ("none","seal","proof","fingerprint"))
  w=Path(os.environ["GITHUB_WORKSPACE"]);runtime=w/"v2-runtime";t=Path(os.environ["RUNNER_TEMP"]);script=t/"hark-full-rendered"/(ALIASES.get(gate,gate)+".sh")
  req(script.is_file() and not script.is_symlink() and stat.S_IMODE(script.stat().st_mode)==0o600)
- sd=os.environ["HARK_FULL_SCOPE_SHA256"];x=S["load"](os.environ["HARK_FULL_SCOPE_FILE"],sd);run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"];lane=os.environ["HARK_FULL_LANE"]
+ sd=os.environ["HARK_FULL_SCOPE_SHA256"];x=S["load"](os.environ["HARK_FULL_SCOPE_FILE"],sd);run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"];lane=os.environ["HARK_FULL_LANE"];role=os.environ["HARK_DEDUP_ROLE"];req(role=="baseline" and x["_comparison_role"]==role)
  req(re.fullmatch("[a-z0-9_]{1,64}",lane) and run>0 and re.fullmatch("[a-f0-9]{40}",T))
  old=lane.startswith("geometry_") and "_old_" in lane
  # Independent exact six-file source check, before every actual candidate build.
@@ -214,7 +252,7 @@ def main():
  for key in ("HARK_FULL_SCOPE_JSON","SOURCE_WRITE_KEY","VERCEL_TOKEN","GITHUB_TOKEN","GH_TOKEN","GH_READ_TOKEN","ACTIONS_RUNTIME_TOKEN","ACTIONS_RUNTIME_URL","ACTIONS_CACHE_URL","ACTIONS_RESULTS_URL","ACTIONS_ID_TOKEN_REQUEST_URL","ACTIONS_ID_TOKEN_REQUEST_TOKEN"):env.pop(key,None)
  if kind!="fingerprint":env.pop("SOURCE_READ_KEY",None)
  if lane.startswith("geometry_"):
-  z=x["geometry_old_expected" if old else "expected"]
+  z=read_measurement(t,x,sd,run,T,os.environ["HARK_DEDUP_EXPECTED_RECEIPT"]) if gate=="geometry_webkit_candidate_normal_14" else x["geometry_old_expected" if old else "prior_full_expected"]
   for key in ("index","manifest","wire"):env["HARK_GEOMETRY_CANDIDATE_"+key.upper()]=z[key]
  with tempfile.TemporaryDirectory(prefix="hark-full-private.",dir=t) as dd:
   p=Path(dd);p.chmod(0o700)
@@ -247,23 +285,23 @@ def main():
   output=(p/"GITHUB_OUTPUT").read_text();req(len(output.encode())<=8192)
   if ok:
    if gate.endswith("_candidate_build"):
-    p0=t/"ez-micro-v2-parity";z=x["expected"]
+    p0=t/"ez-micro-v2-parity";z=x["prior_full_expected"]
     req((p0/"candidate-manifest.sha").read_text().strip()==z["manifest"] and (p0/"candidate-wire.sha").read_text().strip()==z["wire"] and hashlib.sha256((p0/"dist/index.html").read_bytes()).hexdigest()==z["index"])
    if kind=="seal":
     rows=output.splitlines();req(len(rows)==3)
     vals={}
     for row in rows:
      k,v=row.split("=",1);req(k not in vals and k in ("manifest","index","wire"));vals[k]=v
-    req(vals==x["geometry_old_expected" if old else "expected"])
-    write_output("seal",S["seal"](x,sd,run,T,old))
+    req(not old and gate=="geometry_webkit_candidate_normal_10")
+    store_measurement(t,x,sd,run,T,vals)
    elif kind=="proof":
     req(output.startswith("proof=") and len(output.splitlines())==1)
     write_output("proof",S["DUMP"](project_proof(output[len("proof="):].strip(),x,sd,lane,run,T)))
    else:req(not output)
-  # Numeric diagnostic and approved local evidence counts only after original checks.
   safe_diagnostics(raw,gate,lane)
+  # Numeric diagnostic and approved local evidence counts above, even on inconclusive classification.
   # No arbitrary stdout; preserve only actual gate return code and fixed gate role.
-  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0}),flush=True)
+  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0,"comparison_role":role}),flush=True)
   return 0 if ok else 78
 if __name__=="__main__":
  try:raise SystemExit(main())
