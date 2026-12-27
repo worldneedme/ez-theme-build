@@ -3,9 +3,10 @@ from pathlib import Path
 import hashlib,json,os,re,runpy,stat,subprocess,sys,tempfile,signal,time
 HERE=Path(__file__).resolve().parent;S=runpy.run_path(str(HERE/"hark-full-scope.py"));req=S["req"]
 DIAG=runpy.run_path(str(HERE/"hark-full-diagnostic-r2.py"))["project"]
+AGG=runpy.run_path(str(HERE/"full-templates/hark-full-aggregate-observer.py.template"))["project"]
 DIAG3=runpy.run_path(str(HERE/"full-templates/hark-full-targeted-project-r3.py.template"))["project"]
 def write_output(k,v):
- req(k in ("seal","proof"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
+ req(k in ("seal","proof","geometry_aux"));out=os.environ["GITHUB_OUTPUT"];req(type(v) is str and "\n" not in v and len(v)<=8192)
  with open(out,"a") as f:f.write(k+"="+v+"\n")
 def project_proof(raw,x,sd,lane,run,T):
  req(len(raw.encode())<2048);q=json.loads(raw,object_pairs_hook=S["unique"]);req(type(q) is dict)
@@ -180,6 +181,8 @@ def safe_diagnostics(raw,gate,lane):
     line=line.rstrip("\r\n")
     if len(line)>65536:continue
     try:
+     if line=="HARK_FULL_AGGREGATE_UNAVAILABLE observational_only=1":q["aggregate_scheduler_unavailable"]=True;continue
+     if AGG(line,q,lane):continue
      if project_static_line(line,q):continue
      if DIAG(line,q,lane):continue
      if DIAG3(line,q,lane):continue
@@ -196,11 +199,14 @@ def safe_diagnostics(raw,gate,lane):
      m=re.fullmatch(r"HARK_ARTIFACT_EVIDENCE mode=(snapshot|verify) count=([0-9]+) tree_sha256=[a-f0-9]{64}",line)
      if m:req(0<int(m[2])<=1000);q["local_evidence"]={"mode":m[1],"count":int(m[2]),"public_upload":0}
     except Exception:invalid+=1
+   rows=q.pop("aggregate_scheduler_samples",[])
+   if rows and "aggregate_scheduler_status" not in q:q["aggregate_scheduler_unavailable"]=True
+   for row in rows:print("HARK_FULL_AGGREGATE_OBSERVATION "+S["DUMP"]({"gate":gate,"lane":lane,"data":row,"observational_only":True}),flush=True)
    if q or invalid:print("HARK_FULL_SAFE_DIAGNOSTIC "+S["DUMP"]({"gate":gate,"lane":lane,"data":q,"invalid":min(invalid,100000),"raw_export":0}),flush=True)
  except Exception:print("HARK_FULL_SAFE_DIAGNOSTIC_REJECTED raw_export=0",flush=True)
 ALIASES={"grid_03":"notice_03","grid_08":"notice_08","snow_03":"notice_03","doc_chromium_03":"notice_03","doc_webkit_03":"notice_03","doc_webkit_08":"doc_chromium_08","doc_webkit_10":"doc_chromium_10","doc_webkit_11":"doc_chromium_11","doc_webkit_12":"doc_chromium_12","doc_webkit_14":"doc_chromium_14","topbar_03":"notice_03","topbar_08":"doc_chromium_08","geometry_webkit_old_normal_03":"notice_03","geometry_webkit_old_normal_11":"doc_chromium_10","geometry_webkit_old_normal_13":"geometry_chromium_14","geometry_webkit_old_reduced_03":"notice_03","geometry_webkit_old_reduced_07":"geometry_webkit_old_normal_07","geometry_webkit_old_reduced_08":"geometry_webkit_old_normal_08","geometry_webkit_old_reduced_09":"geometry_webkit_old_normal_09","geometry_webkit_old_reduced_11":"doc_chromium_10","geometry_webkit_old_reduced_12":"geometry_webkit_old_normal_12","geometry_webkit_old_reduced_13":"geometry_chromium_14","geometry_chromium_candidate_normal_03":"notice_03","geometry_chromium_candidate_normal_09":"geometry_webkit_old_normal_07","geometry_chromium_candidate_normal_11":"geometry_webkit_old_normal_09","geometry_chromium_candidate_normal_13":"doc_chromium_10","geometry_chromium_candidate_normal_15":"geometry_chromium_14","geometry_chromium_candidate_reduced_03":"notice_03","geometry_chromium_candidate_reduced_09":"geometry_webkit_old_normal_07","geometry_chromium_candidate_reduced_10":"geometry_chromium_candidate_normal_10","geometry_chromium_candidate_reduced_11":"geometry_webkit_old_normal_09","geometry_chromium_candidate_reduced_13":"doc_chromium_10","geometry_chromium_candidate_reduced_14":"geometry_chromium_candidate_normal_14","geometry_chromium_candidate_reduced_15":"geometry_chromium_14","geometry_webkit_candidate_normal_03":"notice_03","geometry_webkit_candidate_normal_09":"geometry_webkit_old_normal_07","geometry_webkit_candidate_normal_10":"geometry_chromium_candidate_normal_10","geometry_webkit_candidate_normal_11":"geometry_webkit_old_normal_09","geometry_webkit_candidate_normal_13":"doc_chromium_10","geometry_webkit_candidate_normal_14":"geometry_chromium_candidate_normal_14","geometry_webkit_candidate_normal_15":"geometry_chromium_14","geometry_webkit_candidate_reduced_03":"notice_03","geometry_webkit_candidate_reduced_09":"geometry_webkit_old_normal_07","geometry_webkit_candidate_reduced_10":"geometry_chromium_candidate_normal_10","geometry_webkit_candidate_reduced_11":"geometry_webkit_old_normal_09","geometry_webkit_candidate_reduced_13":"doc_chromium_10","geometry_webkit_candidate_reduced_14":"geometry_chromium_candidate_normal_14","geometry_webkit_candidate_reduced_15":"geometry_chromium_14"}
 def main():
- gate,kind=sys.argv[1:];req(re.fullmatch("[a-z0-9_-]{1,100}",gate) and kind in ("none","seal","proof","fingerprint"))
+ gate,kind=sys.argv[1:];req(re.fullmatch("[a-z0-9_-]{1,100}",gate) and kind in ("none","seal","proof","fingerprint","geometry_aux"))
  w=Path(os.environ["GITHUB_WORKSPACE"]);runtime=w/"v2-runtime";t=Path(os.environ["RUNNER_TEMP"]);script=t/"hark-full-rendered"/(ALIASES.get(gate,gate)+".sh")
  req(script.is_file() and not script.is_symlink() and stat.S_IMODE(script.stat().st_mode)==0o600)
  sd=os.environ["HARK_FULL_SCOPE_SHA256"];x=S["load"](os.environ["HARK_FULL_SCOPE_FILE"],sd);run=int(os.environ["GITHUB_RUN_ID"]);T=os.environ["GITHUB_SHA"];lane=os.environ["HARK_FULL_LANE"]
@@ -256,6 +262,20 @@ def main():
      k,v=row.split("=",1);req(k not in vals and k in ("manifest","index","wire"));vals[k]=v
     req(vals==x["geometry_old_expected" if old else "expected"])
     write_output("seal",S["seal"](x,sd,run,T,old))
+   elif kind=="geometry_aux":
+    req(old and output.startswith("geometry_aux=") and len(output.splitlines())==1)
+    a=json.loads(output[len("geometry_aux="):].strip(),object_pairs_hook=S["unique"])
+    req(set(a)=={"engine","mode","outcome","cold","controlled_kind","max_stale","stable","first_ready","cold_passed"})
+    engine,mode=lane.split("_")[1],("cold-reduced" if lane.endswith("_reduced") else "normal")
+    req((a["engine"],a["mode"])==(engine,mode) and a["outcome"] in ("reproduced","not_reproduced") and a["cold"] in ("strict_pass","known_stale","deadline_failed"))
+    req(type(a["max_stale"]) is int and 0<=a["max_stale"]<=2000 and type(a["stable"]) is int and 0<=a["stable"]<=2000 and type(a["cold_passed"]) is bool)
+    import math
+    req(a["first_ready"] is None or type(a["first_ready"]) in (int,float) and math.isfinite(a["first_ready"]) and 0<=a["first_ready"]<=2500)
+    if a["outcome"]=="not_reproduced":req(engine=="chromium" and mode=="normal" and a["controlled_kind"]=="old_defect_not_reproduced" and a["max_stale"]==0 and a["stable"]>=6 and a["first_ready"] is not None and a["cold"]=="strict_pass" and a["cold_passed"])
+    else:req(a["controlled_kind"] in ("observed_stale_recovered","observed_stale_deadline") and a["max_stale"]>=6 and (a["first_ready"] is None)==(a["controlled_kind"]=="observed_stale_deadline"))
+    if a["cold"]=="deadline_failed":req(engine=="webkit" and mode=="normal" and a["outcome"]=="reproduced" and not a["cold_passed"])
+    else:req(a["cold_passed"]==(a["cold"]=="strict_pass"))
+    write_output("geometry_aux",S["DUMP"]({**a,"scope_sha":sd,"run":run,"T":T,"lane":lane,"auxiliary_only":1}))
    elif kind=="proof":
     req(output.startswith("proof=") and len(output.splitlines())==1)
     write_output("proof",S["DUMP"](project_proof(output[len("proof="):].strip(),x,sd,lane,run,T)))
@@ -263,7 +283,7 @@ def main():
   # Numeric diagnostic and approved local evidence counts only after original checks.
   safe_diagnostics(raw,gate,lane)
   # No arbitrary stdout; preserve only actual gate return code and fixed gate role.
-  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"diagnostic_only":1,"release_eligible":0}),flush=True)
+  print("HARK_FULL_PRIVATE_GATE "+S["DUMP"]({"gate":gate,"lane":lane,"rc":rc if -255<=rc<=255 else 78,"clean":bool(clean),"bounded":not overflow,"result":"pass" if ok else "fail","raw_export":0,"release_eligible":0}),flush=True)
   return 0 if ok else 78
 if __name__=="__main__":
  try:raise SystemExit(main())

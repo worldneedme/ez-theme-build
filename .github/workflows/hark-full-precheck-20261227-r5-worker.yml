@@ -1,0 +1,150 @@
+name: Full exact native source gate arm
+on:
+  workflow_call:
+    inputs:
+      lane: {type: string, required: true}
+      engine: {type: string, required: true}
+      suite: {type: string, required: true}
+      gate_start: {type: string, required: true}
+      gate_end: {type: string, required: true}
+    secrets:
+      SOURCE_READ_KEY: {required: true}
+      HARK_FULL_SCOPE_JSON: {required: true}
+    outputs:
+      proof:
+        value: ${{ jobs.arm.outputs.proof }}
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions: { contents: read }
+    outputs:
+      proof: ${{ steps.run.outputs.proof }}
+    env:
+      HARK_FULL_LANE: ${{ inputs.lane }}
+      HARK_FULL_SCOPE_SHA256: ${{ vars.HARK_FULL_SCOPE_SHA256 }}
+      HARK_PARITY_ENGINE: ${{ inputs.engine }}
+      HARK_WIDTH_SUITE: ${{ inputs.suite }}
+      GATE_START: ${{ inputs.gate_start }}
+      GATE_END: ${{ inputs.gate_end }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 12, persist-credentials: false}
+      - name: Verify exact one-shot source-only scope before any private key
+        working-directory: v2-control
+        env:
+          BEFORE: ${{ github.event.before }}
+          APPROVED_CONTROL: ${{ vars.HARK_FULL_PRECHECK_R5_APPROVED_CONTROL_SHA }}
+          APPROVED_TRIGGER: ${{ vars.HARK_FULL_PRECHECK_R5_APPROVED_TRIGGER_SHA }}
+        run: |
+          set -euo pipefail
+          bash ci/hark-full-guard.sh
+          case "$HARK_PARITY_ENGINE/$HARK_WIDTH_SUITE/$HARK_FULL_LANE" in chromium/classic/chromium|webkit/classic/webkit|webkit/route/webkit_route|webkit/static/webkit_static|chromium/width/chromium_width|webkit/width/webkit_width|chromium/ui/chromium_ui|webkit/ui/webkit_ui) ;; *) exit 78;; esac
+          [[ "$GATE_START" =~ ^[0-9]{10}$ && "$GATE_END" =~ ^[0-9]{10}$ ]] && now=$(date -u +%s) && ((10#$GATE_END-10#$GATE_START==1140 && now>=10#$GATE_START && now<10#$GATE_END))
+      - name: Verify canonical protected source-only commitment and mask metadata
+        env:
+          HARK_FULL_SCOPE_JSON: ${{ secrets.HARK_FULL_SCOPE_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export HARK_FULL_SCOPE_FILE="$RUNNER_TEMP/hark-full-scope.$GITHUB_RUN_ID.$GITHUB_JOB.json"
+          python3 v2-control/ci/hark-full-scope.py "$HARK_FULL_SCOPE_FILE"
+          printf 'HARK_FULL_SCOPE_FILE=%s\n' "$HARK_FULL_SCOPE_FILE" >>"$GITHUB_ENV"
+      - name: Checkout exact inherited public full-gate reference (no private key)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab5c09d7b85709d64a33d937cdacc6100909954f
+          path: v2-runtime
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Stage reviewed generic runner-only test controls
+        run: python3 v2-control/ci/hark-full-runtime.py
+      - name: Validate existing read-only key identity without printing it
+        env:
+          SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+        run: python3 v2-control/ci/hark-full-private-run.py worker_03 fingerprint
+      - name: Checkout only the immutable DIST input, not parent source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).refs.proof_ref }}
+          fetch-depth: 1
+          path: v2-runtime/.ez-parity-private
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify LOCAL QA provenance and all 413 artifact files
+        run: python3 v2-control/ci/hark-full-private-run.py worker_05 none
+      - name: Checkout only pinned historical fixture bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).refs.historical_fixture }}
+          fetch-depth: 1
+          path: v2-runtime/.ez-full-historic-fixture
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout pinned candidate for runner-only build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.HARK_FULL_SCOPE_JSON).candidate_source }}
+          fetch-depth: 4
+          path: v2-runtime/.ez-full-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '20.20.2' }
+      - name: Build exact source on Actions and verify all compiled bytes
+        run: python3 v2-control/ci/hark-full-private-run.py worker_candidate_build none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.24.0' }
+      - name: Provision exact engine inside shared time
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: python3 v2-control/ci/hark-full-private-run.py worker_11 none
+      - name: Validate trusted input and real notices on exact compiled bytes, no deployment
+        id: run
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ez-micro-browser-cache
+        run: python3 v2-control/ci/hark-full-private-run.py worker_12 proof
+      - name: Remove private candidate, fixture and raw test files before any screenshot upload
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ! -e "$GITHUB_WORKSPACE/v2-runtime" && ! -L "$GITHUB_WORKSPACE/v2-runtime" && ! -e "$RUNNER_TEMP/hark-full-rendered" && ! -L "$RUNNER_TEMP/hark-full-rendered" ]];then
+            printf 'HARK_FULL_RUNNER_ROOTS_UNCREATED no_values=1\n'
+          else
+            python3 v2-control/ci/hark-full-private-run.py worker_13 none
+          fi
+      - name: Pin exact upload_width evidence before transfer
+        if: ${{ inputs.suite == 'width' && success() }}
+        run: python3 v2-control/ci/hark-full-private-run.py worker_14 none
+      - name: Verify local evidence manifest, no public transfer
+        if: ${{ inputs.suite == 'width' && success() }}
+        run: python3 v2-control/ci/hark-full-private-run.py worker_17 none
+      - name: Pin exact upload_ui evidence before transfer
+        if: ${{ inputs.suite == 'ui' && success() }}
+        run: python3 v2-control/ci/hark-full-private-run.py worker_18 none
+      - name: Verify local evidence manifest, no public transfer
+        if: ${{ inputs.suite == 'ui' && success() }}
+        run: python3 v2-control/ci/hark-full-private-run.py worker_21 none
+      - name: Remove protected scope and runner-only runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ ${HARK_FULL_SCOPE_FILE:-} == "$RUNNER_TEMP"/hark-full-scope.*.json && ! -L "$HARK_FULL_SCOPE_FILE" ]]; then rm -f -- "$HARK_FULL_SCOPE_FILE"; fi
+          rm -rf -- "$GITHUB_WORKSPACE/v2-runtime" "$RUNNER_TEMP/hark-full-rendered" "$RUNNER_TEMP/hark-width-visual" "$RUNNER_TEMP/hark-ui-evidence"
+          for p in "$RUNNER_TEMP"/hark-*.log "$RUNNER_TEMP"/ez-*-private.log "$RUNNER_TEMP"/upload_*.manifest.json; do if [[ -f "$p" && ! -L "$p" ]]; then rm -f -- "$p"; fi; done
+          printf 'HARK_FULL_RUNNER_CLEANUP no_values=1\n'
