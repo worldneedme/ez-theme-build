@@ -4,7 +4,7 @@ assert(!online && !process.env.NOTICE_BASE_URL && !process.env.IMAGE_OUTPUT);
 const defs=[[1440,900],[390,1000],[320,1000],[768,1024],[769,1024]],shotDefs=[[1440,900],[390,1000]],themes=['light','dark'];
 function checkPNG(p,w,h){const b=fs.readFileSync(p),s=fs.lstatSync(p);assert(s.isFile()&&!s.isSymbolicLink()&&b.length>500&&b.length<=8388608);assert.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.deepEqual([b.readUInt32BE(16),b.readUInt32BE(20)],[w,h]);return b}
 async function take(p,name,w,h){const f=path.join(OUT,name+'.png');assert(!fs.existsSync(f));await p.screenshot({path:f,animations:'disabled',caret:'hide',scale:'css',timeout:15000});return checkPNG(f,w,h)}
-async function settled(p){await p.waitForFunction(()=>{const ds=[...document.querySelectorAll('dialog.shop-popup-layer')];return ds.every(e=>{const s=getComputedStyle(e),overlay=s.getPropertyValue('overlay').trim();return !e.open&&!e.matches(':modal')&&s.display==='none'&&(!overlay||overlay==='none')})},undefined,{timeout:9000,polling:'raf'})}
+async function settled(p,timeout=9000){await p.waitForFunction(()=>{const ds=[...document.querySelectorAll('dialog.shop-popup-layer')];return ds.every(e=>{const s=getComputedStyle(e),overlay=s.getPropertyValue('overlay').trim();return !e.open&&!e.matches(':modal')&&s.display==='none'&&(!overlay||overlay==='none')})},undefined,{timeout,polling:'raf'})}
 let stage='init';
 async function actionability(p,btn){
  try{
@@ -18,6 +18,41 @@ async function actionability(p,btn){
  assert(['none','target','dialog','other-card','navigation','shop-other','other'].includes(d.hit));
  console.log('EZ_SHOP_STOCK_ACTIONABILITY '+stage+' '+JSON.stringify(d));
  }catch(e){console.log('EZ_SHOP_STOCK_ACTIONABILITY '+stage+' unavailable=1')}
+}
+// ShopPopup opens from a 500ms deferred watcher after route mount. Two RAFs
+// are not a settlement signal. Wait through the real lifecycle, not a forced
+// click or a DOM hide. Unexpected modal types remain hard failures.
+async function readyForPurchase(p){
+ const deadline=performance.now()+12000;let quiet=null,closed=0;
+ while(performance.now()<deadline){
+  const d=await p.evaluate(()=>{
+   const open=[...document.querySelectorAll('dialog[open]')];
+   const shop=open.filter(e=>e.matches('.shop-popup-layer')&&e.querySelector('.shop-popup-container .popup-action-btn'));
+   return {open:open.length,expected:shop.length,unexpected:open.length-shop.length}
+  });
+  if(d.unexpected!==0||d.expected>1){console.log('EZ_SHOP_STOCK_POPUP '+stage+' '+JSON.stringify(d));throw new Error('unexpected modal')}
+  if(d.expected===1){
+   quiet=null;
+   const modal=p.locator('dialog.shop-popup-layer[open]'),close=modal.locator('.shop-popup-container .popup-action-btn');
+   if(await modal.isVisible()&&await close.isVisible()&&await close.isEnabled()){
+    // The actual footer button is the only permitted dismissal mechanism.
+    await close.click({timeout:Math.max(1,Math.min(3000,deadline-performance.now()))});
+    closed++;await settled(p,Math.max(1,Math.min(9000,deadline-performance.now())));
+    console.log('EZ_SHOP_STOCK_POPUP '+stage+' expected_native_closed='+closed);
+   }
+  }else{
+   if(quiet===null)quiet=performance.now();
+   if(performance.now()-quiet>=800){
+    await settled(p,Math.max(1,Math.min(9000,deadline-performance.now())));
+    const remaining=await p.evaluate(()=>document.querySelectorAll('dialog[open]').length);
+    if(remaining===0)return;
+    quiet=null
+   }
+  }
+  await new Promise(resolve=>setTimeout(resolve,50))
+ }
+ console.log('EZ_SHOP_STOCK_POPUP '+stage+' bounded_lifecycle_timeout=1');
+ throw new Error('shop popup lifecycle timeout')
 }
 async function centerNativeTarget(p,btn){
  await btn.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
@@ -67,6 +102,7 @@ async function capture(browser,base,side,engine,w,h,theme){
  for(let i=0;i<3;i++){
   const identity=[engine,w,h,theme,side,i+1].join('-'),at=phase=>{stage='purchase-'+identity+'-'+phase};
   at('card');const card=cards.nth(i),btn=card.locator('.btn-purchase');assert(await btn.isEnabled());const selected=(await card.locator('button.period-tag[aria-pressed="true"]').innerText()).trim(),period=periodMap[selected];assert(period);
+  at('pre-purchase-popup');await readyForPurchase(p);
   at('scroll');try{await centerNativeTarget(p,btn)}catch(e){await actionability(p,btn);throw e}
   at('click-url');const nav=p.waitForURL(u=>{const a=u.hash.split('?');if(a[0]!=='#/order-confirm')return false;const q=new URLSearchParams(a[1]);return q.get('id')===String(7+i)&&q.get('period')===period},{timeout:12000}).catch(e=>{e.stockPhase='url';throw e});
   const input=(w<=390?btn.tap():btn.click()).catch(e=>{e.stockPhase='click';throw e});
@@ -75,7 +111,7 @@ async function capture(browser,base,side,engine,w,h,theme){
   at('return-url');await Promise.all([p.waitForURL(u=>u.hash.split('?')[0]==='#/shop',{timeout:12000}),p.evaluate(()=>location.hash='/shop')]);
   at('return-cards');await p.waitForFunction(()=>document.querySelectorAll('.shop-container .plan-card').length===4,undefined,{timeout:15000});
   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-  at('return-popup');const dialog=p.locator('dialog.shop-popup-layer[open]');if(await dialog.isVisible())await dialog.locator('.popup-action-btn').click();await settled(p);
+  at('return-popup');await readyForPurchase(p);
   at('return-eligibility');await readCards(p,side);
  }
  assert.deepEqual(errors,[]);return {initial,chosen,image}
