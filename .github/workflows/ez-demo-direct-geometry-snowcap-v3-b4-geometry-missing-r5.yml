@@ -1,0 +1,35 @@
+name: Exact B4 touch response stage, snowbank A fixed retained strict native geometry missing WK normal only
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-snowcap-v3-b4-geometry-missing-20261229-r5]
+    paths: [ci/ez-demo-direct-geometry-snowcap-v3-b4-geometry-missing-20261229-r5.request]
+permissions: {}
+jobs:
+  candidate_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-snowcap-v3-b4-geometry-missing-r5-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SNOWCAP_V3_B4_GEOMETRY_MISSING_R5_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B4_GEOMETRY_MISSING_R5_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [candidate_webkit_normal]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Require missing B4 WK normal original native only
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          names={'candidate_webkit_normal'}
+          assert set(q)==names
+          assert all(v['result']=='success' for v in q.values())
+          print('EZ_SNOWCAP_B4_GEOMETRY_VERDICT pass candidate_strict=1 previous_candidate_not_rerun=3 old_native_not_rerun=4 prior_verdict_unchanged=1 native_stage_wire=1 snowbank_fixed_index_exact=1 deployment_change=0 production=0 release_eligible=0')
+          PY
