@@ -8,7 +8,7 @@ jobs:
   stage:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    permissions: {contents: read}
+    permissions: {contents: read, actions: read}
     steps:
       - if: runner.debug == '1'
         run: exit 78
@@ -17,6 +17,7 @@ jobs:
       - name: Admit exact one shot and mask private metadata
         env:
           INPUT_JSON: ${{ secrets.EZ_DEMO_TILT_DIRECT_R2_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
         run: python3 -I -B control/ci/ez-demo-tilt-direct-r2.py admit
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
