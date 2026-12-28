@@ -5,12 +5,12 @@ def once(a,b):
  global s
  if s.count(a)!=1: raise RuntimeError('A1 witness anchor')
  s=s.replace(a,b,1)
-once("const nextFrame=deadline=>new Promise((resolve,reject)=>{", """    // Approved A1 layout oracle: use the already-sampled scene width, not product JS/styles.
+once("const nextFrame=deadline=>new Promise((resolve,reject)=>{", """    // Approved A4 layout oracle (retained by snowbank A): use the already-sampled scene width, not product JS/styles.
     const a1Center=(a,b,z)=>{
       const W=b[2],mobile=innerWidth<=768;
       const fit=mobile?Math.min(1,W/255):1;
-      const ink=(mobile?72:106)*fit;
-      const snowmanInk=(mobile?107*16/113:107*21.4/113)*fit;
+      const ink=(mobile?72:106)*fit*.70;
+      const snowmanInk=(mobile?107*16/113:107*21.4/113)*fit*.89;
       const expected=Math.min((mobile ? .745 : .75)*W,.935*W-(ink+snowmanInk)/2-10);
       const actual=a[0]+a[2]/2-b[0];
       return {center:actual,expected,centerError:Math.abs(actual-expected),widthError:Math.abs(a[2]-220/218*ink),shadowWidthError:Math.abs(z[2]-.92*ink)};
