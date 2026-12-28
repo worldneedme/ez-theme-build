@@ -45,6 +45,18 @@ jobs:
           assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_RUN_NUMBER']==('1' if x['mode']=='preflight' else '2')
           assert os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-tilt-20261228-r1-'+x['mode'] and os.environ['GITHUB_SHA']==x['trigger']
           assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
+          assert os.environ['GITHUB_EVENT_NAME']=='push'
+          owner=os.environ['GITHUB_REPOSITORY_OWNER'].lower()
+          assert os.environ['GITHUB_ACTOR'].lower()==owner
+          assert x['source_repository'].split('/')[0].lower()==owner and x['source_repository'].lower()!=os.environ['GITHUB_REPOSITORY'].lower()
+          e=json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          assert e['before']==x['control'] and e['after']==x['trigger'] and e['ref']==os.environ['GITHUB_REF']
+          assert e['created'] is False and e['forced'] is False and e['deleted'] is False
+          assert e['sender']['login'].lower()==owner and e['repository']['full_name'].lower()==os.environ['GITHUB_REPOSITORY'].lower()
+          assert len(e['commits'])==1 and e['commits'][0]['id']==x['trigger']
+          marker='ci/ez-demo-live-tilt-20261228-r1-'+x['mode']+'.request'
+          assert e['commits'][0]['added']==[marker] and not e['commits'][0]['modified'] and not e['commits'][0]['removed']
+
           assert os.environ['EZ_TILT_SIDE'] in ({'baseline','candidate'} if x['mode']=='preflight' else {'candidate'}) and os.environ['ENGINE'] in {'chromium','webkit'}
           with open(os.environ['GITHUB_ENV'],'a') as f:
               for k in fields: f.write('TILT_'+k.upper()+'='+x[k]+'\n')
@@ -98,7 +110,13 @@ jobs:
         run: |
           set -eu
           umask 077
-          bash v2-control/ci/ez-demo-live-tilt-run.sh >"$RUNNER_TEMP/ez-tilt-test-private.log" 2>&1 || { echo 'EZ_TILT_NATIVE failed private_log_not_exported=1'; if [[ -f "$RUNNER_TEMP/ez-tilt-fail-summary" && ! -L "$RUNNER_TEMP/ez-tilt-fail-summary" ]];then grep -E '^EZ_TILT_RED (width=[0-9]+ height=[0-9]+ theme=(dark|light) phase=[a-z-]+|phase=setup-or-reduced) }
+          if ! bash v2-control/ci/ez-demo-live-tilt-run.sh >"$RUNNER_TEMP/ez-tilt-test-private.log" 2>&1; then
+            echo 'EZ_TILT_NATIVE failed private_log_not_exported=1'
+            if [[ -f "$RUNNER_TEMP/ez-tilt-fail-summary" && ! -L "$RUNNER_TEMP/ez-tilt-fail-summary" ]]; then
+              grep -E '^EZ_TILT_RED (width=[0-9]+ height=[0-9]+ theme=(dark|light) phase=[a-z-]+|phase=setup-or-reduced)$' "$RUNNER_TEMP/ez-tilt-fail-summary"
+            fi
+            exit 1
+          fi
           echo 'EZ_TILT_NATIVE result=pass normal=10 reduced=4 synthetic_API_fixture=1 physical_phone=0'
       - name: Isolated private evidence checkout only after strict success
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -123,30 +141,4 @@ jobs:
           set -eu
           rm -rf -- "$GITHUB_WORKSPACE/.tilt-source" "$GITHUB_WORKSPACE/v2-historic" "$RUNNER_TEMP/ez-tilt-raw" "$RUNNER_TEMP/ez-tilt-wire" "$RUNNER_TEMP/hark-real-notice-screenshots"
           rm -f -- "$RUNNER_TEMP"/ez-tilt-*-private.log "$RUNNER_TEMP/ez-tilt-fail-summary"
-          echo 'EZ_TILT_CLEANUP runner_only=1'
- "$RUNNER_TEMP/ez-tilt-fail-summary";fi; exit 1; }
-          echo 'EZ_TILT_NATIVE result=pass normal=10 reduced=4 synthetic_API_fixture=1 physical_phone=0'
-      - name: Isolated private evidence checkout only after strict success
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: ${{ env.TILT_SOURCE_REPOSITORY }}
-          ref: ${{ env.TILT_CANDIDATE_SOURCE }}
-          sparse-checkout: README.md
-          sparse-checkout-cone-mode: false
-          path: evidence-private
-          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
-          ssh-strict: true
-          persist-credentials: true
-      - name: Create-only private evidence push
-        run: |
-          set -eu
-          umask 077
-          bash v2-control/ci/ez-demo-live-tilt-export.sh >"$RUNNER_TEMP/ez-tilt-export-private.log" 2>&1 || { echo 'EZ_TILT_EXPORT failed'; exit 1; }
-          echo 'EZ_TILT_EXPORT result=pass create_only=1 exact_manifest=1'
-      - name: Remove private source, fixture and local evidence
-        if: always()
-        run: |
-          set -eu
-          rm -rf -- "$GITHUB_WORKSPACE/.tilt-source" "$GITHUB_WORKSPACE/v2-historic" "$RUNNER_TEMP/ez-tilt-raw" "$RUNNER_TEMP/ez-tilt-wire" "$RUNNER_TEMP/hark-real-notice-screenshots"
-          rm -f -- "$RUNNER_TEMP"/ez-tilt-*-private.log
           echo 'EZ_TILT_CLEANUP runner_only=1'
