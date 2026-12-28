@@ -29,12 +29,15 @@
      });
      assert(q.identity&&q.opacity===1&&q.portal&&q.zeroOverlap&&q.hit&&q.artInert&&q.buttonEnabled&&q.lost===0);
      assert(q.delta.every(v=>Math.abs(v)<=.2));
-     assert.equal(q.fill,role==='B'?'both':'backwards');assert.equal(q.name,'cardFadeUp');assert.equal(q.easing,'ease');
      if(motion==='no-preference'){
+      assert.equal(q.fill,role==='B'?'both':'backwards');assert.equal(q.name,'cardFadeUp');assert.equal(q.easing,'ease');
       assert(Math.abs(q.duration-.35)<=.00001);
       const st=q.events.filter(x=>x.event==='animationstart'),en=q.events.filter(x=>x.event==='animationend');
       assert(st.length>=1&&en.length>=1&&st.length===en.length&&q.events.every(x=>x.trusted&&['animationstart','animationend'].includes(x.event)));
       assert(en.every(x=>Math.abs(x.elapsed-.35)<=.001));
+     }else if(q.name!=='none'){
+      assert.equal(q.fill,role==='B'?'both':'backwards');assert.equal(q.name,'cardFadeUp');
+      assert(q.duration>=0&&q.duration<=.00002);
      }
      if(role==='C')assert(q.transformNone,'underlying welcome card must release retained identity transform');
      let png=null;

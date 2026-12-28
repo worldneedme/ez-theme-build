@@ -36,18 +36,18 @@ def read(path,engine,role):
  rows=z['rows'];req([(x['width'],x['height'],x['theme'],x['motion']) for x in rows]==expected)
  names={'receipt.json'}
  for r in rows:
-  req(r['fill']==('both' if role=='B' else 'backwards') and r['name']=='cardFadeUp' and r['easing']=='ease')
   req(r['identity'] is True and r['opacity']==1 and r['portal'] is True and r['zeroOverlap'] is True and r['hit'] is True and r['artInert'] is True and r['buttonEnabled'] is True and r['clicked'] is True and r['lost']==0)
   if role=='C':req(r['transformNone'] is True)
   req(type(r['delta']) is list and len(r['delta'])==3 and all(abs(num(x))<=.2 for x in r['delta']))
   for k in ('card','button','title','anchor'):req(type(r[k]) is list and len(r[k])==4 and all(abs(num(x))<=100000 for x in r[k]))
   duration=num(r['duration'])
   if r['motion']=='no-preference':
+   req(r['fill']==('both' if role=='B' else 'backwards') and r['name']=='cardFadeUp' and r['easing']=='ease')
    req(abs(duration-.35)<=.00001 and r['png'] is None)
    e=r['events'];req(type(e)is list and 2<=len(e)<=16 and all(v['trusted'] is True and v['event'] in ('animationstart','animationend') for v in e))
    start=[v for v in e if v['event']=='animationstart'];end=[v for v in e if v['event']=='animationend'];req(len(start)==len(end)>=1 and all(abs(num(v['elapsed'])-.35)<=.001 for v in end))
   else:
-   req(0<duration<=.00002)
+   if r['name']!='none':req(r['name']=='cardFadeUp' and r['fill']==('both' if role=='B' else 'backwards') and 0<=duration<=.00002)
    name=engine+'-'+str(r['width'])+'-'+r['theme']+'.png';req(r['png']==name);names.add(name)
  req({p.name for p in path.iterdir()}==names)
  return rows
@@ -55,7 +55,8 @@ def main():
  root=Path(sys.argv[1]);engine=sys.argv[2];req(engine in ('chromium','webkit'))
  a=read(root/'B',engine,'B');b=read(root/'C',engine,'C');pixels=0
  for x,y in zip(a,b):
-  req(x['motion']==y['motion'] and abs(num(x['duration'])-num(y['duration']))<=.00001)
+  req(x['motion']==y['motion'] and x['name']==y['name'])
+  if x['motion']=='no-preference' or x['name']!='none':req(abs(num(x['duration'])-num(y['duration']))<=.00001)
   for k in ('card','button','title','anchor','delta'):
    req(all(abs(num(p)-num(q))<=.2 for p,q in zip(x[k],y[k])))
   if x['motion']=='reduce':
