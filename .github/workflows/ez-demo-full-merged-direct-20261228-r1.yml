@@ -1,0 +1,47 @@
+name: Exact merged DEMO candidate preview R1 (no alias)
+on:
+  push:
+    branches: [ci/ez-demo-full-merged-direct-20261228-r1]
+    paths: [ci/ez-demo-full-merged-direct-20261228-r1.request]
+permissions: {}
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact one shot and mask private metadata
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_FULL_MERGED_DIRECT_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-full-merged-direct-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_FULL_MERGED_DIRECT_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_FULL_MERGED_DIRECT_JSON).candidate_source }}
+          path: source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Build exact candidate and filter wire
+        run: python3 -I -B control/ci/ez-demo-full-merged-direct-r1.py build
+      - name: Stage protected preview and verify remote wire; no alias
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-full-merged-direct-r1.py stage
+      - name: Remove all private input and wire on all paths
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/ez-direct-private" "$RUNNER_TEMP/ez-direct-wire"
+          rm -f -- "$RUNNER_TEMP/ez-direct-input.json"
+          printf 'EZ_DIRECT_CLEANUP no_values=1 production=0\n'
