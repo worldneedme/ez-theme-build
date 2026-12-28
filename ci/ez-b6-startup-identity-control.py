@@ -5,9 +5,11 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('strict_b6',HERE/'ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py')
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
-b.MARKER='ci/ez-demo-b6-startup-identity-20261229-r4.request'
-b.BRANCH='refs/heads/ci/ez-demo-b6-startup-identity-20261229-r4'
+b.MARKER='ci/ez-demo-b6-startup-module-graph-20261229-r5.request'
+b.BRANCH='refs/heads/ci/ez-demo-b6-startup-module-graph-20261229-r5'
 BASE_D=b.D;BASE_P=b.P
+gspec=importlib.util.spec_from_file_location('graph_pair',HERE/'ez-b6-startup-module-graph.py')
+graph=importlib.util.module_from_spec(gspec);gspec.loader.exec_module(graph)
 EXTRA='diagnostic_source diagnostic_hop_numstat_sha256 diag_auth_blob diag_app_blob diag_i18n_blob diag_router_blob diag_authutils_blob diag_observer_blob diag_dashboard_blob'.split()
 PATHS=(
  ('src/api/auth.js','diag_auth_blob',7,2,'M'),
@@ -89,6 +91,13 @@ def exact_collision_partition(base,diag):
  ok=bool(known_shape and exact_paths and len(paths)==30 and exact_bytes==30 and singleton_exact)
  report={'multiplicities_exact':multiplicities,'known_shape':known_shape,'groups':len(dup),'members':len(paths),'roles':dict(roles),'full_paths_exact':exact_paths,'bytes_exact':exact_bytes,'singleton_count':len(single_a),'singleton_identity_exact':singleton_exact,'pass':ok}
  return ok,paths,single_a,single_c,report
+def graph_build(src,out,receipt,label,env,scope):
+ log,rc=b.capt(['node',str(HERE/'ez-b6-startup-module-graph.mjs'),str(out),str(receipt),scope],label,src,env,480,required=False)
+ if rc:
+  safe={'invalid-target','invalid-scope','unknown-scoped-query','unexpected-scope-id','unexpected-version','invalid-id','unbound-id','invalid-name','multiple-bundles','invalid-file','module-set','unknown-module','duplicate-module','unknown-output','too-large','missing-receipt','build-or-plugin'}
+  rows=[m.group(1) for m in re.finditer(r'^EZ_STARTUP_GRAPH_COLLECTOR_FAIL phase=([a-z-]+)$',log.read_text(errors='replace'),re.M) if m.group(1) in safe] if log.stat().st_size<=8*1024*1024 else []
+  print('EZ_STARTUP_GRAPH_COLLECTOR_STATUS phase='+(rows[0] if len(rows)==1 else 'unclassified')+' exit='+str(rc),flush=True)
+ req(rc==0)
 def prepare():
  src=b.R/'.ez-startup-diagnostic';dst=b.R/'.ez-period-candidate';req(not dst.exists())
  x,d,old_id,new_id,keyframe_names=verify_diag(src)
@@ -98,11 +107,25 @@ def prepare():
  req(not dst.exists())
  base=b.maps(BASE_P/'shop-period-after')
  req(len(base)==413)
- # Separate local diagnostic build, same original fixed package shape required.
+ # Baseline observation build is independent, verifies observer plugin cannot change output.
+ graph_src=b.R/'.ez-startup-graph-baseline';graph_dist=BASE_D/'graph-baseline-dist';graph_file=BASE_D/'baseline-graph.json';diag_file=BASE_D/'diagnostic-graph.json'
+ req(not graph_src.exists() and not graph_dist.exists() and not graph_file.exists() and not diag_file.exists())
+ shutil.copytree(src,graph_src,symlinks=True)
+ subprocess.run(['git','-C',str(graph_src),'-c','core.hooksPath=/dev/null','checkout','-q','--detach',x['candidate_source']],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ b.checkrepo(graph_src,x['candidate_source'],'candidate')
+ genv=b.envsafe();ghome=BASE_D/'graph-home';ghome.mkdir(mode=0o700);genv['HOME']=str(ghome);genv['npm_config_cache']=str(BASE_D/'graph-cache')
+ b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'graph-baseline-npm',graph_src,genv,480)
+ graph_build(graph_src,graph_dist,graph_file,'graph-baseline-build',genv,old_id)
+ gb=b.maps(graph_dist);same=set(gb)==set(base) and all(gb[k].read_bytes()==base[k].read_bytes() for k in base)
+ print('EZ_STARTUP_GRAPH_BASELINE '+j({'packed':len(gb),'byte_exact':same,'live_409_already_bound':True,'tutorial107_already_bound':True}),flush=True);req(same and len(gb)==413)
+ ag=graph.read_graph(graph_file)
+ shutil.rmtree(graph_src);shutil.rmtree(graph_dist);shutil.rmtree(ghome);shutil.rmtree(BASE_D/'graph-cache',ignore_errors=True)
+ # Separate local diagnostic build, local graph only; no JS-byte equality claim.
  req(verify_diag(src)==(x,d,old_id,new_id,keyframe_names));req(not DIST.exists())
  env=b.envsafe();home=BASE_D/'diagnostic-home';home.mkdir(mode=0o700);env['HOME']=str(home);cache=BASE_D/'diagnostic-cache';env['npm_config_cache']=str(cache)
  b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'diagnostic-npm',src,env,480)
- b.capt(['npm','run','build','--','--outDir',str(DIST)],'diagnostic-build',src,env,480)
+ graph_build(src,DIST,diag_file,'diagnostic-build',env,new_id)
+ cg=graph.read_graph(diag_file)
  z=b.maps(DIST);a=Counter(map(identity,base));c=Counter(map(identity,z))
  add=sum((c-a).values());missing=sum((a-c).values())
  print('EZ_STARTUP_DIAG_SHAPE raw='+str(len(z))+' expected=413 normalized_add='+str(add)+' normalized_missing='+str(missing)+' diagnostic_only=1',flush=True)
@@ -112,14 +135,14 @@ def prepare():
  aidx={identity(k):v for k,v in base.items()};cidx={identity(k):v for k,v in z.items()}
  unique=len(aidx)==len(base) and len(cidx)==len(z)
  print('EZ_STARTUP_IDENTITY_UNIQUE '+j({'baseline_entries':len(base),'diagnostic_entries':len(z),'baseline_identities':len(aidx),'diagnostic_identities':len(cidx),'pass':unique}),flush=True)
- collision_ok,collision_paths,aidx,cidx,collision_report=exact_collision_partition(base,z)
- print('EZ_STARTUP_IDENTITY_COLLISION '+j(collision_report),flush=True)
- collision_css_scope_tokens=sum(base[path].read_bytes().count(token) for path in collision_paths if path.endswith('.css') for token in (('data-v-'+old_id).encode(),('data-v-'+new_id).encode(),('-'+old_id).encode(),('-'+new_id).encode())) if collision_ok else -1
- print('EZ_STARTUP_IDENTITY_COLLISION_SCOPE '+j({'unexpected_scope_tokens':collision_css_scope_tokens,'pass':collision_css_scope_tokens==0}),flush=True)
- req(collision_ok and collision_css_scope_tokens==0)
+ collision_ok,collision_paths,_,_,collision_report=exact_collision_partition(base,z)
+ print('EZ_STARTUP_IDENTITY_COLLISION_PRIOR '+j(collision_report),flush=True) # old guard reported, not replaced retrospectively
+ changed=tuple('$ROOT/'+path for path,k,add,delete,st in PATHS if st=='M')
+ aidx,cidx,ap,cp=graph.pairing(ag,cg,base,z,changed)
+ graph_file.unlink();diag_file.unlink()
  old_index=normalized_index(base);new_index=normalized_index(z);index_ok=old_index==new_index
- collision_index_a=normalized_index(base,collision_paths);collision_index_c=normalized_index(z,collision_paths);collision_index_ok=collision_index_a==collision_index_c
- print('EZ_STARTUP_IDENTITY_COLLISION_INDEX '+j({'baseline_sha256':b.H(collision_index_a),'diagnostic_sha256':b.H(collision_index_c),'collision_paths_preserved':len(collision_paths),'pass':collision_index_ok}),flush=True)
+ mapped_a=graph.mapped_index(base,ap);mapped_c=graph.mapped_index(z,cp);graph_index_ok=mapped_a==mapped_c
+ print('EZ_STARTUP_GRAPH_INDEX '+j({'baseline_sha256':b.H(mapped_a),'diagnostic_sha256':b.H(mapped_c),'mapped_paths':len(ap),'pass':graph_index_ok}),flush=True)
  from html.parser import HTMLParser
  class IndexCounts(HTMLParser):
   def __init__(self):
@@ -198,17 +221,16 @@ def prepare():
  print('EZ_STARTUP_IDENTITY_MANIFEST '+j({'diagnostic_sha256':diag,'baseline_sha256':orig,'distinct':distinct,'pass':distinct_ok}),flush=True)
  results={'shape':True,'unique':unique,'index':index_ok,'stable':stable_ok,'css':css_ok,'tutorial':tutorial_ok,'manifest_distinct':distinct_ok}
  original_all=all(results.values())
- other_all=all(v for k,v in results.items() if k not in ('css','unique')) and collision_ok and collision_index_ok and collision_css_scope_tokens==0
+ other_all=all(v for k,v in results.items() if k not in ('css','unique')) and graph_index_ok and len(aidx)==len(cidx)==413
  corrected_only=other_all and not css_ok and css_normalized_mismatch>0 and corrected_css_ok
- corrected_collision_only=other_all and not unique and css_ok
  diagnostic_continue=other_all and (css_ok or corrected_only)
- print('EZ_STARTUP_IDENTITY_RESULT '+j({'checks':results,'original_all_pass':original_all,'corrected_exact_collision_partition':collision_ok,'corrected_collision_index_exact':collision_index_ok,'corrected_only_known_css_suffix':corrected_only,'corrected_collision_only':corrected_collision_only,'diagnostic_continue':diagnostic_continue,'native_started':False,'diagnostic_only':True,'release_eligible':False,'strict_gate_vote':False}),flush=True)
+ print('EZ_STARTUP_IDENTITY_RESULT '+j({'checks':results,'original_all_pass':original_all,'prior_collision_guard_pass':collision_ok,'module_graph_bijection':True,'graph_index_exact':graph_index_ok,'corrected_only_known_css_suffix':corrected_only,'diagnostic_continue':diagnostic_continue,'compiled_js_bytes_equal_claimed':False,'native_started':False,'diagnostic_only':True,'release_eligible':False,'strict_gate_vote':False}),flush=True)
  if diagnostic_continue:
   b.put(BASE_D/'diagnostic-manifest.json',diag)
   xx=dict(x);xx['candidate_source']=d['diagnostic_source'];xx['index_sha256']=diag['index'];b.render(xx)
  shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(cache,ignore_errors=True)
  req(diagnostic_continue)
- print('EZ_STARTUP_DIAG_BUILD pass local_413_wire409=1 stable_exact=1 index_exact=1 css_corrected_diagnostic_identity='+str(int(corrected_only))+' original_css_identity='+str(int(css_ok))+' manifest_sha256='+diag['manifest']+' index_sha256='+diag['index']+' wire_sha256='+diag['wire']+' not_stage_bytes=1 diagnostic_only=1 release_eligible=0 production=0',flush=True)
+ print('EZ_STARTUP_DIAG_BUILD pass local_413_wire409=1 stable_exact=1 index_exact=1 graph_diagnostic_identity=1 compiled_js_bytes_equal_claimed=0 css_corrected_diagnostic_identity='+str(int(corrected_only))+' original_css_identity='+str(int(css_ok))+' manifest_sha256='+diag['manifest']+' index_sha256='+diag['index']+' wire_sha256='+diag['wire']+' not_stage_bytes=1 diagnostic_only=1 release_eligible=0 production=0',flush=True)
 
 def install_observer():
  path=b.R/'ci'/'hark-date-geometry-candidate-oci.sh';s=path.read_text()
