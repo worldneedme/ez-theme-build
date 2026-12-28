@@ -1,0 +1,30 @@
+name: Exact protected demo stage metadata read R1 (GET only)
+on:
+  push:
+    branches: [ci/ez-demo-snowcap-v3-metadata-read-20261229-r1]
+    paths: [ci/ez-demo-snowcap-v3-metadata-read-20261229-r1.request]
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Admit exact one shot and mask metadata
+        env:
+          INPUT_JSON: ${{ secrets.EZ_SNOWCAP_V3_STAGE_METADATA_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-v3-metadata-read-r1.py admit
+      - name: Read exact staged index and metadata digest only
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-v3-metadata-read-r1.py read
+      - name: Remove private input on all paths
+        if: always()
+        run: |
+          rm -f -- "$RUNNER_TEMP/ez-stage-metadata-input.json"
+          printf 'EZ_STAGE_METADATA_CLEANUP no_values=1\n'
