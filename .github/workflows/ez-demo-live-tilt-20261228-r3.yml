@@ -1,0 +1,223 @@
+name: EZ native Tilt strict live and local R3
+on:
+  push:
+    branches: ['ci/ez-demo-live-tilt-20261228-r3-preflight','ci/ez-demo-live-tilt-20261228-r3-postflight']
+    paths: ['ci/ez-demo-live-tilt-20261228-r3-preflight.request','ci/ez-demo-live-tilt-20261228-r3-postflight.request']
+permissions: {}
+jobs:
+  tilt:
+    name: ${{ matrix.side }} ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        side: ${{ fromJSON(endsWith(github.ref, '-postflight') && '["candidate"]' || '["baseline","candidate"]') }}
+    env:
+      EZ_TILT_SIDE: ${{ matrix.side }}
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - name: Validate and mask protected metadata before checkout
+        env:
+          SCOPE: ${{ secrets.EZ_DEMO_TILT_LIVE_JSON }}
+        run: |
+          set -eu
+          umask 077
+          python3 - <<'PY'
+          import json,os,re,pathlib
+          def unique(items):
+              d={}
+              for k,v in items:
+                  assert k not in d
+                  d[k]=v
+              return d
+          x=json.loads(os.environ['SCOPE'],object_pairs_hook=unique)
+          fields={'mode','source_repository','candidate_source','candidate_parent','historical_ref','baseline_deployment','candidate_deployment','baseline_index_sha1','baseline_index_sha256','project_name','project','team','alias','control','trigger'}
+          assert set(x)==fields and x['mode'] in {'preflight','postflight'}
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',x['source_repository'])
+          for k in {'candidate_source','candidate_parent','historical_ref','baseline_index_sha1','control','trigger'}: assert re.fullmatch('[0-9a-f]{40}',x[k])
+          assert re.fullmatch('[0-9a-f]{64}',x['baseline_index_sha256'])
+          for k in {'baseline_deployment','candidate_deployment'}: assert re.fullmatch(r'dpl_[A-Za-z0-9]{12,80}',x[k])
+          assert x['baseline_deployment']!=x['candidate_deployment'] and x['candidate_source']!=x['candidate_parent']
+          assert x['project_name']+'.vercel.app'==x['alias']=='ez1105-hark-demo.vercel.app'
+          assert re.fullmatch(r'prj_[A-Za-z0-9]+',x['project']) and re.fullmatch(r'team_[A-Za-z0-9]+',x['team'])
+          for k in fields-{'mode'}: print('::add-mask::'+x[k])
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and re.fullmatch('[1-9][0-9]*',os.environ['GITHUB_RUN_ID'])
+          assert os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-tilt-20261228-r3-'+x['mode'] and os.environ['GITHUB_SHA']==x['trigger']
+          assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
+          assert os.environ['GITHUB_WORKFLOW_REF']==os.environ['GITHUB_REPOSITORY']+'/.github/workflows/ez-demo-live-tilt-20261228-r3.yml@'+os.environ['GITHUB_REF']
+          assert os.environ['GITHUB_EVENT_NAME']=='push'
+          owner=os.environ['GITHUB_REPOSITORY_OWNER'].lower()
+          assert os.environ['GITHUB_ACTOR'].lower()==owner
+          assert x['source_repository'].split('/')[0].lower()==owner and x['source_repository'].lower()!=os.environ['GITHUB_REPOSITORY'].lower()
+          e=json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          assert e['before']==x['control'] and e['after']==x['trigger'] and e['ref']==os.environ['GITHUB_REF']
+          assert e['created'] is False and e['forced'] is False and e['deleted'] is False
+          assert e['sender']['login'].lower()==owner and e['repository']['full_name'].lower()==os.environ['GITHUB_REPOSITORY'].lower()
+          assert len(e['commits'])==1 and e['commits'][0]['id']==x['trigger']
+          marker='ci/ez-demo-live-tilt-20261228-r3-'+x['mode']+'.request'
+          c=e['commits'][0]
+          # GitHub Actions omits file lists from push commit objects on some deliveries.
+          # The mandatory local git diff verifies exact added marker before private key access.
+          if {'added','modified','removed'} <= c.keys():
+              assert c['added']==[marker] and not c['modified'] and not c['removed']
+
+          assert os.environ['EZ_TILT_SIDE'] in ({'baseline','candidate'} if x['mode']=='preflight' else {'candidate'}) and os.environ['ENGINE'] in {'chromium','webkit'}
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              for k in fields: f.write('TILT_'+k.upper()+'='+str(x[k])+'\n')
+          print('EZ_TILT_SCOPE result=pass no_values=1')
+          PY
+      - if: runner.debug == '1'
+        run: exit 78
+      - name: Read-only actual Actions run identity and unique exact head admission
+        env:
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          umask 077
+          python3 - <<'PY'
+          import os,re,sys,json,time,urllib.request,urllib.parse,urllib.error
+          e=os.environ
+          repo=e['GITHUB_REPOSITORY']
+          owner=e['GITHUB_REPOSITORY_OWNER'].lower()
+          trigger=e['TILT_TRIGGER']
+          ref=e['GITHUB_REF']
+          branch=ref.removeprefix('refs/heads/')
+          path='.github/workflows/ez-demo-live-tilt-20261228-r3.yml'
+          run_id=int(e['GITHUB_RUN_ID'])
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo)
+          assert re.fullmatch('[a-f0-9]{40}',trigger)
+          assert e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger
+          assert branch=='ci/ez-demo-live-tilt-20261228-r3-'+e['TILT_MODE']
+          assert e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref
+          token=e['GH_ADMISSION_TOKEN'];assert bool(token.strip())
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): raise ValueError('redirect rejected')
+          op=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(resource,params=None):
+              url='https://api.github.com/repos/'+repo+resource
+              if params: url+='?'+urllib.parse.urlencode(params)
+              q=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'ez-tilt-admission'},method='GET')
+              with op.open(q,timeout=12) as r:
+                  assert r.status==200
+                  b=r.read(2*1024*1024+1);assert len(b)<=2*1024*1024
+                  return json.loads(b)
+          def exact(r):
+              assert r['id']==run_id and r['run_attempt']==1 and r['head_sha']==trigger
+              assert r['head_branch']==branch and r['event']=='push'
+              assert r['path'] in (path,path+'@'+ref)
+              assert r['repository']['full_name'].lower()==repo.lower() and r['head_repository']['full_name'].lower()==repo.lower()
+              assert r['actor']['login'].lower()==owner and r['triggering_actor']['login'].lower()==owner
+              assert type(r['workflow_id']) is int and r['workflow_id']>0
+              assert r['status'] in ('queued','requested','pending','in_progress') and r['conclusion'] is None
+          # Eventual-index visibility is bounded; contradictory identities or >1 result fail immediately.
+          for tries in range(6):
+              try:
+                  r=get('/actions/runs/'+str(run_id))
+                  exact(r)
+                  z=get('/actions/runs',{'head_sha':trigger,'per_page':100})
+                  count=z['total_count'];runs=z['workflow_runs']
+                  assert type(count) is int and 0<=count<=1 and len(runs)==count
+                  if count==1:
+                      exact(runs[0]);assert runs[0]['workflow_id']==r['workflow_id']
+                      wf=get('/actions/workflows/'+str(r['workflow_id']))
+                      assert wf['id']==r['workflow_id'] and wf['path']==path
+                      if r['status']=='in_progress' and runs[0]['status']=='in_progress':
+                          print('EZ_TILT_RUN_ADMISSION result=pass attempt=1 exact_run=1 exact_head_count=1 workflow_path=1 owner=1 readonly=1',flush=True)
+                          break
+              except urllib.error.HTTPError as ex:
+                  if ex.code not in (404,500,502,503,504): raise SystemExit(78)
+              except (TimeoutError,urllib.error.URLError):
+                  pass
+              if tries==5: raise SystemExit(78)
+              time.sleep(3*(tries+1))
+          else: raise SystemExit(78)
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: v2-control, fetch-depth: 2, persist-credentials: false}
+      - name: Exact one-shot marker guard before credentials
+        working-directory: v2-control
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -eu
+          [[ "$EVENT_BEFORE" == "$TILT_CONTROL" && "$(git rev-parse HEAD^)" == "$TILT_CONTROL" && "$(git rev-parse HEAD)" == "$TILT_TRIGGER" ]]
+          marker="ci/ez-demo-live-tilt-20261228-r3-$TILT_MODE.request"
+          [[ "$(git diff --name-status HEAD^ HEAD)" == $'A\t'"$marker" ]]
+          cmp -s "$marker" <(printf 'run\n')
+      - name: Read exact stage metadata and fixed alias only
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/ez-demo-live-tilt-stage-meta.py before
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: ${{ matrix.side == 'candidate' && endsWith(github.ref, '-preflight') }}
+        with:
+          repository: ${{ env.TILT_SOURCE_REPOSITORY }}
+          ref: ${{ env.TILT_CANDIDATE_SOURCE }}
+          path: .tilt-source
+          fetch-depth: 2
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.TILT_SOURCE_REPOSITORY }}
+          ref: ${{ env.TILT_HISTORICAL_REF }}
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ matrix.side == 'candidate' && endsWith(github.ref, '-preflight') }}
+        with: {node-version: '20.20.2'}
+      - name: Build candidate on Actions and require exact staged wire
+        if: ${{ matrix.side == 'candidate' && endsWith(github.ref, '-preflight') }}
+        run: |
+          set -eu
+          umask 077
+          bash v2-control/ci/ez-demo-live-tilt-build.sh >"$RUNNER_TEMP/ez-tilt-build-private.log" 2>&1 || { echo 'EZ_TILT_BUILD failed'; exit 1; }
+          echo 'EZ_TILT_BUILD result=pass exact409=1 exact_index=1'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Trusted native press and release with strict layout and optical witnesses
+        run: |
+          set -eu
+          umask 077
+          if ! bash v2-control/ci/ez-demo-live-tilt-run.sh >"$RUNNER_TEMP/ez-tilt-test-private.log" 2>&1; then
+            echo 'EZ_TILT_NATIVE failed private_log_not_exported=1'
+            if [[ -f "$RUNNER_TEMP/ez-tilt-fail-summary" && ! -L "$RUNNER_TEMP/ez-tilt-fail-summary" ]]; then
+              grep -E '^EZ_TILT_RED (width=[0-9]+ height=[0-9]+ theme=(dark|light) phase=[a-z-]+|phase=setup-or-reduced)$' "$RUNNER_TEMP/ez-tilt-fail-summary"
+            fi
+            exit 1
+          fi
+          echo 'EZ_TILT_NATIVE result=pass normal=10 reduced=4 synthetic_API_fixture=1 physical_phone=0'
+      - name: Recheck exact alias and unchanged stage metadata after browser
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/ez-demo-live-tilt-stage-meta.py after
+      - name: Isolated private evidence checkout only after strict success
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.TILT_SOURCE_REPOSITORY }}
+          ref: ${{ env.TILT_CANDIDATE_SOURCE }}
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          path: evidence-private
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+      - name: Create-only private evidence push
+        run: |
+          set -eu
+          umask 077
+          bash v2-control/ci/ez-demo-live-tilt-export.sh >"$RUNNER_TEMP/ez-tilt-export-private.log" 2>&1 || { echo 'EZ_TILT_EXPORT failed'; exit 1; }
+          echo 'EZ_TILT_EXPORT result=pass create_only=1 exact_manifest=1'
+      - name: Remove private source, fixture and local evidence
+        if: always()
+        run: |
+          set -eu
+          rm -rf -- "$GITHUB_WORKSPACE/.tilt-source" "$GITHUB_WORKSPACE/v2-historic" "$RUNNER_TEMP/ez-tilt-raw" "$RUNNER_TEMP/ez-tilt-wire" "$RUNNER_TEMP/hark-real-notice-screenshots"
+          rm -f -- "$RUNNER_TEMP"/ez-tilt-*-private.log "$RUNNER_TEMP/ez-tilt-fail-summary"
+          echo 'EZ_TILT_CLEANUP runner_only=1'
