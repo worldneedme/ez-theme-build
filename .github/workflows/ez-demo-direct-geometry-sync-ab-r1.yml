@@ -1,0 +1,109 @@
+name: Exact local geometry sync A/B strict trial
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-sync-ab-20261228-r1]
+    paths: [ci/ez-demo-direct-geometry-sync-ab-20261228-r1.request]
+permissions: {}
+jobs:
+  a1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: A
+      arm: a1
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  a2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: A
+      arm: a2
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: B
+      arm: b1
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: B
+      arm: b2
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  bwr:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: B
+      arm: bwr
+      engine: webkit
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  bcn:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: B
+      arm: bcn
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  bcr:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-worker.yml
+    with:
+      role: B
+      arm: bcr
+      engine: chromium
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [a1, a2, b1, b2, bwr, bcn, bcr]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Require both A observations and all five strict local B arms
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          assert set(q)=={'a1','a2','b1','b2','bwr','bcn','bcr'}
+          assert all(v['result']=='success' and v['outputs'].get('observation')=='complete' for v in q.values())
+          assert all(q[k]['outputs'].get('strict_result') in ('pass','fail') for k in ('a1','a2'))
+          assert all(q[k]['outputs'].get('strict_result')=='pass' for k in ('b1','b2','bwr','bcn','bcr'))
+          print('EZ_SYNC_AB_VERDICT pass A_observations=2 B_strict=5 B_WK_normal=2 original_gate=1 local_only=1 deployment_change=0 production=0 release_eligible=0')
+          PY
