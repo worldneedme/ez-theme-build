@@ -55,7 +55,7 @@ b.admit_actual_run=admit_actual_run
 def admit():
  req(lane=='candidate' and engine in ('chromium','webkit'))
  x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=b.unique)
- fields={'proof_ref','historical_ref','historical_fixture_sha256','old_cabin_sha256','previous_stage_deployment','previous_index_sha1','previous_index_sha256','pointer_blob','component_blob','accumulation_blob','scene_blob','before_evidence_ch','before_evidence_wk','before_receipt_ch','before_receipt_wk','before_run'}
+ fields={'proof_ref','historical_ref','historical_fixture_sha256','old_cabin_sha256','previous_stage_deployment','previous_index_sha1','previous_index_sha256','pointer_blob','component_blob','accumulation_blob','intermediate_accumulation_blob','css_blob','scene_blob','union_numstat_sha256','hop_numstat_sha256','before_evidence_ch','before_evidence_wk','before_receipt_ch','before_receipt_wk','before_run'}
  req(set(x)==set(b.KEYS)|fields)
  z={k:x.pop(k) for k in fields}
  for k,v in z.items():
@@ -106,39 +106,51 @@ def prepare():
  x=read(b.cfg);z=read(extra);src=b.W/'source'
  req(b.git(src,'rev-parse','HEAD')==x['candidate_source'] and not b.git(src,'status','--porcelain'))
  def clearance(s,c):
-  a,m=c['previous_source'],c['candidate_source']
-  req(c['candidate_parent']==a and a!=m and b.git(s,'rev-parse','HEAD')==m and not b.git(s,'status','--porcelain'))
-  req(b.git(s,'show','-s','--format=%P',m)==a and b.git(s,'merge-base',a,m)==a and b.git(s,'rev-list','--count',a+'..'+m)=='1')
-  paths={
-   'public/seasonal-pointer-20261210-demo-overlap-r7.js':('M','22','0','pointer_blob'),
-   'src/components/common/WinterCardSnow.vue':('M','21','2','component_blob'),
-   'src/components/common/WinterSnowAccumulation.vue':('A','324','0','accumulation_blob'),
-   'src/components/common/winterPaperScene.js':('M','4','1','scene_blob')
-  }
-  req(b.git(s,'diff','--name-status','--no-renames',a,m).splitlines()==[v[0]+'\t'+k for k,v in sorted(paths.items())])
-  req(b.git(s,'diff','--numstat','--no-renames',a,m).splitlines()==[v[1]+'\t'+v[2]+'\t'+k for k,v in sorted(paths.items())])
-  for k,v in paths.items():req(b.git(s,'rev-parse',m+':'+k)==z[v[3]])
+  a,q,m=c['previous_source'],c['candidate_parent'],c['candidate_source']
+  req(len({a,q,m})==3 and b.git(s,'rev-parse','HEAD')==m and not b.git(s,'status','--porcelain'))
+  req(b.git(s,'show','-s','--format=%P',m)==q and b.git(s,'show','-s','--format=%P',q)==a and b.git(s,'merge-base',a,m)==a and b.git(s,'rev-list','--count',a+'..'+m)=='2')
+  pointer='public/seasonal-pointer-20261210-demo-overlap-r7.js'
+  component='src/components/common/WinterCardSnow.vue'
+  accum='src/components/common/WinterSnowAccumulation.vue'
   scene='src/components/common/winterPaperScene.js'
-  oldscene=subprocess.check_output(['git','-C',str(s),'show',a+':'+scene],stderr=subprocess.DEVNULL).decode()
-  newscene=(s/scene).read_text()
-  # Compare the entire immutable art/curve declarations prefix without
-  # exposing private source text or rendering it into CI logs.
-  split='export function makePaperScene'
-  req(oldscene.count(split)==newscene.count(split)==1 and oldscene.split(split)[0]==newscene.split(split)[0])
   css='src/assets/styles/components/_winter-snow.scss'
-  req(b.git(s,'rev-parse',m+':'+css)==b.git(s,'rev-parse',a+':'+css))
-  for k in ('src/assets/winter-paper/B-hero.webp','src/assets/winter-paper/B-tree.webp','src/assets/winter-paper/B-snowman.webp','src/assets/winter-paper/B-cabin.webp' ):
-   req((s/k).read_bytes()==subprocess.check_output(['git','-C',str(s),'show',a+':'+k],stderr=subprocess.DEVNULL))
+  original={pointer:('M','22','0','pointer_blob'),component:('M','21','2','component_blob'),accum:('A','324','0','intermediate_accumulation_blob'),scene:('M','4','1','scene_blob')}
+  final={**original,accum:('A','284','0','accumulation_blob'),css:('M','41','0','css_blob')}
+  for parent,child,paths in ((a,q,original),(a,m,final)):
+   req(b.git(s,'diff','--name-status','--no-renames',parent,child).splitlines()==[v[0]+'\t'+k for k,v in sorted(paths.items())])
+   req(b.git(s,'diff','--numstat','--no-renames',parent,child).splitlines()==[v[1]+'\t'+v[2]+'\t'+k for k,v in sorted(paths.items())])
+   for k,v in paths.items():req(b.git(s,'rev-parse',child+':'+k)==z[v[3]])
+  req(b.h(b.git(s,'diff','--numstat','--no-renames',a,m).encode())==z['union_numstat_sha256'])
+  req(b.git(s,'diff','--name-status','--no-renames',q,m).splitlines()==['M\t'+css,'M\t'+accum])
+  req(b.git(s,'diff','--numstat','--no-renames',q,m).splitlines()==['41\t0\t'+css,'0\t40\t'+accum] and b.h(b.git(s,'diff','--numstat','--no-renames',q,m).encode())==z['hop_numstat_sha256'])
+  def content(ref,k):return subprocess.check_output(['git','-C',str(s),'show',ref+':'+k],stderr=subprocess.DEVNULL)
+  oldscene=content(a,scene);newscene=(s/scene).read_bytes()
+  # Compare immutable art declarations without exposing private source.
+  split=b'export function makePaperScene'
+  req(oldscene.count(split)==newscene.count(split)==1 and oldscene.split(split)[0]==newscene.split(split)[0])
+  oldcss=content(a,css);midcss=content(q,css);newcss=(s/css).read_bytes()
+  oldcomp=content(q,accum);newcomp=(s/accum).read_bytes()
+  req(oldcss==midcss and newcss.startswith(oldcss) and oldcomp.startswith(newcomp))
+  added=newcss[len(oldcss):].decode();removed=oldcomp[len(newcomp):].decode()
+  req(added.count('\n')==41 and removed.count('\n')==40 and removed.startswith('<style scoped>\n') and removed.rstrip().endswith('</style>'))
+  # Exact local declaration multiset (including repeated overrides); only
+  # selector scoping may differ under the machine-pinned append.
+  def declarations(text):return sorted((a,b.strip()) for a,b in re.findall(r'(?<![\w-])([-\w]+)\s*:\s*([^;{}]+);',text))
+  req(len(declarations(added))==29 and declarations(added)==declarations(removed))
+  for k in ('src/assets/winter-paper/B-hero.webp','src/assets/winter-paper/B-tree.webp','src/assets/winter-paper/B-snowman.webp','src/assets/winter-paper/B-cabin.webp'):
+   req((s/k).read_bytes()==content(a,k)==content(q,k))
   data=(s/'src/assets/winter-paper/B-cabin.webp').read_bytes();req(len(data)==12160 and b.h(data)==c['cabin_sha256'])
   with tempfile.TemporaryDirectory(prefix='ez-snowcap-native-reverse-',dir=b.P) as tmp:
    env=dict(os.environ);env['GIT_INDEX_FILE']=str(Path(tmp)/'index')
    def idx(*args,payload=None):
-    q=subprocess.run(['git','-C',str(s),*args],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(q.returncode==0);return q.stdout
-   idx('read-tree',m);patch=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',a,m);req(bool(patch))
-   idx('apply','--cached','--reverse','--check','-',payload=patch)
-   idx('apply','--cached','--reverse','-',payload=patch);req(not idx('diff','--cached','--no-ext-diff','--exit-code',a))
+    r=subprocess.run(['git','-C',str(s),*args],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(r.returncode==0);return r.stdout
+   idx('read-tree',m)
+   for parent,child in ((q,m),(a,q)):
+    patch=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',parent,child);req(bool(patch))
+    idx('apply','--cached','--reverse','--check','-',payload=patch)
+    idx('apply','--cached','--reverse','-',payload=patch);req(not idx('diff','--cached','--no-ext-diff','--exit-code',parent))
   req(not b.git(s,'status','--porcelain'))
-  print('EZ_SNOWCAP_CHAIN pass hops=1 reverse_index=1 unchanged_sprites=4 original_bank_scene_exact=1 no_values=1 production=0',flush=True)
+  print('EZ_SNOWCAP_CHAIN pass hops=2 union_paths=5 correction_paths=2 reverse_index=1 unchanged_sprites=4 original_bank_scene_exact=1 original_css_prefix=1 template_script_exact=1 css_declaration_occurrences=29 no_values=1 production=0',flush=True)
  b.prove_chain=clearance
  b.build()
  files=b.mapfiles(b.wire);rows=[[k,b.h(p.read_bytes()),p.stat().st_size] for k,p in sorted(files.items())]
