@@ -1,0 +1,114 @@
+name: Exact C WebKit counterbalanced render profiler diagnostics R2 stage isolation
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-startup-profile-20261228-r2]
+    paths: [ci/ez-demo-direct-geometry-startup-profile-20261228-r2.request]
+permissions: {}
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [normal-first, reduced-first]
+    permissions: {contents: read}
+    env:
+      GEOMETRY_LANE: candidate
+      GEOMETRY_ENGINE: webkit
+      GEOMETRY_MODE: normal
+      STARTUP_VARIANT: c
+      PROFILE_ORDER: ${{ matrix.order }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact marker only one shot
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON }}
+          APPROVED_CONTROL: ${{ vars.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_APPROVED_CONTROL }}
+          APPROVED_TRIGGER: ${{ vars.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_APPROVED_TRIGGER }}
+        run: python3 -I -B control/ci/ez-demo-direct-geometry-startup-profile-r2.py admit
+      - name: Token-only immutable A1 stage exact readback, no alias or writes
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-direct-geometry-startup-profile-r2.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab5c09d7b85709d64a33d937cdacc6100909954f
+          path: runtime
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify inherited public runtime before private checkout
+        run: |
+          set -euo pipefail
+          [[ "$(git -C runtime rev-parse HEAD)" == ab5c09d7b85709d64a33d937cdacc6100909954f ]]
+          [[ -z "$(git -C runtime status --porcelain)" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).geometry_old_dist }}
+          path: runtime/.geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).proof_ref }}
+          path: runtime/.geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).historical_ref }}
+          path: runtime/.ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_STARTUP_PROFILE_R2_JSON).startup_source }}
+          path: runtime/.ez-period-candidate
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Exact prior reference and candidate build, token-free
+        run: python3 -I -B control/ci/ez-demo-direct-geometry-startup-profile-r2.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Counterbalanced WebKit rendering profiler (diagnostic only)
+        id: native
+        run: python3 -I -B control/ci/ez-demo-direct-geometry-startup-profile-r2.py profile
+      - name: Token-only final immutable A1 stage readback
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-direct-geometry-startup-profile-r2.py remote
+      - name: Remove all runner-only bytes on every outcome
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/runtime" "$RUNNER_TEMP/ez-geometry-private" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-real-notice-screenshots"
+          rm -f -- "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          for p in "$RUNNER_TEMP"/hark-geometry-regression.*; do [[ ! -e "$p" && ! -L "$p" ]] || rm -rf -- "$p"; done
+          printf 'EZ_GEOMETRY_CLEANUP no_values=1 production=0\n'

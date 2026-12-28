@@ -50,22 +50,23 @@
  }
  const reasons=['transform3D','backfaceVisibilityHidden','clipsCompositingDescendants','animation','filters','positionFixed','positionSticky','stacking','overlap','negativeZIndexChildren','transformWithCompositedDescendants','opacityWithCompositedDescendants','maskWithCompositedDescendants','filterWithCompositedDescendants','blendingWithCompositedDescendants','isolatesCompositedBlendingDescendants','perspective','preserve3D','willChange','root','blending','backdropRoot'];
  const roles=[['snowFlakes','.winter-fall-flake'],['snowStar','.winter-paper-star-light'],['paperArt','.winter-paper-art,.winter-paper-shadow,.winter-paper-edge-prop'],['snowAnchor','.winter-snow-anchor'],['sky','.hark-frost-bg'],['cards','.dashboard-card'],['header','.site-logo,.top-toolbar'],['root',null]];
- async function layerSnapshot(s){
-  const d=await s.send('DOM.getDocument',{}),root=d?.root?.nodeId;
+ async function layerSnapshot(s,mark){
+  mark('layer-document','none');const d=await s.send('DOM.getDocument',{}),root=d?.root?.nodeId;
   assert(Number.isInteger(root)&&root>0);
   const result={},seen=new Set();let dropped=0;
   for(const [role,selector] of roles){
-   const nodes=selector?(await s.send('DOM.querySelectorAll',{nodeId:root,selector})).nodeIds:[root];
+   mark('layer-selector',role);const nodes=selector?(await s.send('DOM.querySelectorAll',{nodeId:root,selector})).nodeIds:[root];
    assert(Array.isArray(nodes)&&nodes.length<=128&&nodes.every(Number.isInteger));
    const out={nodes:nodes.length,layers:0,memory:0,area:0,paintCount:0,reasons:Object.fromEntries(reasons.map(k=>[k,0])),reasonUnavailable:0};
    for(const nodeId of nodes){
-    const q=await s.send('LayerTree.layersForNode',{nodeId});assert(Array.isArray(q.layers)&&q.layers.length<=512);
+    mark('layer-query',role);const q=await s.send('LayerTree.layersForNode',{nodeId});assert(Array.isArray(q.layers)&&q.layers.length<=512);
     for(const l of q.layers){
      if(seen.has(l.layerId))continue;
      if(seen.size>=128){dropped++;continue}
-     assert(typeof l.layerId==='string'&&l.layerId.length<=256);
+     mark('layer-identity',role);assert(typeof l.layerId==='string'&&l.layerId.length<=256);
      seen.add(l.layerId);const b=l.compositedBounds;
-     assert(validNum(b?.width,100000)&&validNum(b?.height,100000)&&validNum(l.memory)&&validNum(l.paintCount,1000000));
+     mark('layer-bounds',role);assert(validNum(b?.width,100000)&&validNum(b?.height,100000));
+     mark('layer-memory',role);assert(validNum(l.memory));mark('layer-paint-count',role);assert(validNum(l.paintCount,1000000));
      out.layers++;out.memory+=l.memory;out.area+=b.width*b.height;out.paintCount+=l.paintCount;
      try{const v=(await s.send('LayerTree.reasonsForCompositingLayer',{layerId:l.layerId})).compositingReasons;assert(v&&typeof v==='object');for(const k of reasons)if(v[k]===true)out.reasons[k]++}catch{out.reasonUnavailable++}
     }
@@ -99,23 +100,26 @@
   return out;
  }
  async function runProfile(mode){
-  let b=null,c=null,p=null,s=null,l=null,stopped=false,result=null;
+  let b=null,c=null,p=null,s=null,l=null,stopped=false,result=null,stage='launch',role='none';
+  const mark=(a,b='none')=>{stage=a;role=b};
   try{
    b=await launch();assert.equal(b.version(),'26.0');
    globalThis.__ezProfileStart=async(page)=>{
-    s=getSession(page);await s.send('LayerTree.enable',{});await s.send('Timeline.enable',{});l=stream(s);await s.send('Timeline.start',{maxCallStackDepth:0});
+    mark('login-session');s=getSession(page);mark('login-layer-enable');await s.send('LayerTree.enable',{});mark('login-timeline-enable');await s.send('Timeline.enable',{});l=stream(s);mark('login-timeline-start');await s.send('Timeline.start',{maxCallStackDepth:0});mark('login-click');
    };
    const profile={engine:which,width:1440,theme:'light',mode};
    const opts={fixtureEntrySearch:'christmas=1',fixtureInitialTheme:'light',viewport:{width:1440,height:900},colorScheme:'light',hasTouch:false,isMobile:false,reducedMotion:mode==='normal'?'no-preference':'reduce'};
-   [c,p]=await open(b,site.base,opts,true);
-   assert(s&&l&&s===getSession(p));
-   let r=null;try{r=await probe(p,profile);verify(r,1440,'light',mode);result=coldResult(true,r,null)}
+   mark('open');[c,p]=await open(b,site.base,opts,true);
+   mark('session-after-login');assert(s&&l&&s===getSession(p));
+   mark('native-cold');let r=null;try{r=await probe(p,profile);verify(r,1440,'light',mode);result=coldResult(true,r,null)}
    catch(e){result=coldResult(false,r,e)}
-   assert(s===getSession(p));await s.send('Timeline.stop',{});stopped=true;const timing=l.summary();l.stop();l=null;
-   const layers=await layerSnapshot(s);
-   console.log('EZ_PROFILE_SUMMARY '+JSON.stringify({mode,cold:result,timing,layers,diagnosticOnly:true,releaseEligible:false}));
+   console.log('EZ_PROFILE_COLD '+JSON.stringify({mode,cold:result,diagnosticOnly:true,releaseEligible:false}));
+   mark('session-after-cold');assert(s===getSession(p));mark('timeline-stop');await s.send('Timeline.stop',{});stopped=true;mark('timeline-summary');const timing=l.summary();l.stop();l=null;
+   console.log('EZ_PROFILE_TIMING '+JSON.stringify({mode,timing,diagnosticOnly:true,releaseEligible:false}));
+   const layers=await layerSnapshot(s,mark);
+   console.log('EZ_PROFILE_LAYERS '+JSON.stringify({mode,layers,diagnosticOnly:true,releaseEligible:false}));
    return true;
-  }catch{console.log('EZ_PROFILE_UNAVAILABLE mode='+mode);return false}
+  }catch{console.log('EZ_PROFILE_UNAVAILABLE mode='+mode+' stage='+stage+' role='+role);return false}
   finally{delete globalThis.__ezProfileStart;if(l)l.stop();if(s){if(!stopped)await s.send('Timeline.stop',{}).catch(()=>{});await s.send('Timeline.disable',{}).catch(()=>{});await s.send('LayerTree.disable',{}).catch(()=>{})}if(c)await c.close();if(b)await b.close()}
  }
  try{
