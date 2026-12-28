@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 w="$GITHUB_WORKSPACE";t="$RUNNER_TEMP";ctl="$w/v2-control/ci"
 [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true && "$GITHUB_RUN_ATTEMPT" == 1 && "$(node --version)" == v22.24.0 ]]
-[[ "$LANE" =~ ^(desktop|mobile390|mobile320)-(light|dark)$ ]]
+[[ "$LANE" =~ ^desktop-(light|dark)$ ]]
 [[ "$(git -C "$w/v2-control" rev-parse HEAD)" == ef31008d95b47add8c5a323650b12943cda3758b ]]
 [[ "$(git -C "$w/v2-proof" rev-parse HEAD)" == "$PREVIEW_PROOF_REF" && "$(git -C "$w/v2-historic" rev-parse HEAD)" == "$PREVIEW_HISTORICAL_REF" ]]
 check_index(){
@@ -39,5 +39,5 @@ timeout --signal=TERM --kill-after=8 900 docker run --rm --name "$name" --platfo
  --entrypoint /usr/bin/timeout "$image" --signal=KILL 880 /hark/node /hark-in/preview.cjs >"$t/preview-native-private.log" 2>&1 || { echo 'EZ_SNOWCAP_V3_VISUAL_NATIVE rejected no_values=1'; exit 1; }
 check_index
 mkdir -m700 "$shadow/pillow" "$shadow/pillow-home"
-env -i PATH="$PATH" HOME="$shadow/pillow-home" LANG=C.UTF-8 PIP_DISABLE_PIP_VERSION_CHECK=1 timeout 150 python3 -m pip install --target "$shadow/pillow" --no-cache-dir --no-deps --only-binary :all: Pillow==11.3.0 >"$t/preview-pillow-private.log" 2>&1
+env -i PATH="$PATH" HOME="$shadow/pillow-home" LANG=C.UTF-8 PIP_DISABLE_PIP_VERSION_CHECK=1 timeout 150 python3 -m pip install --target "$shadow/pillow" --no-cache-dir --no-deps --only-binary :all: Pillow==11.3.0 >"$t/preview-pillow-private.log" 2>&1 || printf 'EZ_SNOWCAP_V3_VISUAL gif_codec_install_failed=1 png_recovery_continues=1\n'
 PYTHONPATH="$shadow/pillow" python3 "$w/ci/ez-snowcap-v3-visual-project.py" "$out/ez-snowcap-v3-visual-evidence" "$t/ez-snowcap-v3-visual-evidence"

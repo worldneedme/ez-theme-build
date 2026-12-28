@@ -1,7 +1,7 @@
 const expectedIndex=process.env.EXPECTED_COMBINED_INDEX_SHA;
 assert(/^[a-f0-9]{64}$/.test(expectedIndex)&&online&&process.env.NOTICE_BASE_URL===demourl&&process.env.HARK_UI_ONLY==='1');
 const lane=process.env.PREVIEW_LANE;
-assert(/^(desktop|mobile390|mobile320)-(light|dark)$/.test(lane));
+assert(/^desktop-(light|dark)$/.test(lane));
 const mobile=!lane.startsWith('desktop'),theme=lane.split('-')[1];
 const [w,h]=lane.startsWith('mobile320')?[320,740]:mobile?[390,844]:[1440,900];
 const seamClip={x:0,y:mobile?65:80,width:w,height:mobile?45:48};

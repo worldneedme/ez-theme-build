@@ -1,11 +1,9 @@
-import json,math,re,shutil,sys,statistics,hashlib
-from PIL import Image
-assert __import__('PIL').__version__=='11.3.0'
+import json,math,re,shutil,sys,statistics,hashlib,tempfile
 from pathlib import Path
 src,dst=map(Path,sys.argv[1:]);assert src.is_dir() and not src.is_symlink() and not dst.exists()
 r=json.loads((src/'receipt.json').read_text())
 assert set(r)=={'lane','viewport','syntheticAccount','syntheticClock','previewOnly','strictPass','physicalIphone','observed','category','cropHeight','seamClip','measurements','images','motion'}
-assert re.fullmatch(r'(desktop|mobile390|mobile320)-(light|dark)',r['lane'])
+assert re.fullmatch(r'desktop-(light|dark)',r['lane'])
 w,h=(320,740) if r['lane'].startswith('mobile320') else (390,844) if r['lane'].startswith('mobile390') else (1440,900)
 assert r['viewport']==[w,h] and r['syntheticAccount'] is r['previewOnly'] is True and r['syntheticClock'] is r['strictPass'] is r['physicalIphone'] is False
 assert r['observed'] is True and r['category'] is None
@@ -57,28 +55,73 @@ for name in r['images']:
  p=src/name;expected=[w,r['cropHeight']] if p.name in ('thin.png','shedding.png','rest.png','reaccum.png','top-strip.png','second-full.png') else [w,r['seamClip']['height']] if p.name=='bank-seam.png' else [w,h]
  checked_png(p,expected);shutil.copyfile(p,dst/name)
 mapping={0:'thin.png',motion['shedIndex']:'shedding.png',motion['restIndex']:'rest.png',motion['reaccumIndex']:'reaccum.png',len(frames)-1:'second-full.png'}
-pics=[]
 for i,v in enumerate(frames):
  assert set(v)=={'name','ms','phase','afterPhase','thickness','opacity','captureMs'} and v['name']==f'{i:04d}.png'
  assert v['phase'] in ('thin','growing','shedding','rest','full') and v['afterPhase'] in ('thin','growing','shedding','rest','full') and num(v['thickness']) and 0<=v['thickness']<=8 and num(v['opacity']) and 0<=v['opacity']<=1 and type(v['captureMs']) is int and 0<=v['captureMs']<=12000
- p=src/'frames'/v['name'];checked_png(p,[w,r['cropHeight']])
- if i in mapping:assert p.read_bytes()==(src/mapping[i]).read_bytes()
- with Image.open(p) as im:pics.append(im.convert('RGB').quantize(colors=256,method=Image.Quantize.MEDIANCUT))
+ raw=src/'frames'/v['name'];checked_png(raw,[w,r['cropHeight']])
+ if i in mapping:assert raw.read_bytes()==(src/mapping[i]).read_bytes()
 times=motion['frameTimesMs'];rounded=[round((t-times[0])/10)*10 for t in times]
-dur=[b-a for a,b in zip(rounded,rounded[1:])]
+dur=[end-start for start,end in zip(rounded,rounded[1:])]
 assert all(10<=x<=12000 for x in dur);dur.append(round(statistics.median(dur)/10)*10)
-gif=dst/'motion.gif'
-pics[0].save(gif,save_all=True,append_images=pics[1:],duration=dur,loop=0,optimize=True,disposal=1)
-assert gif.is_file() and 0<gif.stat().st_size<=8388608
-with Image.open(gif) as im:
- assert im.size==(w,r['cropHeight']) and im.n_frames>1
- n=im.n_frames;total=0
- for i in range(n):im.seek(i);total+=im.info['duration']
-assert total==sum(dur)
-motion['encodedFrames']=n;motion['encodedDurationMs']=total
-motion['recordedSpanMs']=times[-1]-times[0];motion['maxFrameGapMs']=max(b-a for a,b in zip(times,times[1:]))
-motion['effectiveFps']=round(1000*(len(times)-1)/motion['recordedSpanMs'],2)
-motion['encoding']='actual_png_frames_native_size_original_monotonic_timing_10ms_rounding'
-r['images'].append('motion.gif')
+motion['recordedSpanMs']=times[-1]-times[0];motion['maxFrameGapMs']=max(end-start for start,end in zip(times,times[1:]));motion['effectiveFps']=round(1000*(len(times)-1)/motion['recordedSpanMs'],2)
+# Observe the desktop snow/card area at original width and native pixels.
+# Full PNGs already copied exactly; this GIF crop changes framing only.
+assert w==1440 and r['cropHeight']>=164
+crop={'x':0,'y':60,'width':1440,'height':104};motion['gifCrop']=crop
+motion['encoding']='actual_native_png_frames_1to1_snow_crop_shared_palette_no_dither_original_monotonic_timing_10ms_rounding'
+motion['gifStatus']='failed';motion['gifFailure']='projector';motion['gifParts']=[];motion['encodedFrames']=0;motion['encodedDurationMs']=0
+class GifSizeError(RuntimeError):pass
+def encode_motion():
+ from PIL import Image
+ assert __import__('PIL').__version__=='11.3.0'
+ box=(crop['x'],crop['y'],crop['x']+crop['width'],crop['y']+crop['height'])
+ n=len(frames);sample=sorted({0,n//4,n//2,3*n//4,n-1,motion['shedIndex'],motion['restIndex'],motion['reaccumIndex']})
+ # Train one neutral palette only from actual captured frames, avoiding
+ # per-frame palette shifts and dithering that inflate GIF and flicker.
+ training=Image.new('RGB',(crop['width'],crop['height']*len(sample)))
+ for row,i in enumerate(sample):
+  with Image.open(src/'frames'/frames[i]['name']) as im:training.paste(im.convert('RGB').crop(box),(0,row*crop['height']))
+ palette=training.quantize(colors=128,method=Image.Quantize.MEDIANCUT,dither=Image.Dither.NONE)
+ pics=[]
+ for v in frames:
+  with Image.open(src/'frames'/v['name']) as im:pics.append(im.convert('RGB').crop(box).quantize(palette=palette,dither=Image.Dither.NONE))
+ cap=8388608
+ with tempfile.TemporaryDirectory(prefix='ez-gif-private-',dir=src.parent) as tmp:
+  tmp=Path(tmp);parts=[]
+  def fit(lo,hi):
+   path=tmp/f'{lo:04d}-{hi:04d}.gif'
+   opts=dict(save_all=True,append_images=pics[lo+1:hi],duration=dur[lo:hi],optimize=True,disposal=1)
+   if lo==0 and hi==n:opts['loop']=0
+   pics[lo].save(path,**opts)
+   if not path.is_file() or path.stat().st_size<=0:raise GifSizeError()
+   if path.stat().st_size>cap:
+    path.unlink()
+    if hi-lo<2 or len(parts)>=8:raise GifSizeError()
+    mid=lo+(hi-lo)//2;fit(lo,mid);fit(mid,hi);return
+   with Image.open(path) as gif:
+    assert gif.size==(crop['width'],crop['height']) and gif.n_frames>=1
+    encoded=gif.n_frames;total=0
+    for ii in range(encoded):gif.seek(ii);total+=gif.info['duration']
+   assert total==sum(dur[lo:hi])
+   parts.append((lo,hi,path,encoded,total));req=len(parts)<=8
+   if not req:raise GifSizeError()
+  fit(0,n)
+  assert 1<=len(parts)<=8 and parts[0][0]==0 and parts[-1][1]==n and all(a[1]==b[0] for a,b in zip(parts,parts[1:]))
+  output=[]
+  for i,(lo,hi,path,encoded,total) in enumerate(parts):
+   name='motion.gif' if len(parts)==1 else f'motion-part{i+1:02d}.gif'
+   target=dst/name;assert not target.exists();shutil.copyfile(path,target)
+   output.append({'file':name,'firstNativeFrame':lo,'lastNativeFrame':hi-1,'nativeFrames':hi-lo,'encodedFrames':encoded,'durationMs':total,'bytes':target.stat().st_size})
+  assert sum(z['nativeFrames'] for z in output)==n and sum(z['durationMs'] for z in output)==sum(dur)
+  return output
+try:
+ parts=encode_motion()
+ motion['gifStatus']='ok';motion['gifFailure']=None;motion['gifParts']=parts;motion['encodedFrames']=sum(z['encodedFrames'] for z in parts);motion['encodedDurationMs']=sum(z['durationMs'] for z in parts)
+ r['images'] += [z['file'] for z in parts]
+except Exception as e:
+ # GIF compression is a delivery concern, never erase already verified
+ # real PNG screenshots or relabel observation as a strict product pass.
+ for tempgif in dst.glob('motion*.gif'):tempgif.unlink()
+ motion['gifStatus']='failed';motion['gifFailure']='size' if isinstance(e,GifSizeError) else 'codec' if isinstance(e,ImportError) else 'projector';motion['gifParts']=[];motion['encodedFrames']=0;motion['encodedDurationMs']=0
 (dst/'receipt.json').write_text(json.dumps(r,sort_keys=True)+'\n')
-print('EZ_SNOWCAP_V3_VISUAL observed=1 png=8 gif=1 native_frames='+str(len(frames))+' encoded_frames='+str(n)+' actual_duration_ms='+str(total)+' actual_click=1 strict_pass=0')
+print('EZ_SNOWCAP_V3_VISUAL observed=1 png=8 gif_status='+motion['gifStatus']+' gif_parts='+str(len(motion['gifParts']))+' native_frames='+str(len(frames))+' encoded_frames='+str(motion['encodedFrames'])+' actual_duration_ms='+str(motion['encodedDurationMs'])+' actual_click=1 strict_pass=0')
