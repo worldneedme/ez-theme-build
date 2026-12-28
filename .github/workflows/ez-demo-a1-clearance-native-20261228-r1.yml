@@ -1,0 +1,116 @@
+name: Strict A1 clearance candidate native pre-release proof
+on:
+  push:
+    branches: [ci/ez-demo-a1-clearance-native-20261228-r1]
+    paths: [ci/ez-demo-a1-clearance-native-20261228-r1.request]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [candidate]
+        engine: [chromium, webkit]
+    env:
+      SEASON_LANE: ${{ matrix.lane }}
+      SEASON_ENGINE: ${{ matrix.engine }}
+      HARK_DOC_ENGINE: ${{ matrix.engine }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py admit
+      - name: Read exact protected candidate and fixed anchor map only
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).source_repository }}
+          ref: ${{ matrix.lane == 'old' && fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).previous_source || fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).candidate_source }}
+          path: source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile corrected exact private source and record local wire commitment
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Prepare only the approved candidate witness deltas
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py witness
+      - name: Setup pinned native environment
+        working-directory: control
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Native isolated original full seasonal witness
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py native
+      - name: Verify unchanged fixed alias and protected map after native gate
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_A1_CLEARANCE_NATIVE_JSON).proof_ref }}
+          path: evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+      - name: Private allowlisted screenshots only after this arm strict pass
+        run: python3 -I -B control/ci/ez-demo-a1-clearance-native-r1.py publish
+      - name: Cleanup private input and logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/ez-direct-private" "$RUNNER_TEMP/ez-direct-wire" "$RUNNER_TEMP/ez-season-native-proof" "$RUNNER_TEMP/ez-season-io" "$RUNNER_TEMP/ez-faq-playwright"
+          rm -f -- "$RUNNER_TEMP/ez-direct-input.json" "$RUNNER_TEMP/ez-season-native-input.json" "$RUNNER_TEMP/ez-season-native-remote.json" "$RUNNER_TEMP/ez-season-native.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          printf 'EZ_SEASON_CLEANUP no_values=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [native]
+    env:
+      NATIVE_RESULT: ${{ needs.native.result }}
+    steps:
+      - run: |
+          [[ "$NATIVE_RESULT" == success ]]
+          printf 'EZ_CLEARANCE_NATIVE_VERDICT pass arms=2 original_thresholds=1 local_candidate_bound=1 fixed_alias_unchanged=1 production=0\n'
