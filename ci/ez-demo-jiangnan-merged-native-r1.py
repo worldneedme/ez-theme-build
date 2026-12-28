@@ -55,16 +55,17 @@ b.admit_actual_run=admit_actual_run
 def admit():
  req(lane in ('old','candidate') and engine in ('chromium','webkit'))
  x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=b.unique)
- fields={'candidate_stage_deployment','proof_ref','historical_ref','historical_fixture_sha256','old_cabin_sha256','fixed_anchor_deployment','fixed_anchor_source'}
+ fields={'candidate_stage_deployment','proof_ref','historical_ref','historical_fixture_sha256','old_cabin_sha256','fixed_anchor_deployment','fixed_anchor_source','previous_stage_deployment','previous_index_sha1','previous_index_sha256','fixed_index_sha1','fixed_index_sha256'}
  req(set(x)==set(b.KEYS)|fields)
  z={k:x.pop(k) for k in fields}
  for k,v in z.items():
-  pat=r'dpl_[A-Za-z0-9]+' if k in ('candidate_stage_deployment','fixed_anchor_deployment') else r'[a-f0-9]{64}' if k.endswith('sha256') else r'[a-f0-9]{40}'
+  pat=r'dpl_[A-Za-z0-9]+' if k in ('candidate_stage_deployment','fixed_anchor_deployment','previous_stage_deployment') else r'[a-f0-9]{64}' if k.endswith('sha256') else r'[a-f0-9]{40}'
   req(type(v)is str and re.fullmatch(pat,v));print('::add-mask::'+v,flush=True)
  req(z['candidate_stage_deployment']!=x['previous_deployment'] and z['old_cabin_sha256']!=x['cabin_sha256'])
  os.environ['INPUT_JSON']=b.canon(x); b.admit(); put(extra,z)
 def remote():
  x=read(b.cfg);z=read(extra);tok=os.environ['VERCEL_TOKEN'];req(bool(tok.strip()))
+ req(z['fixed_anchor_source']==x['candidate_source'] and len({z['candidate_stage_deployment'],z['fixed_anchor_deployment'],z['previous_stage_deployment'],x['previous_deployment']})==4)
  op=urllib.request.build_opener(urllib.request.ProxyHandler({}),b.NoRedirect())
  def call(path):
   url='https://api.vercel.com'+path+'?'+urllib.parse.urlencode({'teamId':x['team']})
@@ -73,33 +74,44 @@ def remote():
    raw=r.read(8388609);req(len(raw)<=8388608);return json.loads(raw,object_pairs_hook=b.unique)
  def ident(p):return p.get('id') or p.get('uid')
  def project(p):return p.get('projectId') or (p.get('project') or {}).get('id')
- def deployment(n,id,source):
-  p=call('/v13/deployments/'+n);req(ident(p)==id and project(p)==x['project'] and p.get('readyState')=='READY')
-  meta=p.get('meta')or{};req(meta.get('ezDirectSource')==source and re.fullmatch('[a-f0-9]{64}',meta.get('ezDirectWire','')) and re.fullmatch('[a-f0-9]{64}',meta.get('ezDirectIndex','')))
-  return p,meta
+ def dep(n,id):
+  p=call('/v13/deployments/'+n);req(ident(p)==id and project(p)==x['project'] and p.get('readyState')=='READY');return p
+ def protected(id,source,index_sha256):
+  p=dep(id,id);req(p.get('target') in (None,'preview'))
+  meta=p.get('meta')or{};req(meta.get('ezDirectSource')==source and meta.get('ezDirectIndex')==index_sha256 and re.fullmatch('[a-f0-9]{64}',meta.get('ezDirectWire','')))
+  settings=p.get('projectSettings')
+  if isinstance(settings,dict) and 'outputDirectory' in settings:req(settings['outputDirectory']=='.')
+  return meta
+ def files(id,index_sha1):
+  tree=call('/v6/deployments/'+id+'/files')
+  if isinstance(tree,dict):tree=tree.get('files',tree.get('fileTree'))
+  actual={}
+  def walk(nodes,prefix=''):
+   req(isinstance(nodes,list))
+   for n in nodes:
+    name=n['name'];req(isinstance(name,str) and name not in ('','.','..') and '/' not in name and not any(ord(c)<32 for c in name));k=prefix+name
+    if n['type']=='directory':walk(n['children'],k+'/')
+    else:
+     req(n['type']=='file');k=k[4:] if k.startswith('src/') else k;v=n.get('uid')
+     req(k not in actual and re.fullmatch('[a-f0-9]{40}',v) and not b.blocked(k));actual[k]=v
+  walk(tree);req(len(actual)==409 and actual.get('index.html')==index_sha1 and len([k for k in actual if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k)])==107);return actual
  p=call('/v9/projects/'+x['project']);req(p.get('id')==x['project'] and p.get('name')==x['project_name'] and p.get('accountId')==x['team'] and (p.get('ssoProtection')or{}).get('deploymentType')=='all_except_custom_domains')
- anchor,anchorm=deployment(x['alias'],z['fixed_anchor_deployment'],z['fixed_anchor_source'])
- a,am=deployment(x['previous_deployment'],x['previous_deployment'],x['previous_source'])
- c,cm=deployment(z['candidate_stage_deployment'],z['candidate_stage_deployment'],x['candidate_source'])
- req(c.get('target') in (None,'preview') or (c.get('target')=='production' and z['fixed_anchor_deployment']==z['candidate_stage_deployment'] and z['fixed_anchor_source']==x['candidate_source'])); settings=c.get('projectSettings')
- if isinstance(settings,dict) and 'outputDirectory' in settings:req(settings['outputDirectory']=='.')
- dep,meta=(a,am) if lane=='old' else (c,cm)
- tree=call('/v6/deployments/'+ident(dep)+'/files')
- if isinstance(tree,dict):tree=tree.get('files',tree.get('fileTree'))
- actual={}
- def walk(nodes,prefix=''):
-  req(isinstance(nodes,list))
-  for n in nodes:
-   name=n['name'];req(isinstance(name,str) and name not in ('','.','..') and '/' not in name and not any(ord(c)<32 for c in name));k=prefix+name
-   if n['type']=='directory':walk(n['children'],k+'/')
-   else:
-    req(n['type']=='file');k=k[4:] if k.startswith('src/') else k;v=n.get('uid')
-    req(k not in actual and re.fullmatch('[a-f0-9]{40}',v) and not b.blocked(k));actual[k]=v
- walk(tree);req(len(actual)==409 and len([k for k in actual if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k)])==107)
+ # Fixed deployment raw metadata may be absent after static redeploy; never substitute it for protected source proof.
+ oldmeta=protected(z['previous_stage_deployment'],x['previous_source'],z['previous_index_sha256'])
+ newmeta=protected(z['candidate_stage_deployment'],x['candidate_source'],z['fixed_index_sha256'])
+ dep(x['previous_deployment'],x['previous_deployment']);dep(x['alias'],z['fixed_anchor_deployment']);dep(z['fixed_anchor_deployment'],z['fixed_anchor_deployment'])
+ oldfiles=files(z['previous_stage_deployment'],z['previous_index_sha1']);newfiles=files(z['candidate_stage_deployment'],z['fixed_index_sha1'])
+ req(oldfiles==files(x['previous_deployment'],z['previous_index_sha1']) and newfiles==files(z['fixed_anchor_deployment'],z['fixed_index_sha1']))
+ # Public index uses no authorization and no redirects. Stage and fixed UID maps plus exact index tie native proof to user's actual DEMO.
+ r=urllib.request.Request('https://'+x['alias']+'/?season_native='+str(time.time_ns()),headers={'Cache-Control':'no-cache','Accept-Encoding':'identity','User-Agent':'ez-season-proof'},method='GET')
+ with op.open(r,timeout=30) as a:
+  data=a.read(1048577);req(a.status==200 and len(data)<=1048576 and b.h(data)==z['fixed_index_sha256'] and hashlib.sha1(data).hexdigest()==z['fixed_index_sha1'])
+ dep(x['alias'],z['fixed_anchor_deployment'])
+ meta,actual=(oldmeta,oldfiles) if lane=='old' else (newmeta,newfiles)
  v={'wire':meta['ezDirectWire'],'index':meta['ezDirectIndex'],'files':actual}
  if receipt.exists():req(read(receipt)==v)
  else:put(receipt,v)
- print('EZ_SEASON_REMOTE pass readonly=1 exact409=1 tutorials107=1 fixed_anchor_unchanged=1 no_values=1 production=0',flush=True)
+ print('EZ_SEASON_REMOTE pass readonly=1 stage_fixed_equal409=1 tutorials107=1 fixed_index_exact=1 protected_source_bound=1 fixed_anchor_unchanged=1 no_values=1 production=0',flush=True)
 def prepare():
  x=read(b.cfg);z=read(extra);src=b.W/'source'
  req(b.git(src,'rev-parse','HEAD')==(x['previous_source'] if lane=='old' else x['candidate_source']))
