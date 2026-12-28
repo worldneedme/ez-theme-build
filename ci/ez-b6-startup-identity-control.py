@@ -5,8 +5,8 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('strict_b6',HERE/'ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py')
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
-b.MARKER='ci/ez-demo-b6-startup-identity-20261229-r2.request'
-b.BRANCH='refs/heads/ci/ez-demo-b6-startup-identity-20261229-r2'
+b.MARKER='ci/ez-demo-b6-startup-identity-20261229-r3.request'
+b.BRANCH='refs/heads/ci/ez-demo-b6-startup-identity-20261229-r3'
 BASE_D=b.D;BASE_P=b.P
 EXTRA='diagnostic_source diagnostic_hop_numstat_sha256 diag_auth_blob diag_app_blob diag_i18n_blob diag_router_blob diag_authutils_blob diag_observer_blob diag_dashboard_blob'.split()
 PATHS=(
@@ -224,11 +224,6 @@ def native():
    print('EZ_STARTUP_DIAG_SAMPLE_ERROR mode='+m+' class='+type(e).__name__+' diagnostic_only=1 release_eligible=0',flush=True);out.append({'mode':m,'complete':False,'original_native_pass':False})
  req([z['mode'] for z in out]==modes)
  ok=all(z['complete'] for z in out);print('EZ_STARTUP_DIAG_TERMINAL '+j({'order':ORDER,'samples':out,'complete':ok,'diagnostic_only':True,'release_eligible':False,'strict_gate_vote':False}),flush=True);req(ok)
-if __name__=='__main__':
- try:
-  os.umask(0o077);req(ORDER in ('nr','rn') and b.LANE=='candidate' and b.ENGINE=='webkit' and b.MODE=='normal')
-  stage=sys.argv[1];{'admit':admit,'remote':remote,'prepare':prepare,'native':native}[stage]()
- except Exception as e:print('EZ_STARTUP_DIAG_FAIL class='+type(e).__name__+' diagnostic_only=1 release_eligible=0 production=0',flush=True);sys.exit(78)
 if __name__=='__main__':
  try:
   os.umask(0o077);req(ORDER in ('nr','rn') and b.LANE=='candidate' and b.ENGINE=='webkit' and b.MODE=='normal')
