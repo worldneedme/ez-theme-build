@@ -1,0 +1,143 @@
+name: Exact Dashboard initial appearance local A/B native acceptance
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-startup-ab-20261228-r1]
+    paths: [ci/ez-demo-direct-geometry-startup-ab-20261228-r1.request]
+permissions: {}
+jobs:
+  a_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: a
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_webkit_normal_1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: b
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_webkit_normal_2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: b
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_webkit_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: cold-reduced
+      variant: b
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+      variant: b
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_chromium_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: cold-reduced
+      variant: b
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_webkit_routes:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: b
+      route_check: true
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b_chromium_routes:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+      variant: b
+      route_check: true
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-ab-r1-worker.yml
+    with:
+      lane: old
+      engine: chromium
+      mode: normal
+      variant: old
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_AB_R1_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [a_webkit_normal, b_webkit_normal_1, b_webkit_normal_2, b_webkit_reduced, b_chromium_normal, b_chromium_reduced, b_webkit_routes, b_chromium_routes, old_chromium_normal]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Strict B all native and route semantics, independent old CH
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          b={k:v for k,v in q.items() if k.startswith('b_')}
+          assert len(b)==7 and all(v['result']=='success' for v in b.values())
+          old=q['old_chromium_normal']
+          assert old['result']=='success' and old['outputs'].get('old_outcome') in ('reproduced','not_reproduced','transient_stale_recovered')
+          a=q['a_webkit_normal']['result'];assert a in ('success','failure')
+          print('EZ_STARTUP_AB_VERDICT pass B_native=5 B_route=2 old_CH=1 A_diagnostic='+a+' fixed_alias_unchanged=1 deployment=0 production=0 release_eligible=0')
+          PY
