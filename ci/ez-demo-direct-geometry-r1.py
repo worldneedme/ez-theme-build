@@ -1,0 +1,191 @@
+import json,math,os,re,sys,hashlib,subprocess,shutil,urllib.request,urllib.parse,urllib.error
+from pathlib import Path
+P=Path(os.environ['RUNNER_TEMP']); W=Path(os.environ['GITHUB_WORKSPACE']); C=W/'control'; R=W/'runtime'; D=P/'ez-geometry-private'; cfg=D/'config.json'; remote=D/'remote.json'
+FIELDS='source_repository candidate_source prior_source previous_source geometry_old_source geometry_old_dist geometry_old_manifest geometry_old_index geometry_old_wire proof_ref historical_ref historical_fixture_sha256 project_name project team alias stage_deployment deployment index_sha1 index_sha256 approved_control approved_trigger'.split()
+MARKER='ci/ez-demo-direct-geometry-20261228-r1.request'
+BRANCH='refs/heads/ci/ez-demo-direct-geometry-20261228-r1'
+EXCLUDED={'Wxqq123/pass.php','theme/Wxqq123/password.php','theme/metron/img/tutorial.tar.gz','theme/metron/img/tutorial/img.zip'}
+CHANGES=sorted(['index.html','public/landing01.html','public/seasonal-pointer-20261210-demo-overlap-r7.js','src/components/common/WinterCardSnow.vue','src/views/dashboard/Dashboard.vue','src/views/docs/DocDetail.vue','src/views/layout/MainBoard.vue'])
+LANE=os.environ.get('GEOMETRY_LANE',''); ENGINE=os.environ.get('GEOMETRY_ENGINE',''); MODE=os.environ.get('GEOMETRY_MODE','')
+def req(x):
+ if not x:raise RuntimeError()
+def uniq(p):
+ d={}
+ for k,v in p:req(k not in d);d[k]=v
+ return d
+def J(x):return json.dumps(x,separators=(',',':'),ensure_ascii=True,sort_keys=True)
+def H(b):return hashlib.sha256(b).hexdigest()
+def S(b):return hashlib.sha1(b).hexdigest()
+def git(p,*args):return subprocess.check_output(['git','-C',str(p),*args],stderr=subprocess.DEVNULL,text=True).strip()
+def read(p):return json.loads(p.read_text(),object_pairs_hook=uniq)
+def put(p,x):
+ fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+ with os.fdopen(fd,'w') as f:f.write(J(x))
+def cfgread():return read(cfg)
+def masked(x):
+ for v in x.values(): print('::add-mask::'+v,flush=True)
+def maps(p):
+ req(p.is_dir() and not p.is_symlink())
+ a=list(p.rglob('*'));req(all(not x.is_symlink() and (x.is_file() or x.is_dir()) for x in a))
+ z={x.relative_to(p).as_posix():x for x in a if x.is_file()}
+ req(all(not any(ord(c)<32 for c in k) and '..' not in k.split('/') for k in z));return z
+def blocked(k):return bool(re.search(r'(?:^|/)(?:\.env(?:\.[^/]*)?|\.git)(?:/|$)|\.(?:php|zip|rar|7z|tar\.gz|map)$',k,re.I))
+def canonical(z):
+ vals={k:H(v.read_bytes()) for k,v in z.items()}
+ return H(''.join(v+'  ./'+k+'\n' for k,v in sorted(vals.items())).encode())
+def wire(z):
+ a=[[k,H(v.read_bytes()),v.stat().st_size] for k,v in sorted(z.items()) if k not in EXCLUDED]
+ req(len(a)==409);return H(json.dumps(a,ensure_ascii=True,separators=(',',':')).encode('ascii'))
+def checkrepo(p,ref):
+ req(p.is_dir() and not p.is_symlink() and git(p,'rev-parse','HEAD')==ref and not git(p,'status','--porcelain'))
+ for a in [('--get','core.sshCommand'),('--get-regexp',r'^http\..*\.extraheader$')]:
+  q=subprocess.run(['git','-C',str(p),'config','--local',*a],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL);req(q.returncode==1 and not q.stdout)
+def envsafe():
+ keys=set('PATH HOME LANG LC_ALL TZ CI GITHUB_ACTIONS RUNNER_ENVIRONMENT RUNNER_TEMP NODE_PATH GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_REPOSITORY GITHUB_WORKSPACE GITHUB_OUTPUT'.split())
+ return {k:v for k,v in os.environ.items() if k in keys}
+def capt(cmd,label,cwd=R,env=None,timeout=600,required=True):
+ p=D/(label+'.log')
+ with p.open('xb') as f:os.fchmod(f.fileno(),0o600);rc=subprocess.run(cmd,cwd=cwd,env=env or envsafe(),stdout=f,stderr=subprocess.STDOUT,timeout=timeout).returncode
+ print('EZ_GEOMETRY_STEP step='+label+' exit='+str(rc),flush=True)
+ if required:req(rc==0)
+ return p,rc
+def admit():
+ req((LANE,ENGINE,MODE) in [(l,e,m) for l in ('old','candidate') for e in ('chromium','webkit') for m in ('normal','cold-reduced')])
+ x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=uniq);req(set(x)==set(FIELDS) and all(type(v)is str for v in x.values()))
+ for k,v in x.items():
+  pat={'source_repository':r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+','project_name':r'[a-z0-9-]+','project':r'prj_[A-Za-z0-9]+','team':r'team_[A-Za-z0-9]+','alias':r'[a-z0-9-]+\.vercel\.app','stage_deployment':r'dpl_[A-Za-z0-9]+','deployment':r'dpl_[A-Za-z0-9]+'}.get(k, r'[a-f0-9]{64}' if k in ('geometry_old_manifest','geometry_old_index','geometry_old_wire','historical_fixture_sha256','index_sha256') else r'[a-f0-9]{40}')
+  req(re.fullmatch(pat,v))
+ masked(x)
+ req(x['alias']==x['project_name']+'.vercel.app' and 'demo' in x['project_name'] and x['stage_deployment']!=x['deployment'])
+ e=read(Path(os.environ['GITHUB_EVENT_PATH']))
+ req(os.environ['GITHUB_RUN_ATTEMPT']==os.environ['GITHUB_RUN_NUMBER']=='1' and os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['RUNNER_ENVIRONMENT']=='github-hosted')
+ req(os.environ['GITHUB_ACTOR']==os.environ['GITHUB_REPOSITORY_OWNER'] and os.environ['GITHUB_TRIGGERING_ACTOR']==os.environ['GITHUB_REPOSITORY_OWNER'])
+ req(e['repository']['full_name']==os.environ['GITHUB_REPOSITORY'] and os.environ['GITHUB_REF']==BRANCH and e['before']==x['approved_control']==os.environ['APPROVED_CONTROL'] and not e['created'] and not e['forced'] and e['after']==x['approved_trigger']==os.environ['APPROVED_TRIGGER']==os.environ['GITHUB_SHA'])
+ req(git(C,'rev-parse','HEAD')==x['approved_trigger'] and git(C,'show','-s','--format=%P','HEAD')==x['approved_control'])
+ req(git(C,'diff','--name-status',x['approved_control'],'HEAD')=='A\t'+MARKER and (C/MARKER).read_bytes()==b'operation=one-shot-demo-geometry-readonly\n')
+ D.mkdir(mode=0o700);put(cfg,x)
+ print('EZ_GEOMETRY_ADMIT pass first_attempt=1 no_values=1 production=0',flush=True)
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+ def redirect_request(self,*args,**kw):return None
+def remotecheck():
+ x=cfgread();tok=os.environ['VERCEL_TOKEN'];req(bool(tok.strip()))
+ opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+ def call(path):
+  url='https://api.vercel.com'+path+'?'+urllib.parse.urlencode({'teamId':x['team']})
+  q=urllib.request.Request(url,headers={'Authorization':'Bearer '+tok,'Accept':'application/json','User-Agent':'ez-demo-geometry-ci'},method='GET')
+  with opener.open(q,timeout=30) as r:
+   b=r.read(8*1024*1024+1);req(len(b)<=8*1024*1024);return json.loads(b,object_pairs_hook=uniq)
+ def ident(t):return t.get('id') or t.get('uid')
+ def project(t):return t.get('projectId') or (t.get('project') or {}).get('id')
+ def dep(n,id):
+  t=call('/v13/deployments/'+n);req(ident(t)==id and project(t)==x['project'] and t.get('readyState')=='READY');return t
+ def files(id):
+  t=call('/v6/deployments/'+id+'/files')
+  if isinstance(t,dict):t=t.get('files',t.get('fileTree'))
+  actual={}
+  def walk(nodes,prefix=''):
+   req(isinstance(nodes,list))
+   for n in nodes:
+    name=n['name'];req(isinstance(name,str) and name not in ('','.','..') and '/' not in name and not any(ord(c)<32 for c in name));k=prefix+name
+    if n['type']=='directory':walk(n['children'],k+'/')
+    else:
+     req(n['type']=='file');k=k[4:] if k.startswith('src/') else k;v=n.get('uid');req(k not in actual and re.fullmatch('[a-f0-9]{40}',v) and not blocked(k));actual[k]=v
+  walk(t);req(len(actual)==409 and actual.get('index.html')==x['index_sha1']);return actual
+ p=call('/v9/projects/'+x['project']);req(p.get('id')==x['project'] and p.get('name')==x['project_name'] and p.get('accountId')==x['team'] and (p.get('ssoProtection')or{}).get('deploymentType')=='all_except_custom_domains')
+ stage=dep(x['stage_deployment'],x['stage_deployment']);req(stage.get('target') in (None,'preview'))
+ meta=stage.get('meta') or {};req(meta.get('ezDirectSource')==x['candidate_source'] and meta.get('ezDirectIndex')==x['index_sha256'] and re.fullmatch('[a-f0-9]{64}',meta.get('ezDirectWire','')))
+ dep(x['alias'],x['deployment']);dep(x['deployment'],x['deployment'])
+ a=files(x['stage_deployment']);b=files(x['deployment']);req(a==b);dep(x['alias'],x['deployment'])
+ # Unauthenticated fixed public index GET; authorization only ever sent to API.
+ import time
+ q=urllib.request.Request('https://'+x['alias']+'/?geometry_ci='+str(time.time_ns()),headers={'Cache-Control':'no-cache','Accept-Encoding':'identity','User-Agent':'ez-demo-geometry-ci'},method='GET')
+ with opener.open(q,timeout=30) as r:
+  raw=r.read(1024*1024+1);req(r.status==200 and len(raw)<=1024*1024 and H(raw)==x['index_sha256'] and S(raw)==x['index_sha1'])
+ v={'wire':meta['ezDirectWire'],'index':x['index_sha256'],'files':a}
+ if remote.exists():req(read(remote)==v)
+ else:put(remote,v)
+ print('EZ_GEOMETRY_REMOTE pass stage_fixed_equal=409 alias_exact=1 index_exact=1 source_bound=1 no_values=1 production=0',flush=True)
+def render(x):
+ # No runner-private values in committed templates. Render in isolated checkout only.
+ repl={'GEOMETRY_OLD_DIST':x['geometry_old_dist'],'GEOMETRY_OLD_SOURCE':x['geometry_old_source'],'GEOMETRY_OLD_SOURCE_SHORT':x['geometry_old_source'][:8],'CANDIDATE_SOURCE':x['candidate_source'],'CANDIDATE_SOURCE_SHORT':x['candidate_source'][:8],'GEOMETRY_OLD_INDEX':x['geometry_old_index'],'GEOMETRY_OLD_MANIFEST':x['geometry_old_manifest'],'GEOMETRY_OLD_WIRE':x['geometry_old_wire'],'CANDIDATE_INDEX':x['index_sha256'],'PROOF_REF':x['proof_ref'],'HISTORICAL_FIXTURE':x['historical_ref'],'HISTORICAL_FIXTURE_SHA256':x['historical_fixture_sha256']}
+ names=['hark-date-geometry-candidate-oci.sh','hark-date-geometry-candidate-proof.py','hark-geometry-regression-oci-webkit-diagnostic.sh','hark-geometry-regression-receipt-webkit-split.py','hark-geometry-regression-tail-webkit-split.cjs','hark-geometry-host-snapshot.py','hark-full-aggregate-observer.py','hark-webkit-infra-prewarm-r4.sh','hark-webkit-infra-prewarm-r4.cjs']
+ for n in names:
+  f=C/'ci/full-templates'/(n+'.template');req(f.is_file() and not f.is_symlink());s=f.read_text()
+  for k in set(re.findall(r'@@([A-Z0-9_]+)@@',s)):req(k in repl);s=s.replace('@@'+k+'@@',repl[k])
+  p=R/'ci'/n;req(not p.is_symlink());p.write_text(s);p.chmod(0o600)
+ # Exact old prior proof is inherited public code at control base, not a secret.
+ for n in ('hark-geometry-prior-proof.py',):
+  src=C/'ci'/n;dest=R/'ci'/n;req(src.is_file() and not src.is_symlink() and not dest.is_symlink());shutil.copyfile(src,dest)
+def prepare():
+ x=cfgread();r=read(remote);old=R/'.geom-prior-dist/dist';historic=R/'.ez-period-historic';proof=R/'.geom-proof';src=R/'.ez-period-candidate'
+ req(git(R,'rev-parse','HEAD')=='ab5c09d7b85709d64a33d937cdacc6100909954f' and not git(R,'status','--porcelain','--untracked-files=no'))
+ # nested checkout directories are git-untracked; parent cleanliness is verified before their checkout via workflow
+ for p,ref in [(old.parent,x['geometry_old_dist']),(proof,x['proof_ref']),(historic,x['historical_ref'])]:checkrepo(p,ref)
+ render(x)
+ req((old/'SOURCE_COMMIT').read_text().strip()==x['geometry_old_source'] and (old/'BUILD_RUN_ID').read_text().strip()=='51944505187')
+ capt(['python3','ci/hark-geometry-prior-proof.py',str(old),str(proof/'FILE_SHA256SUMS'),'stamped'],'oldproof')
+ a=maps(old);req({'SOURCE_COMMIT','BUILD_RUN_ID','SMOKE_RESULT.txt'}.issubset(a))
+ a={k:p for k,p in a.items() if k not in ('SOURCE_COMMIT','BUILD_RUN_ID','SMOKE_RESULT.txt')}
+ req(len(a)==413 and canonical(a)==x['geometry_old_manifest'] and H(a['index.html'].read_bytes())==x['geometry_old_index'] and wire(a)==x['geometry_old_wire'])
+ f=historic/'harness/notice-fixture.readonly';req(f.is_file() and not f.is_symlink() and H(f.read_bytes())==x['historical_fixture_sha256'])
+ dest=P/'notice-deploy-workflow.yml';req(not dest.exists());shutil.copyfile(f,dest);dest.chmod(0o600)
+ if LANE=='old':
+  req(not src.exists() and not (P/'shop-period-after').exists())
+  print('EZ_GEOMETRY_PREPARE pass role=old exact=413 wire=409 production=0',flush=True);return
+ checkrepo(src,x['candidate_source'])
+ req(git(src,'show','-s','--format=%P','HEAD')==x['prior_source'] and git(src,'merge-base',x['previous_source'],'HEAD')==x['previous_source'])
+ req(git(src,'diff','--name-status','--no-renames',x['previous_source'],'HEAD').splitlines()==['M\t'+k for k in CHANGES] and git(src,'diff','--name-status',x['prior_source'],'HEAD')=='M\tsrc/views/dashboard/Dashboard.vue')
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ env=envsafe();home=D/'home';home.mkdir(mode=0o700);env['HOME']=str(home);env['npm_config_cache']=str(D/'cache');out=P/'shop-period-after'
+ capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'npm',src,env,480)
+ capt(['npm','run','build','--','--outDir',str(out)],'build',src,env,480)
+ z=maps(out);req(len(z)==413 and {k for k in z if blocked(k)}==EXCLUDED)
+ def identity(k):
+  m=re.fullmatch(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)',k);return ('compiled',m[1],m[2]) if m else ('stable',k)
+ from collections import Counter
+ req(Counter(map(identity,a))==Counter(map(identity,z)))
+ req(all(H(a[k].read_bytes())==H(z[k].read_bytes()) for k in a if identity(k)[0]=='stable' and k!='index.html'))
+ for name in ('landing01.html','index.html'):req(b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230' in z[name].read_bytes())
+ tutorials=[k for k in z if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k)];req(len(tutorials)==107)
+ for k in tutorials:
+  b=z[k].read_bytes();req(b[:4]==b'RIFF' and b[8:12]==b'WEBP' and b==(src/'public'/k).read_bytes())
+ fixture=read(R/'ci/hark-doc-carousel-fixture-r4.json');assets=fixture['assets'];req(len(assets)==18 and len({v['path'] for v in assets})==18)
+ for o in assets:
+  k=o['path'].lstrip('/');req(k in a and k in z)
+  for t in (a,z):
+   b=t[k].read_bytes();req(b[:4]==b'RIFF' and b[8:12]==b'WEBP' and len(b)==o['size'] and S(b'blob '+str(len(b)).encode()+b'\0'+b)==o['git'])
+ req({k:S(v.read_bytes()) for k,v in z.items() if k not in EXCLUDED}==r['files'] and H(z['index.html'].read_bytes())==r['index'] and wire(z)==r['wire'])
+ m=canonical(z);req(m!=x['geometry_old_manifest']);put(D/'candidate.json',{'manifest':m,'index':r['index'],'wire':r['wire']})
+ shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(D/'cache',ignore_errors=True)
+ print('EZ_GEOMETRY_PREPARE pass role=candidate exact=413 stage_fixed_byte_equal=409 tutorials=107 source_removed=1 production=0',flush=True)
+def native():
+ x=cfgread();e=envsafe();e.update({'GITHUB_WORKSPACE':str(R),'HARK_DOC_ENGINE':ENGINE,'HARK_GEOMETRY_ENGINE':ENGINE,'HARK_GEOMETRY_LANE':LANE,'HARK_GEOMETRY_MODE':MODE})
+ values=read(D/'candidate.json') if LANE=='candidate' else {'manifest':x['geometry_old_manifest'],'index':x['geometry_old_index'],'wire':x['geometry_old_wire']}
+ for k,v in values.items():e['HARK_GEOMETRY_CANDIDATE_'+k.upper()]=v
+ out=D/'receipt.txt';out.touch(mode=0o600,exist_ok=False);e['GITHUB_OUTPUT']=str(out)
+ capt(['bash','ci/hark-doc-carousel-oci-r4.sh','setup'],'setup',env=e,timeout=690)
+ n='hark-date-geometry-candidate-oci.sh' if LANE=='candidate' else 'hark-geometry-regression-oci-webkit-diagnostic.sh'
+ log,rc=capt(['bash','ci/'+n],'native',env=e,timeout=320,required=False)
+ # Strict original native receipt checks run inside the exact template. Only project fixed cold numeric counters.
+ req(log.stat().st_size<=8*1024*1024)
+ for line in log.read_text(errors='replace').splitlines():
+  if line.startswith('HARK_GEOMETRY_REGRESSION '):
+   a=json.loads(line.split(' ',1)[1]);phase=a.get('phase')
+   if phase=='cold':
+    q={k:v for k,v in a.items() if k in ('passed','readyMs','readyFrames','frames') and type(v) in (int,float,bool) and math.isfinite(v) and abs(v)<=10**9}
+    print('EZ_GEOMETRY_COLD '+J(q),flush=True)
+  elif re.fullmatch(r'HARK_GEOMETRY_CONTROL result=fail stage=[a-z-]{1,32} kind=(cold|assertion|other)',line):print(line,flush=True)
+ req(rc==0)
+ if LANE=='old':
+  s=out.read_text();req(s.startswith('geometry_aux=') and len(s.splitlines())==1)
+  a=json.loads(s[len('geometry_aux='):],object_pairs_hook=uniq)
+  req(set(a)=={'engine','mode','outcome','cold','controlled_kind','max_stale','stable','first_ready','cold_passed'} and a['engine']==ENGINE and a['mode']==MODE)
+  req(a['outcome'] in ('reproduced','not_reproduced','transient_stale_recovered'))
+  with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('old_outcome='+a['outcome']+'\n')
+ else:req(not out.read_text())
+ print('EZ_GEOMETRY_NATIVE pass strict_original=1 role='+LANE+' engine='+ENGINE+' mode='+MODE+' production=0',flush=True)
+if __name__=='__main__':
+ try:
+  os.umask(0o077);stage=sys.argv[1];req(stage in ('admit','remote','prepare','native'));{'admit':admit,'remote':remotecheck,'prepare':prepare,'native':native}[stage]()
+ except Exception as ex:
+  print('EZ_GEOMETRY_FAIL stage='+stage+' class='+('http_'+str(ex.code) if isinstance(ex,urllib.error.HTTPError) else type(ex).__name__)+' no_values=1 production=0',flush=True);sys.exit(78)
