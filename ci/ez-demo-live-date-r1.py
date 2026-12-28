@@ -22,12 +22,12 @@ def guard():
     assert sha(s['index_sha256'],64) and re.fullmatch('dpl_[A-Za-z0-9]+',s['deployment'])
     assert set(s['pins'])=={'topbar_doc','guide','date'}
     for p in s['pins'].values(): assert set(p)=={'control','trigger'} and all(sha(v) for v in p.values())
-    assert os.environ['EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-date-20261228-r1'
+    assert os.environ['EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-date-20261228-r2'
     assert os.environ['GITHUB_RUN_ATTEMPT']==os.environ['GITHUB_RUN_NUMBER']=='1'
     assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
     p=s['pins']['date']; assert git('rev-parse','HEAD')==os.environ['GITHUB_SHA']==p['trigger']
     assert git('rev-parse','HEAD^')==os.environ['BEFORE']==p['control']
-    marker='ci/ez-demo-live-date-20261228-r1.request'
+    marker='ci/ez-demo-live-date-20261228-r2.request'
     assert git('diff','--name-status','HEAD^','HEAD')=='A\t'+marker
     assert (W/'date-control'/marker).read_bytes()==b'run\n'
     with scope.open('x') as f: os.fchmod(f.fileno(),0o600); json.dump(s,f)
