@@ -1,0 +1,49 @@
+name: Exact missing geometry observations only (no B rerun)
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-sync-ab-missing-20261228-r1]
+    paths: [ci/ez-demo-direct-geometry-sync-ab-missing-20261228-r1.request]
+permissions: {}
+jobs:
+  a2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-missing-r1-a-worker.yml
+    with:
+      role: A
+      arm: a2
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_MISSING_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_MISSING_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_wk:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-missing-r1-old-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_MISSING_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_MISSING_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [a2, old_wk]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Exact two missing observations, not prior aggregate or release verdict
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON']);assert set(q)=={'a2','old_wk'}
+          a=q['a2']; old=q['old_wk']
+          aa=a['outputs'].get('strict_result'); oo=old['outputs'].get('old_outcome')
+          ap=a['result']=='success' and a['outputs'].get('observation')=='complete' and aa in ('pass','fail')
+          op=old['result']=='success' and oo in ('reproduced','not_reproduced')
+          print('EZ_SYNC_MISSING_RESULT A2_actual='+str(int(ap))+' A2_native='+(aa if ap else 'unavailable')+' old_WK_actual='+str(int(op))+' old_WK_native_outcome='+(oo if op else 'unavailable')+' B_reruns=0 prior_aggregate_changed=0 release_eligible=0 production=0')
+          assert ap and op
+          PY
