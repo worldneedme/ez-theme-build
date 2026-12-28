@@ -1,0 +1,88 @@
+name: EZ shop healthy stock visual comparison R3
+on:
+  push:
+    branches: [ci/ez-shop-stock-preview-20261228-r3]
+    paths: [ci/ez-shop-stock-preview-20261228-r3.request]
+permissions: {contents: read, actions: read}
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Exact one-shot guard and private metadata mask
+        env:
+          SCOPE: ${{ secrets.EZ_SHOP_STOCK_R3_SCOPE_JSON }}
+          RUN_METADATA_TOKEN: ${{ github.token }}
+        run: python3 ci/ez-shop-stock-guard.py
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a75dac35883a6cb67c7e7fd97b1b5c2c929004e1
+          path: v2-control
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.STOCK_SOURCE_REPOSITORY }}
+          ref: ${{ env.STOCK_BEFORE }}
+          path: .ez-period-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.STOCK_SOURCE_REPOSITORY }}
+          ref: ${{ env.STOCK_AFTER }}
+          path: .ez-period-candidate
+          fetch-depth: 2
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.STOCK_SOURCE_REPOSITORY }}
+          ref: ${{ env.STOCK_HISTORICAL }}
+          path: .ez-period-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compare exact private source and compile two versions
+        run: |
+          set -eu
+          umask 077
+          bash ci/ez-shop-stock-build.sh >"$RUNNER_TEMP/stock-private.log" 2>&1 || { echo 'EZ_SHOP_STOCK_BUILD rejected private_log_not_exported=1';exit 1; }
+          echo 'EZ_SHOP_STOCK_BUILD passed exact_source_one_rule=1 stable_assets=1'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Pinned native browsers
+        run: bash ci/ez-shop-stock-oci.sh setup
+      - name: Native before after and stock gates
+        run: bash ci/ez-shop-stock-oci.sh test
+      - name: Cleanup source and runner logs before private export
+        if: always()
+        run: |
+          bash ci/ez-shop-stock-oci.sh cleanup
+          rm -f -- "$RUNNER_TEMP"/stock-*-private.log "$RUNNER_TEMP/stock-private.log"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: success()
+        with:
+          repository: ${{ env.STOCK_SOURCE_REPOSITORY }}
+          ref: ${{ env.STOCK_AFTER }}
+          path: evidence-private
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+      - name: Create-only private screenshot evidence
+        if: success()
+        run: bash ci/ez-shop-stock-export.sh
+      - name: Remove private outputs
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/evidence-private" "$RUNNER_TEMP/hark-shop-period-evidence"
+          rm -f -- "$RUNNER_TEMP/stock-export-private.log"

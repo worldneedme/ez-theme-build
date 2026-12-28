@@ -6,6 +6,37 @@ function checkPNG(p,w,h){const b=fs.readFileSync(p),s=fs.lstatSync(p);assert(s.i
 async function take(p,name,w,h){const f=path.join(OUT,name+'.png');assert(!fs.existsSync(f));await p.screenshot({path:f,animations:'disabled',caret:'hide',scale:'css',timeout:15000});return checkPNG(f,w,h)}
 async function settled(p){await p.waitForFunction(()=>{const ds=[...document.querySelectorAll('dialog.shop-popup-layer')];return ds.every(e=>{const s=getComputedStyle(e),overlay=s.getPropertyValue('overlay').trim();return !e.open&&!e.matches(':modal')&&s.display==='none'&&(!overlay||overlay==='none')})},undefined,{timeout:9000,polling:'raf'})}
 let stage='init';
+async function actionability(p,btn){
+ try{
+ const d=await btn.evaluate(e=>{
+  const r=e.getBoundingClientRect(),s=getComputedStyle(e),cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;
+  const hit=document.elementFromPoint(cx,cy),cl=hit?.closest('dialog[open]');
+  const hitKind=!hit?'none':e.contains(hit)?'target':cl?'dialog':hit.closest('.plan-card')?'other-card':hit.closest('header,nav,[role="navigation"]')?'navigation':hit.closest('.shop-container')?'shop-other':'other';
+  const n=x=>Number.isFinite(x)?Math.round(x*100)/100:null;
+  return {rect:[n(r.left),n(r.top),n(r.width),n(r.height)],center:[n(cx),n(cy)],viewport:[innerWidth,innerHeight],hit:hitKind,display:s.display==='none'?0:1,visibility:s.visibility==='visible'?1:0,pointer:s.pointerEvents==='none'?0:1,disabled:+e.disabled,opacity:n(Number(s.opacity)),dialogs:document.querySelectorAll('dialog[open]').length,activeAnimations:e.getAnimations({subtree:true}).filter(a=>a.playState==='running'||a.pending).length,ancestorAnimations:[e.parentElement,e.closest('.plan-card')].filter(Boolean).reduce((n,x)=>n+x.getAnimations().filter(a=>a.playState==='running'||a.pending).length,0)}
+ });
+ assert(['none','target','dialog','other-card','navigation','shop-other','other'].includes(d.hit));
+ console.log('EZ_SHOP_STOCK_ACTIONABILITY '+stage+' '+JSON.stringify(d));
+ }catch(e){console.log('EZ_SHOP_STOCK_ACTIONABILITY '+stage+' unavailable=1')}
+}
+async function centerNativeTarget(p,btn){
+ await btn.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ await btn.evaluate(e=>new Promise((resolve,reject)=>{
+  let prev=null,stable=0,frames=0,done=false,raf=0;const start=performance.now();
+  const finish=ok=>{if(done)return;done=true;clearTimeout(timer);cancelAnimationFrame(raf);ok?resolve():reject(new Error('native target actionability'))};
+  const timer=setTimeout(()=>finish(false),5500);
+  function step(){if(done)return;
+   const r=e.getBoundingClientRect(),s=getComputedStyle(e),cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2,hit=document.elementFromPoint(cx,cy);
+   const current=[r.left,r.top,r.width,r.height];const same=prev&&current.every((v,i)=>Math.abs(v-prev[i])<=.25);
+   const good=e.isConnected&&!e.disabled&&r.width>0&&r.height>0&&s.display!=='none'&&s.visibility==='visible'&&s.pointerEvents!=='none'&&cx>=0&&cx<innerWidth&&cy>=0&&cy<innerHeight&&hit&&e.contains(hit);
+   stable=good&&same?stable+1:0;prev=current;
+   if(stable>=3){finish(true);return}
+   if(++frames>=180||performance.now()-start>=5000){finish(false);return}
+   raf=requestAnimationFrame(step)
+  }
+  raf=requestAnimationFrame(step)
+ }))
+}
 async function readCards(p,side){
  const rows=await p.locator('.shop-container .plan-card').evaluateAll(cards=>cards.map(card=>{
   const visible=e=>{if(!e)return false;let s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0&&Number(s.opacity)>0};
@@ -36,10 +67,10 @@ async function capture(browser,base,side,engine,w,h,theme){
  for(let i=0;i<3;i++){
   const identity=[engine,w,h,theme,side,i+1].join('-'),at=phase=>{stage='purchase-'+identity+'-'+phase};
   at('card');const card=cards.nth(i),btn=card.locator('.btn-purchase');assert(await btn.isEnabled());const selected=(await card.locator('button.period-tag[aria-pressed="true"]').innerText()).trim(),period=periodMap[selected];assert(period);
-  at('scroll');await btn.scrollIntoViewIfNeeded();
+  at('scroll');try{await centerNativeTarget(p,btn)}catch(e){await actionability(p,btn);throw e}
   at('click-url');const nav=p.waitForURL(u=>{const a=u.hash.split('?');if(a[0]!=='#/order-confirm')return false;const q=new URLSearchParams(a[1]);return q.get('id')===String(7+i)&&q.get('period')===period},{timeout:12000}).catch(e=>{e.stockPhase='url';throw e});
   const input=(w<=390?btn.tap():btn.click()).catch(e=>{e.stockPhase='click';throw e});
-  try{await Promise.all([nav,input])}catch(e){at(e.stockPhase==='url'?'url':e.stockPhase==='click'?'click':'click-url');throw e}
+  try{await Promise.all([nav,input])}catch(e){at(e.stockPhase==='url'?'url':e.stockPhase==='click'?'click':'click-url');if(e.stockPhase==='click')await actionability(p,btn);throw e}
   at('detail');await p.locator('.order-confirm-container .plan-card .card-title').filter({hasText:names[i]}).waitFor({state:'visible',timeout:12000});assert.equal((await p.locator('.order-confirm-container .plan-card .card-title').innerText()).trim(),names[i]);
   at('return-url');await Promise.all([p.waitForURL(u=>u.hash.split('?')[0]==='#/shop',{timeout:12000}),p.evaluate(()=>location.hash='/shop')]);
   at('return-cards');await p.waitForFunction(()=>document.querySelectorAll('.shop-container .plan-card').length===4,undefined,{timeout:15000});
