@@ -33,13 +33,13 @@ def main():
         print("::add-mask::"+v,flush=True)
     check(os.environ["RUNNER_ENVIRONMENT"]=="github-hosted" and os.environ["GITHUB_ACTIONS"]=="true")
     check(os.environ["GITHUB_RUN_ATTEMPT"]=="1" and os.environ["GITHUB_RUN_NUMBER"]=="1" and os.environ["GITHUB_EVENT_NAME"]=="push")
-    check(os.environ["GITHUB_REF"]=="refs/heads/ci/ez-demo-live-topbar-doc-20261228-r1")
+    check(os.environ["GITHUB_REF"]=="refs/heads/ci/ez-demo-live-topbar-doc-20261228-r2")
     check(os.environ["GITHUB_ACTOR"]==os.environ["GITHUB_REPOSITORY_OWNER"] and os.environ["GITHUB_TRIGGERING_ACTOR"]==os.environ["GITHUB_ACTOR"])
     ev=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     p=d["pins"]["topbar_doc"];check(ev["before"]==p["control"] and ev["after"]==p["trigger"] and ev["forced"] is False and ev["created"] is False and ev["deleted"] is False)
     check(os.environ["GITHUB_SHA"]==p["trigger"] and git("rev-parse","HEAD")==p["trigger"])
     check(git("show","-s","--format=%P","HEAD")==p["control"])
-    marker="ci/ez-demo-live-topbar-doc-20261228-r1.request"
+    marker="ci/ez-demo-live-topbar-doc-20261228-r2.request"
     check(git("diff","--name-status","--no-renames",p["control"],p["trigger"])=="A\t"+marker)
     path=Path(os.environ["GITHUB_WORKSPACE"])/"control"/marker
     check(path.is_file() and not path.is_symlink() and path.read_bytes()==b"operation=one-shot-live-topbar-doc\n")

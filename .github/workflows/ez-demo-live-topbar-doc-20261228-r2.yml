@@ -1,0 +1,89 @@
+name: EZ Direct DEMO Topbar and Carousel Native Gate R2
+on:
+  push:
+    branches: [ci/ez-demo-live-topbar-doc-20261228-r2]
+    paths: [ci/ez-demo-live-topbar-doc-20261228-r2.request]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [topbar, doc-chromium, doc-webkit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          fetch-depth: 2
+          persist-credentials: false
+      - name: One-shot admission and mask private inputs
+        env:
+          DIRECT_INPUT: ${{ secrets.EZ_DEMO_LIVE_TILT_JSON }}
+          LANE: ${{ matrix.lane }}
+        run: python3 control/ci/ez-demo-live-topbar-doc-guard.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.24.0
+      - name: Checkout immutable public native harness
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ef31008d95b47add8c5a323650b12943cda3758b
+          path: v2-control
+          persist-credentials: false
+      - name: Checkout private synthetic proof fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).proof_ref }}
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - name: Checkout private historical fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).historical_ref }}
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - name: Checkout private candidate source for 18 WebP references only
+        if: startsWith(matrix.lane, 'doc-')
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).candidate_source }}
+          path: .demo-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - name: Run exact fixed-host native gate
+        env:
+          LANE: ${{ matrix.lane }}
+        run: bash control/ci/ez-demo-live-topbar-doc-run.sh
+      - name: Checkout exact private evidence destination after native pass
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_TILT_JSON).candidate_source }}
+          path: evidence-private
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+      - name: Create-only private screenshot evidence
+        env:
+          LANE: ${{ matrix.lane }}
+        run: bash control/ci/ez-demo-live-topbar-doc-evidence.sh
+      - name: Clean private material and runner-only evidence
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          rm -rf -- "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic" "$GITHUB_WORKSPACE/.demo-source" "$GITHUB_WORKSPACE/dist" "$GITHUB_WORKSPACE/evidence-private" "$RUNNER_TEMP/hark-oci-doc-ref" "$RUNNER_TEMP/hark-topbar-live-evidence" "$RUNNER_TEMP/hark-doc-carousel-live-chromium" "$RUNNER_TEMP/hark-doc-carousel-live-webkit"
+          rm -f -- "$RUNNER_TEMP/direct-index.html" "$RUNNER_TEMP/direct-native.log" "$RUNNER_TEMP/direct-setup.log" "$RUNNER_TEMP/hark-r4-oci-pull.log" "$RUNNER_TEMP/direct-evidence-private.log"
