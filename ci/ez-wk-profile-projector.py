@@ -37,19 +37,37 @@ def timing(x):
   exact(v,'n timed unionMs');n(v['n'],2048,True);n(v['timed'],2048,True);assert v['timed']<=v['n'];nullable(v['unionMs'],300000);assert (v['unionMs'] is not None)==(v['timed']>0)
  assert sum(v['n'] for v in t['groups'].values())==t['seen']
  return x
+def role_record(v,mode,role):
+ assert type(v) is dict and v.get('status') in ('observed','not_applicable','unknown')
+ if v['status']!='observed':
+  exact(v,'status hidden noRenderer nodeCountMatch');assert mode=='cold-reduced' and role in ('snowFlakes','snowStar')
+  h=v['hidden'];exact(h,'total contractHidden rectless reduced');n(h['total'],128,True);n(h['contractHidden'],h['total'],True);n(h['rectless'],h['total'],True)
+  assert type(h['reduced']) is bool and type(v['noRenderer']) is bool and type(v['nodeCountMatch']) is bool
+  assert (v['status']=='not_applicable')==v['noRenderer']
+  if v['noRenderer']:assert h['reduced'] and h['total']>0 and h['contractHidden']==h['rectless']==h['total'] and v['nodeCountMatch']
+  return v
+ exact(v,'status attributionCertain nodes layers memory area paintCount reasons reasonUnavailable');assert type(v['attributionCertain']) is bool
+ n(v['nodes'],128,True);n(v['layers'],128,True);n(v['memory']);n(v['area']);n(v['paintCount'],128000000,True);n(v['reasonUnavailable'],v['layers'],True)
+ assert set(v['reasons'])==reasons
+ for z in v['reasons'].values():n(z,v['layers'],True)
+ return v
 def layers(x):
- base(x,'layers');l=x['layers'];exact(l,'unique dropped roles');n(l['unique'],128,True);n(l['dropped'],1000000,True);assert set(l['roles'])==roles
- for v in l['roles'].values():
-  exact(v,'nodes layers memory area paintCount reasons reasonUnavailable');n(v['nodes'],128,True);n(v['layers'],128,True);n(v['memory']);n(v['area']);n(v['paintCount'],128000000,True);n(v['reasonUnavailable'],v['layers'],True)
-  assert set(v['reasons'])==reasons
-  for z in v['reasons'].values():n(z,v['layers'],True)
- assert sum(v['layers'] for v in l['roles'].values())==l['unique']
+ base(x,'layers');l=x['layers'];exact(l,'uniqueObserved dropped attributionComplete roles');n(l['uniqueObserved'],128,True);n(l['dropped'],1000000,True);assert type(l['attributionComplete']) is bool and set(l['roles'])==roles
+ for role,v in l['roles'].items():role_record(v,x['mode'],role)
+ observed=[v for v in l['roles'].values() if v['status']=='observed']
+ assert sum(v['layers'] for v in observed)==l['uniqueObserved']
+ assert l['attributionComplete']==(all(v['status']!='unknown' for v in l['roles'].values()) and all(v['attributionCertain'] for v in observed))
  return x
-feature=[];records={'COLD':[],'TIMING':[],'LAYERS':[]};unavailable=[];done=0
-stages=set('launch open login-session login-layer-enable login-timeline-enable login-timeline-start login-click session-after-login native-cold session-after-cold timeline-stop timeline-summary layer-document layer-selector layer-query layer-identity layer-bounds layer-memory layer-paint-count'.split())
+def layer_role(x):
+ exact(x,'mode role record diagnosticOnly releaseEligible');assert x['mode'] in ('normal','cold-reduced') and x['role'] in roles and x['diagnosticOnly'] is True and x['releaseEligible'] is False
+ role_record(x['record'],x['mode'],x['role']);return x
+feature=[];records={'COLD':[],'TIMING':[],'LAYERS':[]};unavailable=[];done=0;roleReceipts={}
+stages=set('launch open login-session login-layer-enable login-timeline-enable login-timeline-start login-click session-after-login native-cold session-after-cold timeline-stop timeline-summary layer-document layer-selector layer-hidden-witness layer-hidden-query layer-hidden-unproven layer-query layer-identity layer-bounds layer-memory layer-paint-count'.split())
 for line in p.read_text(errors='replace').splitlines():
  if line.startswith('EZ_PROFILE_FEATURE '):
   x=json.loads(line.split(' ',1)[1]);exact(x,'timeline layerTree dom records layerCount');assert x['timeline'] is x['layerTree'] is x['dom'] is True;n(x['records'],2048,True);assert x['records']>0;n(x['layerCount'],512,True);feature.append(x);print('EZ_PROFILE_FEATURE '+json.dumps(x,separators=(',',':')))
+ elif line.startswith('EZ_PROFILE_LAYER_ROLE '):
+  x=layer_role(json.loads(line.split(' ',1)[1]));k=(x['mode'],x['role']);assert k not in roleReceipts;roleReceipts[k]=x['record'];print('EZ_PROFILE_LAYER_ROLE '+json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False))
  elif any(line.startswith('EZ_PROFILE_'+k+' ') for k in records):
   k=line.split(' ',1)[0].removeprefix('EZ_PROFILE_');x={'COLD':cold,'TIMING':timing,'LAYERS':layers}[k](json.loads(line.split(' ',1)[1]));records[k].append(x)
   data=json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False);print('EZ_PROFILE_'+k+' '+data);print('EZ_PROFILE_RECORD_DIGEST kind='+k+' mode='+x['mode']+' sha256='+hashlib.sha256(data.encode()).hexdigest()+' diagnostic_only=1 release_eligible=0')
@@ -65,7 +83,19 @@ for rs in records.values():
  modes=[x['mode'] for x in rs];assert len(modes)==len(set(modes)) and modes==[m for m in expected if m in modes]
 assert set(x['mode'] for x in records['LAYERS'])<=set(x['mode'] for x in records['TIMING'])<=set(x['mode'] for x in records['COLD'])
 assert len(unavailable)<=2
-print('EZ_PROFILE_COMPARISON cold_pair='+str(int(len(records['COLD'])==2))+' timing_pair='+str(int(len(records['TIMING'])==2 and all(x['timing']['windowBound'] and not x['timing']['dropped'] for x in records['TIMING'])))+' layer_pair='+str(int(len(records['LAYERS'])==2 and all(not x['layers']['dropped'] and not any(v['reasonUnavailable'] for v in x['layers']['roles'].values()) for x in records['LAYERS'])))+' diagnostic_only=1 release_eligible=0')
+for x in records['LAYERS']:
+ assert all(roleReceipts.get((x['mode'],k))==v for k,v in x['layers']['roles'].items())
+layerPair={x['mode']:x['layers'] for x in records['LAYERS']}
+pairGood=len(layerPair)==2 and all(not x['dropped'] and x['attributionComplete'] for x in layerPair.values())
+coverage={'paired':0,'not_applicable_reduced':0,'unknown':0}
+for role in sorted(roles):
+ a=roleReceipts.get(('normal',role));b=roleReceipts.get(('cold-reduced',role));status='unknown'
+ if pairGood and a and b:
+  if role=='snowFlakes' and a['status']=='observed' and b['status']=='not_applicable':status='not_applicable_reduced'
+  elif a['status']==b['status']=='observed' and a['attributionCertain'] and b['attributionCertain'] and not a['reasonUnavailable'] and not b['reasonUnavailable']:status='paired'
+ coverage[status]+=1;print('EZ_PROFILE_ROLE_COMPARISON role='+role+' status='+status+' diagnostic_only=1 release_eligible=0')
+print('EZ_PROFILE_LAYER_COVERAGE paired='+str(coverage['paired'])+' not_applicable='+str(coverage['not_applicable_reduced'])+' unknown='+str(coverage['unknown'])+' diagnostic_only=1 release_eligible=0')
+print('EZ_PROFILE_COMPARISON cold_pair='+str(int(len(records['COLD'])==2))+' timing_pair='+str(int(len(records['TIMING'])==2 and all(x['timing']['windowBound'] and not x['timing']['dropped'] for x in records['TIMING'])))+' layer_pair='+str(int(pairGood and all(v['status']=='observed' and not v['reasonUnavailable'] for x in layerPair.values() for v in x['roles'].values())))+' diagnostic_only=1 release_eligible=0')
 assert rc==0 and len(feature)==1 and done==1 and not unavailable and all([x['mode'] for x in rs]==expected for rs in records.values())
 digest=hashlib.sha256(json.dumps({'feature':feature[0],'records':records},sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
 print('EZ_PROFILE_DIGEST sha256='+digest+' profiles=2 diagnostic_only=1 release_eligible=0 production=0')

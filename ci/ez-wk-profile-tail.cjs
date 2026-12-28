@@ -50,14 +50,37 @@
  }
  const reasons=['transform3D','backfaceVisibilityHidden','clipsCompositingDescendants','animation','filters','positionFixed','positionSticky','stacking','overlap','negativeZIndexChildren','transformWithCompositedDescendants','opacityWithCompositedDescendants','maskWithCompositedDescendants','filterWithCompositedDescendants','blendingWithCompositedDescendants','isolatesCompositedBlendingDescendants','perspective','preserve3D','willChange','root','blending','backdropRoot'];
  const roles=[['snowFlakes','.winter-fall-flake'],['snowStar','.winter-paper-star-light'],['paperArt','.winter-paper-art,.winter-paper-shadow,.winter-paper-edge-prop'],['snowAnchor','.winter-snow-anchor'],['sky','.hark-frost-bg'],['cards','.dashboard-card'],['header','.site-logo,.top-toolbar'],['root',null]];
- async function layerSnapshot(s,mark){
+ async function layerSnapshot(s,page,mark,mode){
   mark('layer-document','none');const d=await s.send('DOM.getDocument',{}),root=d?.root?.nodeId;
   assert(Number.isInteger(root)&&root>0);
-  const result={},seen=new Set();let dropped=0;
+  const result={},seen=new Set();let dropped=0,uncertain=false;
   for(const [role,selector] of roles){
    mark('layer-selector',role);const nodes=selector?(await s.send('DOM.querySelectorAll',{nodeId:root,selector})).nodeIds:[root];
    assert(Array.isArray(nodes)&&nodes.length<=128&&nodes.every(Number.isInteger));
-   const out={nodes:nodes.length,layers:0,memory:0,area:0,paintCount:0,reasons:Object.fromEntries(reasons.map(k=>[k,0])),reasonUnavailable:0};
+   if(mode==='cold-reduced'&&(role==='snowFlakes'||role==='snowStar')){
+    mark('layer-hidden-witness',role);
+    const hidden=await page.evaluate(k=>{
+     const rows=[...document.querySelectorAll(k==='snowFlakes'?'.winter-fall-flake':'.winter-paper-star-light')];
+     return {total:rows.length,contractHidden:rows.filter(n=>{const z=k==='snowFlakes'?n.closest('.winter-snow-fall-zone'):n;return z&&getComputedStyle(z).display==='none'}).length,
+      rectless:rows.filter(n=>n.getClientRects().length===0).length,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
+    },role);
+    assert(Number.isInteger(hidden.total)&&hidden.total>=0&&hidden.total<=128&&Number.isInteger(hidden.contractHidden)&&Number.isInteger(hidden.rectless)&&hidden.contractHidden<=hidden.total&&hidden.rectless<=hidden.total&&typeof hidden.reduced==='boolean');
+    let noRenderer=false;
+    if(hidden.reduced&&hidden.total>0&&hidden.total===nodes.length&&hidden.contractHidden===hidden.total&&hidden.rectless===hidden.total){
+     mark('layer-hidden-query',role);
+     try{await s.send('LayerTree.layersForNode',{nodeId:nodes[0]})}
+     catch(e){noRenderer=String(e?.message||'').includes('Missing renderer of node for given nodeId')}
+    }
+    const status=noRenderer?'not_applicable':'unknown';
+    const out={status,hidden,noRenderer,nodeCountMatch:hidden.total===nodes.length};
+    result[role]=out;
+    console.log('EZ_PROFILE_LAYER_ROLE '+JSON.stringify({mode,role,record:out,diagnosticOnly:true,releaseEligible:false}));
+    // No inferred layer count or memory. If hidden semantics are unproven, subsequent
+    // deduplication may be ambiguous; their numeric observations are not paired.
+    if(status==='unknown')uncertain=true;
+    continue;
+   }
+   const out={status:'observed',attributionCertain:!uncertain,nodes:nodes.length,layers:0,memory:0,area:0,paintCount:0,reasons:Object.fromEntries(reasons.map(k=>[k,0])),reasonUnavailable:0};
    for(const nodeId of nodes){
     mark('layer-query',role);const q=await s.send('LayerTree.layersForNode',{nodeId});assert(Array.isArray(q.layers)&&q.layers.length<=512);
     for(const l of q.layers){
@@ -72,8 +95,9 @@
     }
    }
    result[role]=out;
+   console.log('EZ_PROFILE_LAYER_ROLE '+JSON.stringify({mode,role,record:out,diagnosticOnly:true,releaseEligible:false}));
   }
-  return {unique:seen.size,dropped,roles:result};
+  return {uniqueObserved:seen.size,dropped,attributionComplete:!uncertain,roles:result};
  }
  async function feature(){
   let b=null,c=null,s=null,l=null;
@@ -116,8 +140,9 @@
    console.log('EZ_PROFILE_COLD '+JSON.stringify({mode,cold:result,diagnosticOnly:true,releaseEligible:false}));
    mark('session-after-cold');assert(s===getSession(p));mark('timeline-stop');await s.send('Timeline.stop',{});stopped=true;mark('timeline-summary');const timing=l.summary();l.stop();l=null;
    console.log('EZ_PROFILE_TIMING '+JSON.stringify({mode,timing,diagnosticOnly:true,releaseEligible:false}));
-   const layers=await layerSnapshot(s,mark);
+   const layers=await layerSnapshot(s,p,mark,mode);
    console.log('EZ_PROFILE_LAYERS '+JSON.stringify({mode,layers,diagnosticOnly:true,releaseEligible:false}));
+   if(!layers.attributionComplete){const bad=Object.keys(layers.roles).find(k=>layers.roles[k].status==='unknown');assert(['snowFlakes','snowStar'].includes(bad));console.log('EZ_PROFILE_UNAVAILABLE mode='+mode+' stage=layer-hidden-unproven role='+bad);return false}
    return true;
   }catch{console.log('EZ_PROFILE_UNAVAILABLE mode='+mode+' stage='+stage+' role='+role);return false}
   finally{delete globalThis.__ezProfileStart;if(l)l.stop();if(s){if(!stopped)await s.send('Timeline.stop',{}).catch(()=>{});await s.send('Timeline.disable',{}).catch(()=>{});await s.send('LayerTree.disable',{}).catch(()=>{})}if(c)await c.close();if(b)await b.close()}
