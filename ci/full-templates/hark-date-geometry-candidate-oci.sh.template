@@ -26,6 +26,7 @@ work=$(mktemp -d "$t/hark-geometry-regression.XXXXXXXX")
 cleanup(){ [[ "$work" == "$t"/hark-geometry-regression.* && ! -L "$work" ]] && rm -rf -- "$work"; }
 trap cleanup EXIT
 cat ci/hark-geometry-prefix.cjs ci/hark-geometry-witness.cjs >"$work/runner.cjs"
+python3 ci/ez-demo-geometry-a1-placement.py "$work/runner.cjs"
 python3 ci/hark-geometry-regression-adapt.py "$work/runner.cjs" ci/hark-geometry-regression-tail-webkit-split.cjs
 node --check "$work/runner.cjs"
 failed=0;arms=0

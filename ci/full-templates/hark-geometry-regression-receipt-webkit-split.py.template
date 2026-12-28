@@ -3,7 +3,7 @@ import json,sys,re,math,os
 p,engine,lane,mode,rc=sys.argv[1:];rc=int(rc)
 assert engine in ('chromium','webkit') and lane in ('old','candidate') and mode in ('normal','cold-reduced')
 path=Path(p);assert path.is_file() and not path.is_symlink() and path.stat().st_size<=4*1024*1024
-allowed={'old','candidate','normal','cold-reduced','chromium','webkit','light','reduce','no-preference','cold','seed','transition-frame','transition-result','route-reentry','cleanup-reentry','listener-lifecycle','add','remove','arm-pass','other','parse','frame-deadline','deadline','board','card','body','visible','block','relative','static','transitionrun','transitionstart','transitionend','transitioncancel','aligned','observed_stale_recovered','observed_stale_deadline','lifecycle-reentry-1','lifecycle-reentry-2','stage','begin','pass','launch','sterile-global','sterile-profile','admission','open','controlled','same-engine-sterile-before-cold-contexts','same-profile-sterile-before-fresh-context','bad_transition_start','setup_deadline','identity_or_art','missing_real_cancel','missing_real_end','diagnostic-only','diagnostic-cold-failed','old_defect_not_reproduced','old_transient_stale_recovered','reproduced','not_reproduced','transient_stale_recovered','strict_pass','known_stale','deadline_failed'}
+allowed={'old','candidate','normal','cold-reduced','chromium','webkit','light','reduce','no-preference','cold','seed','transition-frame','transition-result','route-reentry','cleanup-reentry','listener-lifecycle','add','remove','arm-pass','other','parse','frame-deadline','deadline','board','card','body','visible','block','relative','static','transitionrun','transitionstart','transitionend','transitioncancel','aligned','observed_stale_recovered','observed_stale_deadline','lifecycle-reentry-1','lifecycle-reentry-2','stage','begin','pass','launch','sterile-global','sterile-profile','admission','open','controlled','same-engine-sterile-before-cold-contexts','same-profile-sterile-before-fresh-context','bad_transition_start','setup_deadline','identity_or_art','missing_real_cancel','missing_real_end','diagnostic-only','diagnostic-cold-failed','old_defect_not_reproduced','old_transient_stale_recovered','reproduced','not_reproduced','transient_stale_recovered','strict_pass','known_stale','deadline_failed','route-or-search','foreground-lost','duplicate-active-sleigh','live-toggle-node-changed','missing-original-shadow','art-violated-static-contract-during-entry','art-drift-during-entry','live-toggle-inactive-or-card-unready'}
 def clean(x,depth=0):
  assert depth<24
  if x is None or type(x) is bool:return x
@@ -98,6 +98,8 @@ if rc==0:
    assert all(abs(x['y'])<=.02 and all(abs(v)<=.2 for v in x['delta']) for x in rows[-6:])
    if d['cancel']:assert d['sawIntermediate'] and d['reverse'] and d['release'] and any(e['kind']=='transitioncancel' for e in d['events'])
  if lane=='candidate':
+  for name in ('cold','route-reentry','lifecycle-reentry-1','lifecycle-reentry-2'):
+   item=phase(name);assert len(item)==1 and all(type(item[0][k]) in (int,float) and math.isfinite(item[0][k]) and 0<=item[0][k]<=.2 for k in ('maxCenterError','maxCenterWidthError','maxCenterShadowWidthError'))
   assert phase('cold')[0]['passed']==1 and len(phase('route-reentry'))==1 and phase('route-reentry')[0]['passed']==1
   assert len(phase('cleanup-reentry'))==1 and phase('cleanup-reentry')[0]['oldDetached'] and phase('cleanup-reentry')[0]['newCard']
   assert len(phase('listener-lifecycle'))==1

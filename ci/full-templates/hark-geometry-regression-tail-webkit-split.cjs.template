@@ -8,10 +8,10 @@
  const expectedIndex=process.env.HARK_GEOMETRY_INDEX;
  assert(/^[a-f0-9]{64}$/.test(expectedIndex));
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync('dist/index.html')).digest('hex'),expectedIndex);
- const fixtureError=e=>{const m=String(e?.message||'').match(/static-atomic-ready (\{.*\})/);if(!m)return {reason:'other'};try{const v=JSON.parse(m[1]);return {reason:v.reason,readyMs:v.readyMs,frames:v.frames,readyFrames:v.readyFrames,card:v.lastCard,dom:v.dom,frameStates:v.frameStates,rafGaps:v.rafGaps,resourceSummary:v.resourceSummary}}catch{return {reason:'parse'}}};
+ const fixtureError=e=>{const m=String(e?.message||'').match(/static-atomic-ready (\{.*\})/);if(!m)return {reason:'other'};try{const v=JSON.parse(m[1]);return {reason:v.reason,readyMs:v.readyMs,frames:v.frames,readyFrames:v.readyFrames,card:v.lastCard,lastCenter:v.lastCenter,dom:v.dom,frameStates:v.frameStates,rafGaps:v.rafGaps,resourceSummary:v.resourceSummary}}catch{return {reason:'parse'}}};
  let oldKnownNegativeCold=false,oldWkDeadlineCold=false,oldOutcome=null,oldControlledKind=null;
  const runCold=async(p,phase)=>{
-   try {const r=await probe(p,profile);verify(r,width,theme,mode);report(phase,{passed:1,ready:r.ready.readyMs,frames:r.ready.readyFrames,settleFrames:r.settleFrames,settleMs:r.settleMs,settleRelative:r.settleRelative,settleShadow:r.settleShadow,maxAbsolute:r.maxAbsolute,maxRelative:r.maxRelative,maxShadow:r.maxShadow,minCenter:r.minCenter,maxCenter:r.maxCenter,static:r.static,wrappers:r.wrappers});return true}
+   try {const r=await probe(p,profile);verify(r,width,theme,mode);report(phase,{passed:1,ready:r.ready.readyMs,frames:r.ready.readyFrames,settleFrames:r.settleFrames,settleMs:r.settleMs,settleRelative:r.settleRelative,settleShadow:r.settleShadow,maxAbsolute:r.maxAbsolute,maxRelative:r.maxRelative,maxShadow:r.maxShadow,minCenter:r.minCenter,maxCenter:r.maxCenter,...(lane==='candidate'?{maxCenterError:r.maxCenterError,maxCenterWidthError:r.maxCenterWidthError,maxCenterShadowWidthError:r.maxCenterShadowWidthError}:{}),static:r.static,wrappers:r.wrappers});return true}
    catch(e){const f=fixtureError(e);report(phase,{passed:0,...f});
      // Old known defect may be seen naturally; retain as a failure, never convert to a cold pass.
      const c=f.dom?.cardRect,a=f.dom?.origins?.[0]?.anchorRect;const exactStale=Array.isArray(c)&&Array.isArray(a)&&f.dom.cardCount===1&&f.dom.activeCount===1&&f.dom.origins[0].parent==='board'&&Math.abs(a[0]-c[0])<=.2&&Math.abs(a[1]-c[1]-3)<=.2&&Math.abs(a[2]-c[2])<=.2;
