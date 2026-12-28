@@ -1,0 +1,111 @@
+import hashlib,json,os,re,shutil,subprocess,sys,time,urllib.error,urllib.parse,urllib.request
+from pathlib import Path
+P=Path(os.environ['RUNNER_TEMP']); W=Path(os.environ['GITHUB_WORKSPACE']); cfg=P/'ez-direct-input.json'; private=P/'ez-direct-private'; wire=P/'ez-direct-wire'
+KEYS='source_repository candidate_source candidate_parent previous_source approved_control approved_trigger project_name project team alias previous_deployment nonce'.split()
+MARKER='ci/ez-demo-direct-20261228-r2.request'
+EXCLUDED={'Wxqq123/pass.php','theme/Wxqq123/password.php','theme/metron/img/tutorial.tar.gz','theme/metron/img/tutorial/img.zip'}
+CHANGES=sorted(['index.html','public/landing01.html','public/seasonal-pointer-20261210-demo-overlap-r7.js','src/components/common/WinterCardSnow.vue','src/views/dashboard/Dashboard.vue','src/views/docs/DocDetail.vue','src/views/layout/MainBoard.vue'])
+def req(v):
+ if not v: raise RuntimeError()
+def canon(v):return json.dumps(v,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+def h(b):return hashlib.sha256(b).hexdigest()
+def git(p,*args):return subprocess.check_output(['git','-C',str(p),*args],stderr=subprocess.DEVNULL,text=True).strip()
+def mapfiles(root):
+ req(root.is_dir() and not root.is_symlink()); paths=list(root.rglob('*')); req(all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in paths)); z={p.relative_to(root).as_posix():p for p in paths if p.is_file()};req(all(not any(ord(c)<32 for c in k) and '..' not in k.split('/') for k in z));return z
+def blocked(k):return bool(re.search(r'(?:^|/)(?:\.env(?:\.[^/]*)?|\.git)(?:/|$)|\.(?:php|zip|rar|7z|tar\.gz|map)$',k,re.I))
+def unique(pairs):
+ d={}
+ for k,v in pairs:req(k not in d);d[k]=v
+ return d
+def admit():
+ x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=unique);req(set(x)==set(KEYS) and all(type(v)is str for v in x.values()))
+ for k in KEYS:
+  v=x[k];pat={'source_repository':r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+','project_name':r'[a-z0-9-]+','project':r'prj_[A-Za-z0-9]+','team':r'team_[A-Za-z0-9]+','alias':r'[a-z0-9-]+\.vercel\.app','previous_deployment':r'dpl_[A-Za-z0-9]+','nonce':r'[a-f0-9]{64}'}.get(k,r'[a-f0-9]{40}');req(re.fullmatch(pat,v));print('::add-mask::'+v,flush=True)
+ req(x['alias']==x['project_name']+'.vercel.app' and 'demo' in x['project_name'])
+ e=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text());c=W/'control'
+ req(os.environ['GITHUB_RUN_ATTEMPT']==os.environ['GITHUB_RUN_NUMBER']=='1' and os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['RUNNER_ENVIRONMENT']=='github-hosted')
+ req(os.environ['GITHUB_ACTOR']==os.environ['GITHUB_REPOSITORY_OWNER'] and os.environ['GITHUB_TRIGGERING_ACTOR']==os.environ['GITHUB_REPOSITORY_OWNER'])
+ req(e['repository']['full_name']==os.environ['GITHUB_REPOSITORY'])
+ req(os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-direct-20261228-r2' and e['before']==x['approved_control'] and not e['created'] and not e['forced'] and e['after']==x['approved_trigger']==os.environ['GITHUB_SHA'])
+ req(git(c,'rev-parse','HEAD')==x['approved_trigger'] and git(c,'show','-s','--format=%P','HEAD')==x['approved_control'])
+ req(git(c,'diff','--name-status',x['approved_control'],'HEAD')=='A\t'+MARKER and (c/MARKER).read_bytes()==b'operation=one-shot-demo-preview\n')
+ fd=os.open(cfg,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+ with os.fdopen(fd,'w') as f:f.write(canon(x))
+ print('EZ_DIRECT_ADMIT pass first_attempt=1 alias_write=0',flush=True)
+def build():
+ x=json.loads(cfg.read_text());src=W/'source'
+ req(git(src,'rev-parse','HEAD')==x['candidate_source'] and git(src,'show','-s','--format=%P','HEAD')==x['candidate_parent'] and not git(src,'status','--porcelain'))
+ req(git(src,'merge-base',x['previous_source'],'HEAD')==x['previous_source'])
+ req(git(src,'diff','--name-status','--no-renames',x['previous_source'],'HEAD').splitlines()==['M\t'+z for z in CHANGES])
+ req(git(src,'diff','--name-status',x['candidate_parent'],'HEAD')=='M\tsrc/views/dashboard/Dashboard.vue')
+ for a in [('--get','core.sshCommand'),('--get-regexp',r'^http\..*\.extraheader$')]:
+  q=subprocess.run(['git','-C',str(src),'config','--local',*a],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL);req(q.returncode==1 and not q.stdout)
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ private.mkdir(mode=0o700); (private/'home').mkdir(mode=0o700);wire.mkdir(mode=0o700)
+ env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG','LC_ALL','TZ','CI','GITHUB_ACTIONS','RUNNER_ENVIRONMENT','RUNNER_TEMP','NODE_PATH')};env['HOME']=str(private/'home');env['npm_config_cache']=str(private/'cache');out=private/'dist'
+ for n,cmd in enumerate([['npm','ci','--ignore-scripts','--no-audit','--no-fund'],['npm','run','build','--','--outDir',str(out)]]):
+  with (private/f'log{n}').open('xb') as f:
+   os.fchmod(f.fileno(),0o600);rc=subprocess.run(cmd,cwd=src,env=env,stdout=f,stderr=subprocess.STDOUT,timeout=480).returncode
+  print('EZ_DIRECT_BUILD_STEP step='+str(n)+' exit='+str(rc),flush=True);req(rc==0)
+ z=mapfiles(out);req(len(z)==413 and {k for k in z if blocked(k)}==EXCLUDED and 'index.html' in z)
+ tutorials=[k for k in z if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k)];req(len(tutorials)==107)
+ for k in tutorials:
+  b=z[k].read_bytes();req(b[:4]==b'RIFF' and b[8:12]==b'WEBP' and b==(src/'public'/k).read_bytes())
+ for k,p in z.items():
+  if k in EXCLUDED:continue
+  dest=wire/k;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(p,dest)
+ req(len(mapfiles(wire))==409 and not any(blocked(k) for k in mapfiles(wire)));shutil.rmtree(src);shutil.rmtree(private)
+ print('EZ_DIRECT_BUILD pass canonical=413 wire=409 tutorials=107 source_cleaned=1',flush=True)
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+ def redirect_request(self,*args,**kw):return None
+def stage():
+ x=json.loads(cfg.read_text());tok=os.environ['VERCEL_TOKEN'];req(bool(tok.strip()))
+ headers={'Authorization':'Bearer '+tok,'Accept':'application/json','User-Agent':'ez-demo-ci'}
+ def call(path,body=None,extra=None,raw=False):
+  url='https://api.vercel.com'+path+'?'+urllib.parse.urlencode({'teamId':x['team']});hd=dict(headers);hd.update(extra or {})
+  if body is not None and not raw:hd['Content-Type']='application/json';body=canon(body).encode()
+  q=urllib.request.Request(url,data=body,headers=hd,method='POST' if body is not None else 'GET')
+  with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(q,timeout=30) as r:
+   b=r.read(8*1024*1024+1);req(len(b)<=8*1024*1024);return {} if raw or not b else json.loads(b)
+ def dep(id):return call('/v13/deployments/'+id)
+ def ident(obj):return obj.get('id') or obj.get('uid')
+ def project(obj):return obj.get('projectId') or (obj.get('project') or {}).get('id')
+ def anchor():
+  t=dep(x['alias']);req(ident(t)==x['previous_deployment'] and project(t)==x['project'] and t.get('readyState')=='READY')
+ anchor();p=call('/v9/projects/'+x['project']);req(p.get('id')==x['project'] and p.get('name')==x['project_name'] and p.get('accountId')==x['team'] and (p.get('ssoProtection')or{}).get('deploymentType')=='all_except_custom_domains')
+ z=mapfiles(wire);req(len(z)==409 and not any(blocked(k) for k in z));files=[];manifest=[];uploaded=set();expected={}
+ for k,path in sorted(z.items()):
+  b=path.read_bytes();digest=hashlib.sha1(b).hexdigest();size=len(b)
+  if digest not in uploaded:
+   for a in range(4):
+    try:call('/v2/files',b,{'Content-Type':'application/octet-stream','x-vercel-digest':digest,'Content-Length':str(size)},True);break
+    except urllib.error.HTTPError as e:
+     if e.code not in (408,429,500,502,503,504) or a==3:raise
+     time.sleep(2**a)
+   uploaded.add(digest)
+  files.append({'file':k,'sha':digest,'size':size});expected[k]=digest;manifest.append([k,h(b),size])
+ anchor();wh=h(json.dumps(manifest,ensure_ascii=True,separators=(',',':')).encode());meta={'ezDirectSource':x['candidate_source'],'ezDirectWire':wh,'ezDirectIndex':h(z['index.html'].read_bytes()),'ezDirectRelease':h((x['nonce']+os.environ['GITHUB_RUN_ID']).encode())}
+ # Exactly one create. Never retry a create or write an alias.
+ obj=call('/v13/deployments',{'name':x['project_name'],'project':x['project'],'files':files,'projectSettings':{'framework':None},'meta':meta})
+ did=ident(obj);req(isinstance(did,str) and re.fullmatch(r'dpl_[A-Za-z0-9]+',did) and did!=x['previous_deployment']);print('EZ_DIRECT_STAGE_CREATED deployment='+did+' alias_write=0',flush=True)
+ for _ in range(30):
+  st=dep(did);req(ident(st)==did and project(st)==x['project'] and st.get('target') in (None,'preview') and all((st.get('meta')or{}).get(k)==v for k,v in meta.items()))
+  if st.get('readyState')=='READY':break
+  req(st.get('readyState') not in ('ERROR','CANCELED','BLOCKED'));time.sleep(5)
+ else:raise RuntimeError()
+ t=call('/v6/deployments/'+did+'/files')
+ if isinstance(t,dict):t=t.get('files',t.get('fileTree'))
+ actual={}
+ def walk(nodes,prefix=''):
+  req(isinstance(nodes,list))
+  for n in nodes:
+   name=n['name'];req(isinstance(name,str) and name not in ('','.','..') and '/' not in name);k=prefix+name
+   if n['type']=='directory':walk(n['children'],k+'/')
+   else:
+    req(n['type']=='file');k=k[4:] if k.startswith('src/') else k;req(k not in actual);actual[k]=n.get('uid')
+ walk(t);req(actual==expected);anchor();print('EZ_DIRECT_STAGE result=pass deployment='+did+' files=409 source_bound=1 alias_write=0 production=0',flush=True)
+if __name__=='__main__':
+ try:
+  os.umask(0o077);mode=sys.argv[1];req(mode in ('admit','build','stage'));{'admit':admit,'build':build,'stage':stage}[mode]()
+ except Exception as e:
+  print('EZ_DIRECT result=fail stage='+(sys.argv[1] if len(sys.argv)>1 and sys.argv[1] in ('admit','build','stage') else 'other')+' class='+('http_'+str(e.code) if isinstance(e,urllib.error.HTTPError) else type(e).__name__)+' alias_write=0 production=0',flush=True);sys.exit(78)
