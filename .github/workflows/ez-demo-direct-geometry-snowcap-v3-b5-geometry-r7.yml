@@ -1,0 +1,68 @@
+name: Exact B5 shared shedding clock stage, snowbank A fixed retained strict native geometry candidate four only
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-snowcap-v3-b5-geometry-20261229-r7]
+    paths: [ci/ez-demo-direct-geometry-snowcap-v3-b5-geometry-20261229-r7.request]
+permissions: {}
+jobs:
+  candidate_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-snowcap-v3-b5-geometry-r7-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_chromium_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-snowcap-v3-b5-geometry-r7-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-snowcap-v3-b5-geometry-r7-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_webkit_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-snowcap-v3-b5-geometry-r7-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B5_GEOMETRY_R7_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [candidate_chromium_normal, candidate_chromium_cold_reduced, candidate_webkit_normal, candidate_webkit_cold_reduced]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Require four B5 candidate native gates only
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          names={f'candidate_{e}_{m}' for e in ('chromium','webkit') for m in ('normal','cold_reduced')}
+          assert set(q)==names
+          assert all(v['result']=='success' for v in q.values())
+          print('EZ_SNOWCAP_B5_GEOMETRY_VERDICT pass candidate_strict=4 old_native_not_rerun=4 prior_verdict_unchanged=1 native_stage_wire=1 snowbank_fixed_index_exact=1 deployment_change=0 production=0 release_eligible=0')
+          PY
