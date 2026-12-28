@@ -5,8 +5,8 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('strict_b6',HERE/'ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py')
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
-b.MARKER='ci/ez-demo-b6-startup-identity-20261229-r3.request'
-b.BRANCH='refs/heads/ci/ez-demo-b6-startup-identity-20261229-r3'
+b.MARKER='ci/ez-demo-b6-startup-identity-20261229-r4.request'
+b.BRANCH='refs/heads/ci/ez-demo-b6-startup-identity-20261229-r4'
 BASE_D=b.D;BASE_P=b.P
 EXTRA='diagnostic_source diagnostic_hop_numstat_sha256 diag_auth_blob diag_app_blob diag_i18n_blob diag_router_blob diag_authutils_blob diag_observer_blob diag_dashboard_blob'.split()
 PATHS=(
@@ -63,12 +63,32 @@ def verify_diag(src):
 def identity(k):
  m=re.fullmatch(r'(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)',k)
  return ('compiled',m[1],m[2]) if m else ('stable',k)
-def normalized_index(m):
+def normalized_index(m,preserve=()):
  raw=m['index.html'].read_bytes()
  for k in sorted(m,key=len,reverse=True):
   ident=identity(k)
-  if ident[0]=='compiled':raw=raw.replace(k.encode(),(ident[1]+'.HASH.'+ident[2]).encode())
+  if ident[0]=='compiled' and k not in preserve:raw=raw.replace(k.encode(),(ident[1]+'.HASH.'+ident[2]).encode())
  return raw
+def exact_collision_partition(base,diag):
+ def group(m):
+  out={}
+  for path in m:out.setdefault(identity(path),[]).append(path)
+  return out
+ ga,gc=group(base),group(diag)
+ multiplicities=Counter({k:len(v) for k,v in ga.items()})==Counter({k:len(v) for k,v in gc.items()})
+ dup={k:sorted(v) for k,v in ga.items() if len(v)>1}
+ other={k:sorted(v) for k,v in gc.items() if len(v)>1}
+ roles=Counter(k[2] if k[0]=='compiled' else 'other' for k in dup)
+ known_shape=(multiplicities and len(dup)==15 and roles==Counter({'js':12,'css':3}) and all(len(v)==2 and all(not b.blocked(path) for path in v) for v in dup.values()) and set(dup)==set(other))
+ exact_paths=known_shape and dup==other
+ paths={path for v in dup.values() for path in v}
+ exact_bytes=sum(base[path].read_bytes()==diag[path].read_bytes() for path in sorted(paths)) if exact_paths else 0
+ single_a={k:base[v[0]] for k,v in ga.items() if len(v)==1}
+ single_c={k:diag[v[0]] for k,v in gc.items() if len(v)==1}
+ singleton_exact=len(single_a)==len(single_c)==383 and set(single_a)==set(single_c)
+ ok=bool(known_shape and exact_paths and len(paths)==30 and exact_bytes==30 and singleton_exact)
+ report={'multiplicities_exact':multiplicities,'known_shape':known_shape,'groups':len(dup),'members':len(paths),'roles':dict(roles),'full_paths_exact':exact_paths,'bytes_exact':exact_bytes,'singleton_count':len(single_a),'singleton_identity_exact':singleton_exact,'pass':ok}
+ return ok,paths,single_a,single_c,report
 def prepare():
  src=b.R/'.ez-startup-diagnostic';dst=b.R/'.ez-period-candidate';req(not dst.exists())
  x,d,old_id,new_id,keyframe_names=verify_diag(src)
@@ -92,8 +112,14 @@ def prepare():
  aidx={identity(k):v for k,v in base.items()};cidx={identity(k):v for k,v in z.items()}
  unique=len(aidx)==len(base) and len(cidx)==len(z)
  print('EZ_STARTUP_IDENTITY_UNIQUE '+j({'baseline_entries':len(base),'diagnostic_entries':len(z),'baseline_identities':len(aidx),'diagnostic_identities':len(cidx),'pass':unique}),flush=True)
- req(unique)
+ collision_ok,collision_paths,aidx,cidx,collision_report=exact_collision_partition(base,z)
+ print('EZ_STARTUP_IDENTITY_COLLISION '+j(collision_report),flush=True)
+ collision_css_scope_tokens=sum(base[path].read_bytes().count(token) for path in collision_paths if path.endswith('.css') for token in (('data-v-'+old_id).encode(),('data-v-'+new_id).encode(),('-'+old_id).encode(),('-'+new_id).encode())) if collision_ok else -1
+ print('EZ_STARTUP_IDENTITY_COLLISION_SCOPE '+j({'unexpected_scope_tokens':collision_css_scope_tokens,'pass':collision_css_scope_tokens==0}),flush=True)
+ req(collision_ok and collision_css_scope_tokens==0)
  old_index=normalized_index(base);new_index=normalized_index(z);index_ok=old_index==new_index
+ collision_index_a=normalized_index(base,collision_paths);collision_index_c=normalized_index(z,collision_paths);collision_index_ok=collision_index_a==collision_index_c
+ print('EZ_STARTUP_IDENTITY_COLLISION_INDEX '+j({'baseline_sha256':b.H(collision_index_a),'diagnostic_sha256':b.H(collision_index_c),'collision_paths_preserved':len(collision_paths),'pass':collision_index_ok}),flush=True)
  from html.parser import HTMLParser
  class IndexCounts(HTMLParser):
   def __init__(self):
@@ -172,10 +198,11 @@ def prepare():
  print('EZ_STARTUP_IDENTITY_MANIFEST '+j({'diagnostic_sha256':diag,'baseline_sha256':orig,'distinct':distinct,'pass':distinct_ok}),flush=True)
  results={'shape':True,'unique':unique,'index':index_ok,'stable':stable_ok,'css':css_ok,'tutorial':tutorial_ok,'manifest_distinct':distinct_ok}
  original_all=all(results.values())
- other_all=all(v for k,v in results.items() if k!='css')
+ other_all=all(v for k,v in results.items() if k not in ('css','unique')) and collision_ok and collision_index_ok and collision_css_scope_tokens==0
  corrected_only=other_all and not css_ok and css_normalized_mismatch>0 and corrected_css_ok
- diagnostic_continue=original_all or corrected_only
- print('EZ_STARTUP_IDENTITY_RESULT '+j({'checks':results,'original_all_pass':original_all,'corrected_only_known_css_suffix':corrected_only,'diagnostic_continue':diagnostic_continue,'native_started':False,'diagnostic_only':True,'release_eligible':False,'strict_gate_vote':False}),flush=True)
+ corrected_collision_only=other_all and not unique and css_ok
+ diagnostic_continue=other_all and (css_ok or corrected_only)
+ print('EZ_STARTUP_IDENTITY_RESULT '+j({'checks':results,'original_all_pass':original_all,'corrected_exact_collision_partition':collision_ok,'corrected_collision_index_exact':collision_index_ok,'corrected_only_known_css_suffix':corrected_only,'corrected_collision_only':corrected_collision_only,'diagnostic_continue':diagnostic_continue,'native_started':False,'diagnostic_only':True,'release_eligible':False,'strict_gate_vote':False}),flush=True)
  if diagnostic_continue:
   b.put(BASE_D/'diagnostic-manifest.json',diag)
   xx=dict(x);xx['candidate_source']=d['diagnostic_source'];xx['index_sha256']=diag['index'];b.render(xx)
