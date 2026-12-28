@@ -18,7 +18,7 @@ def parse(f):
  return dict((b,a) for a,b in (line.split('\t',1) for line in Path(f).read_text().splitlines()))
 a,b=map(parse,sys.argv[1:])
 assert a.keys()==b.keys()
-assert [k for k in a if a[k]!=b[k]]==['src/components/common/WinterCardSnow.vue','src/views/dashboard/Dashboard.vue']
+assert [k for k in a if a[k]!=b[k]]==['src/assets/winter-paper/B-cabin.webp','src/components/common/WinterCardSnow.vue','src/components/common/winterPaperScene.js','src/views/dashboard/Dashboard.vue','src/views/dashboard/noticeTactileRelease.js','src/views/layout/MainBoard.vue','src/views/shop/Shop.vue']
 PY
 f="$historic/harness/notice-fixture.readonly"; codec="$proof/harness/fixture-codec.yml"
 [[ -f "$f" && ! -L "$f" && -f "$codec" && ! -L "$codec" ]]
