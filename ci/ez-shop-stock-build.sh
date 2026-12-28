@@ -57,6 +57,10 @@ assert s.count("const OUT=path.join(runner,'hark-shop-period-evidence');")==1
 prefix=s.split("const OUT=path.join(runner,'hark-shop-period-evidence');")[0]
 lines=prefix.splitlines(keepends=True);i=[i for i,x in enumerate(lines) if "data=[{...data,id:7,name:'Air（演示数据）'" in x];assert len(i)==1
 n=i[0];assert lines[n].rstrip().endswith('];')
-lines[n]='      { '+lines[n].strip()+" data[1].capacity_limit=null; data.push({...data[0],id:9,name:'Pro（演示数据）',capacity_limit:1},{...data[0],id:10,name:'Max（演示数据）',capacity_limit:0}); }\n"
+line=lines[n].strip();assert line.startswith('data=[')
+array=line[len('data='):-1]
+assert lines[n-1].strip()=="if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch' && new URL(req.frame().url()).hash.split('?')[0]==='#/shop')"
+lines[n-1]="    if (process.env.HARK_UI_ONLY==='1' && endpoint==='/user/plan/fetch') {\n"
+lines[n]="      const stockPlans="+array+"; stockPlans[1].capacity_limit=null; stockPlans.push({...stockPlans[0],id:9,name:'Pro（演示数据）',capacity_limit:1},{...stockPlans[0],id:10,name:'Max（演示数据）',capacity_limit:0});\n"+"      const hash=new URL(req.frame().url()).hash, routePath=hash.split('?')[0], q=new URLSearchParams(hash.split('?')[1]||'');\n"+"      if(routePath==='#/shop') data=stockPlans;\n"+"      if(routePath==='#/order-confirm'&&['7','8','9','10'].includes(q.get('id'))){let reqId=u.searchParams.get('id');if(u.pathname.includes('/ez/ez/')){let token=Buffer.from(decodeURIComponent(u.pathname.split('/ez/ez/')[1]),'base64').toString('utf8');let d=crypto.createDecipheriv('aes-128-cbc',key,Buffer.from(req.headers()['x-iv']||'','utf8'));let pathStr=d.update(Buffer.from(token,'base64'),undefined,'utf8')+d.final('utf8');reqId=new URL(pathStr,'http://fixture').searchParams.get('id')||reqId;}if(reqId!==q.get('id')){errors.push('fixture order plan id mismatch');return route.abort();}data=stockPlans.find(plan=>String(plan.id)===reqId);if(!data){errors.push('fixture order plan absent');return route.abort();}}\n    }\n"
 assert not out.exists();out.write_text(''.join(lines)+extra.read_text())
 PY

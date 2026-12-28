@@ -32,7 +32,21 @@ async function capture(browser,base,side,engine,w,h,theme){
  stage='screenshot';const name=[engine,w+'x'+h,theme,side].join('-'),image=shotDefs.some(([sw,sh])=>sw===w&&sh===h)?await take(p,name,w,h):null;
  stage='keyboard';await tags.first().focus();await p.keyboard.press('Tab');assert(await tags.nth(1).evaluate(e=>document.activeElement===e&&e.matches(':focus-visible')&&parseFloat(getComputedStyle(e).outlineWidth)>=2));await p.keyboard.press('Enter');await p.waitForFunction(()=>document.querySelector('.shop-container .plan-card button.period-tag:nth-child(2)')?.getAttribute('aria-pressed')==='true');const chosen=await readCards(p,side);assert.notEqual(chosen[0].price,initial[0].price);assert.deepEqual(chosen.slice(1).map(x=>x.price),initial.slice(1).map(x=>x.price));
  stage='sold-out';const disabled=cards.nth(3).locator('.btn-purchase');assert(await disabled.isDisabled());const hash=await p.evaluate(()=>location.hash);await disabled.evaluate(e=>e.click());assert.equal(await p.evaluate(()=>location.hash),hash);
- stage='purchase';for(let i=0;i<3;i++){const btn=cards.nth(i).locator('.btn-purchase');assert(await btn.isEnabled());await btn.scrollIntoViewIfNeeded();if(w<=390)await btn.tap();else await btn.click();await p.waitForFunction(id=>{const h=location.hash;return h.startsWith('#/order-confirm?')&&new URLSearchParams(h.split('?')[1]).get('id')===String(id)},7+i);await p.evaluate(()=>location.hash='/shop');await p.waitForFunction(()=>document.querySelectorAll('.shop-container .plan-card').length===4);await settled(p)}
+ stage='purchase';const periodMap={'月付':'month_price','季度':'quarter_price','半年':'half_year_price','一年':'year_price','两年':'two_year_price','三年':'three_year_price'},names=['Air（演示数据）','Plus（演示数据）','Pro（演示数据）'];
+ for(let i=0;i<3;i++){
+  const identity=[engine,w,h,theme,side,i+1].join('-'),at=phase=>{stage='purchase-'+identity+'-'+phase};
+  at('card');const card=cards.nth(i),btn=card.locator('.btn-purchase');assert(await btn.isEnabled());const selected=(await card.locator('button.period-tag[aria-pressed="true"]').innerText()).trim(),period=periodMap[selected];assert(period);
+  at('scroll');await btn.scrollIntoViewIfNeeded();
+  at('click-url');const nav=p.waitForURL(u=>{const a=u.hash.split('?');if(a[0]!=='#/order-confirm')return false;const q=new URLSearchParams(a[1]);return q.get('id')===String(7+i)&&q.get('period')===period},{timeout:12000}).catch(e=>{e.stockPhase='url';throw e});
+  const input=(w<=390?btn.tap():btn.click()).catch(e=>{e.stockPhase='click';throw e});
+  try{await Promise.all([nav,input])}catch(e){at(e.stockPhase==='url'?'url':e.stockPhase==='click'?'click':'click-url');throw e}
+  at('detail');await p.locator('.order-confirm-container .plan-card .card-title').filter({hasText:names[i]}).waitFor({state:'visible',timeout:12000});assert.equal((await p.locator('.order-confirm-container .plan-card .card-title').innerText()).trim(),names[i]);
+  at('return-url');await Promise.all([p.waitForURL(u=>u.hash.split('?')[0]==='#/shop',{timeout:12000}),p.evaluate(()=>location.hash='/shop')]);
+  at('return-cards');await p.waitForFunction(()=>document.querySelectorAll('.shop-container .plan-card').length===4,undefined,{timeout:15000});
+  await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  at('return-popup');const dialog=p.locator('dialog.shop-popup-layer[open]');if(await dialog.isVisible())await dialog.locator('.popup-action-btn').click();await settled(p);
+  at('return-eligibility');await readCards(p,side);
+ }
  assert.deepEqual(errors,[]);return {initial,chosen,image}
  }finally{if(ctx)await ctx.close()}
 }
