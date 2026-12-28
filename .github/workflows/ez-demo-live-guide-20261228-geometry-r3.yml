@@ -1,0 +1,149 @@
+name: EZ fixed DEMO guide native R1
+on:
+  push:
+    branches: ['ci/ez-demo-live-guide-20261228-geometry-r3']
+    paths: ['ci/ez-demo-live-guide-20261228-geometry-r3.request']
+permissions: {}
+jobs:
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Mask and validate bounded private metadata before checkout
+        env:
+          SCOPE: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+        run: |
+          set -eu
+          umask 077
+          python3 - <<'PY'
+          import json,os,re,pathlib
+          def unique(items):
+              d={}
+              for k,v in items:
+                  assert k not in d
+                  d[k]=v
+              return d
+          x=json.loads(os.environ['SCOPE'],object_pairs_hook=unique)
+          h40='[0-9a-f]{40}'; h64='[0-9a-f]{64}'
+          fields={'source_repository','candidate_source','candidate_parent','prior_source','proof_ref','historical_ref','previous_source','deployment','index_sha1','index_sha256','prior_manifest','prior_index','prior_wire','pins'}
+          assert set(x)==fields
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',x['source_repository'])
+          for k in {'candidate_source','candidate_parent','prior_source','proof_ref','historical_ref','previous_source','index_sha1'}: assert re.fullmatch(h40,x[k])
+          for k in {'index_sha256','prior_manifest','prior_index','prior_wire'}: assert re.fullmatch(h64,x[k])
+          assert re.fullmatch(r'dpl_[A-Za-z0-9]{12,80}',x['deployment'])
+          assert set(x['pins'])=={'topbar_doc','guide','date'}
+          for p in x['pins'].values():
+              assert set(p)=={'control','trigger'} and all(re.fullmatch(h40,v) for v in p.values())
+          for v in [x[k] for k in fields-{'pins'}]+[v for p in x['pins'].values() for v in p.values()]:
+              print('::add-mask::'+v)
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and re.fullmatch('[1-9][0-9]*',os.environ['GITHUB_RUN_ID'])
+          assert os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-guide-20261228-geometry-r3' and os.environ['GITHUB_SHA']==x['pins']['guide']['trigger']
+          assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'ez-guide-scope.json'
+          with p.open('x') as f:json.dump(x,f)
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              for k in fields-{'pins'}: f.write('DIRECT_'+k.upper()+'='+x[k]+'\n')
+              f.write('DIRECT_CONTROL='+x['pins']['guide']['control']+'\n')
+          print('EZ_GUIDE_METADATA result=pass no_values=1')
+          PY
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: v2-control
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Guard exact direct-child marker before private read
+        working-directory: v2-control
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -eu
+          [[ "$EVENT_BEFORE" == "$DIRECT_CONTROL" && "$(git rev-parse HEAD^)" == "$DIRECT_CONTROL" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git diff --name-status HEAD^ HEAD)" == $'A\tci/ez-demo-live-guide-20261228-geometry-r3.request' ]]
+          cmp -s ci/ez-demo-live-guide-20261228-geometry-r3.request <(printf 'run\n')
+      - name: Read-only unique actual workflow run identity before private read
+        env:
+          RUN_SCOPE: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B v2-control/ci/ez-demo-live-native-run-admission.py guide
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.DIRECT_SOURCE_REPOSITORY }}
+          ref: ${{ env.DIRECT_PRIOR_SOURCE }}
+          path: .ez-period-source
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.DIRECT_SOURCE_REPOSITORY }}
+          ref: ${{ env.DIRECT_CANDIDATE_SOURCE }}
+          path: .ez-period-candidate
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.DIRECT_SOURCE_REPOSITORY }}
+          ref: ${{ env.DIRECT_HISTORICAL_REF }}
+          path: v2-historic
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.DIRECT_SOURCE_REPOSITORY }}
+          ref: ${{ env.DIRECT_PROOF_REF }}
+          path: v2-proof
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Verify exact geometry-only private ancestry
+        env:
+          SOURCE_GUARD_SCOPE: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+        run: python3 -I -B v2-control/ci/ez-demo-live-geometry-source-guard.py .ez-period-candidate
+      - name: Exact source-only delta and baseline triple
+        run: |
+          set -eu
+          umask 077
+          bash v2-control/ci/ez-demo-live-guide-build.sh >"$RUNNER_TEMP/ez-guide-build-private.log" 2>&1 || { echo 'EZ_GUIDE_BUILD failed'; exit 1; }
+          echo 'EZ_GUIDE_BUILD passed exact_source_delta=1 baseline_triple=1 wire=409'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Exact isolated browser and eight live paired rows
+        run: |
+          set -eu
+          umask 077
+          bash v2-control/ci/ez-demo-live-guide-run.sh >"$RUNNER_TEMP/ez-guide-live-private.log" 2>&1 || { echo 'EZ_GUIDE_LIVE failed private_log_not_exported=1'; exit 1; }
+          echo 'EZ_GUIDE_LIVE result=pass rows=8 png=32 fixture=synthetic exact_document=1 production=0'
+      - name: Isolated private evidence checkout, only after successful product checks
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.DIRECT_SOURCE_REPOSITORY }}
+          ref: ${{ env.DIRECT_CANDIDATE_SOURCE }}
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          path: evidence-private
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+      - name: Create-only private evidence push
+        run: |
+          set -eu
+          umask 077
+          bash v2-control/ci/ez-demo-live-guide-export.sh >"$RUNNER_TEMP/ez-guide-export-private.log" 2>&1 || { echo 'EZ_GUIDE_EXPORT failed'; exit 1; }
+          echo 'EZ_GUIDE_EXPORT result=pass create_only=1 exact_manifest=1'
+      - name: Remove private inputs and runner-only output
+        if: always()
+        run: |
+          set -eu
+          rm -rf -- "$GITHUB_WORKSPACE/.ez-period-source" "$GITHUB_WORKSPACE/.ez-period-candidate" "$GITHUB_WORKSPACE/v2-historic" "$GITHUB_WORKSPACE/v2-proof" "$RUNNER_TEMP/hark-oci-wire-shop-period-before" "$RUNNER_TEMP/ez-guide-raw" "$RUNNER_TEMP/hark-notice-ink-evidence" "$RUNNER_TEMP/ez-guide-scope.json" "$GITHUB_WORKSPACE/v2-control/ci/ez-demo-live-guide-materialized.cjs"
+          rm -f -- "$RUNNER_TEMP"/ez-guide-*-private.log
+          echo 'EZ_GUIDE_CLEANUP runner_only=1'

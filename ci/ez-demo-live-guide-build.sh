@@ -8,7 +8,7 @@ for x in "$src" "$candidate" "$historic" "$proof"; do
  [[ -z "$(git -C "$x" status --porcelain)" ]]
  if git -C "$x" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$x" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 78; fi
 done
-[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "$DIRECT_PRIOR_SOURCE" ]]
+[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "$DIRECT_CANDIDATE_PARENT" ]]
 git -C "$src" ls-tree -r HEAD >"$t/ez-guide-before-private.log"
 git -C "$candidate" ls-tree -r HEAD >"$t/ez-guide-candidate-private.log"
 python3 - "$t/ez-guide-before-private.log" "$t/ez-guide-candidate-private.log" <<'PY'
@@ -18,7 +18,7 @@ def parse(f):
  return dict((b,a) for a,b in (line.split('\t',1) for line in Path(f).read_text().splitlines()))
 a,b=map(parse,sys.argv[1:])
 assert a.keys()==b.keys()
-assert [k for k in a if a[k]!=b[k]]==['src/views/dashboard/Dashboard.vue']
+assert [k for k in a if a[k]!=b[k]]==['src/components/common/WinterCardSnow.vue','src/views/dashboard/Dashboard.vue']
 PY
 f="$historic/harness/notice-fixture.readonly"; codec="$proof/harness/fixture-codec.yml"
 [[ -f "$f" && ! -L "$f" && -f "$codec" && ! -L "$codec" ]]
