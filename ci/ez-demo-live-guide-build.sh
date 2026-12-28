@@ -8,17 +8,34 @@ for x in "$src" "$candidate" "$historic" "$proof"; do
  [[ -z "$(git -C "$x" status --porcelain)" ]]
  if git -C "$x" config --local --get core.sshCommand >/dev/null 2>&1 || git -C "$x" config --local --get-regexp '^http\..*\.extraheader$' >/dev/null 2>&1; then exit 78; fi
 done
-[[ "$(git -C "$candidate" cat-file -p HEAD | sed -n 's/^parent //p')" == "$DIRECT_PRIOR_SOURCE" ]]
+tilt_base=$(git -C "$candidate" show -s --format=%P HEAD)
+[[ "$tilt_base" =~ ^[a-f0-9]{40}$ && "$(git -C "$candidate" show -s --format=%P "$tilt_base")" == "$DIRECT_PRIOR_SOURCE" ]]
 git -C "$src" ls-tree -r HEAD >"$t/ez-guide-before-private.log"
+git -C "$candidate" ls-tree -r "$tilt_base" >"$t/ez-guide-intermediate-private.log"
 git -C "$candidate" ls-tree -r HEAD >"$t/ez-guide-candidate-private.log"
-python3 - "$t/ez-guide-before-private.log" "$t/ez-guide-candidate-private.log" <<'PY'
+python3 - "$t/ez-guide-before-private.log" "$t/ez-guide-intermediate-private.log" "$t/ez-guide-candidate-private.log" "$candidate" "$tilt_base" <<'PY'
 from pathlib import Path
-import sys
+import subprocess,sys
 def parse(f):
  return dict((b,a) for a,b in (line.split('\t',1) for line in Path(f).read_text().splitlines()))
-a,b=map(parse,sys.argv[1:])
-assert a.keys()==b.keys()
+a,b,c=map(parse,sys.argv[1:4])
+assert a.keys()==b.keys()==c.keys()
 assert [k for k in a if a[k]!=b[k]]==['src/views/dashboard/Dashboard.vue']
+expected={
+ 'src/views/layout/MainBoard.vue':[
+ (b'rotateY(var(--notice-press-ry, 0deg)) scale(.99)',b'rotateY(var(--notice-press-ry, 0deg)) scale(1.028)'),
+ (b'rgba(210,238,255,.24) 0%',b'rgba(210,238,255,.18) 0%')],
+ 'src/views/dashboard/noticeTactileRelease.js':[(b'(-y*6)',b'(-y*7)'),(b'(x*6)',b'(x*7)')]
+}
+assert {k for k in b if b[k]!=c[k]}==set(expected)
+repo,base=sys.argv[4:6]
+for p,replacements in expected.items():
+ def blob(rev):return subprocess.check_output(['git','-C',repo,'show',rev+':'+p],stderr=subprocess.DEVNULL)
+ old=blob(base)
+ for x,y in replacements:
+  assert old.count(x)==1
+  old=old.replace(x,y)
+ assert old==blob('HEAD')
 PY
 f="$historic/harness/notice-fixture.readonly"; codec="$proof/harness/fixture-codec.yml"
 [[ -f "$f" && ! -L "$f" && -f "$codec" && ! -L "$codec" ]]
