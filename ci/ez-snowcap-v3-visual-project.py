@@ -11,7 +11,7 @@ assert r['viewport']==[w,h] and r['syntheticAccount'] is r['previewOnly'] is Tru
 assert r['observed'] is True and r['category'] is None
 assert r['seamClip']=={'x':0,'y':80 if w==1440 else 65,'width':w,'height':48 if w==1440 else 45}
 assert r['cropHeight'] is None or type(r['cropHeight']) is int and 1<=r['cropHeight']<=h
-assert isinstance(r['images'],list) and len(set(r['images']))==len(r['images']) and set(r['images'])=={'full.png','top-strip.png','bank-seam.png','thin.png','shedding.png','rest.png','reaccum.png'}
+assert isinstance(r['images'],list) and len(set(r['images']))==len(r['images']) and set(r['images'])=={'full.png','top-strip.png','bank-seam.png','thin.png','shedding.png','rest.png','reaccum.png','second-full.png'}
 assert {x.name for x in src.iterdir()}==set(r['images'])|{'receipt.json','frames.json','frames'}
 num=lambda x:type(x) in (float,int) and math.isfinite(x) and -10000<=x<=10000
 rect=lambda v:isinstance(v,list) and len(v)==4 and all(num(x) for x in v) and v[0]<=v[2] and v[1]<=v[3]
@@ -46,6 +46,7 @@ assert motion['firstFullMs']<32000 and motion['firstFullMs']<=motion['clickMs']<
 assert frames[motion['shedIndex']]['phase']=='shedding' or frames[motion['shedIndex']]['afterPhase']=='shedding'
 assert frames[motion['restIndex']]['phase'] in ('rest','thin','growing') and frames[motion['restIndex']]['thickness']<=1.75
 assert frames[motion['reaccumIndex']]['phase']=='growing' and frames[motion['reaccumIndex']]['thickness']>=2.9
+assert frames[-1]['phase']=='full' and 5<=frames[-1]['thickness']<=5.4
 assert 20000<=motion['secondFullMs']-frames[motion['restIndex']]['ms']<=32000
 assert {p.name for p in (src/'frames').iterdir()}=={f'{i:04d}.png' for i in range(len(frames))}
 dst.mkdir(mode=0o700)
@@ -53,9 +54,9 @@ def checked_png(p,expected):
  assert p.is_file() and not p.is_symlink() and 24<p.stat().st_size<=8388608
  b=p.open('rb').read(24);assert b[:8]==b'\x89PNG\r\n\x1a\n' and [int.from_bytes(b[16:20],'big'),int.from_bytes(b[20:24],'big')]==expected
 for name in r['images']:
- p=src/name;expected=[w,r['cropHeight']] if p.name in ('thin.png','shedding.png','rest.png','reaccum.png','top-strip.png') else [w,r['seamClip']['height']] if p.name=='bank-seam.png' else [w,h]
+ p=src/name;expected=[w,r['cropHeight']] if p.name in ('thin.png','shedding.png','rest.png','reaccum.png','top-strip.png','second-full.png') else [w,r['seamClip']['height']] if p.name=='bank-seam.png' else [w,h]
  checked_png(p,expected);shutil.copyfile(p,dst/name)
-mapping={0:'thin.png',motion['shedIndex']:'shedding.png',motion['restIndex']:'rest.png',motion['reaccumIndex']:'reaccum.png'}
+mapping={0:'thin.png',motion['shedIndex']:'shedding.png',motion['restIndex']:'rest.png',motion['reaccumIndex']:'reaccum.png',len(frames)-1:'second-full.png'}
 pics=[]
 for i,v in enumerate(frames):
  assert set(v)=={'name','ms','phase','afterPhase','thickness','opacity','captureMs'} and v['name']==f'{i:04d}.png'
@@ -80,4 +81,4 @@ motion['effectiveFps']=round(1000*(len(times)-1)/motion['recordedSpanMs'],2)
 motion['encoding']='actual_png_frames_native_size_original_monotonic_timing_10ms_rounding'
 r['images'].append('motion.gif')
 (dst/'receipt.json').write_text(json.dumps(r,sort_keys=True)+'\n')
-print('EZ_SNOWCAP_V3_VISUAL observed=1 png=7 gif=1 native_frames='+str(len(frames))+' encoded_frames='+str(n)+' actual_duration_ms='+str(total)+' actual_click=1 strict_pass=0')
+print('EZ_SNOWCAP_V3_VISUAL observed=1 png=8 gif=1 native_frames='+str(len(frames))+' encoded_frames='+str(n)+' actual_duration_ms='+str(total)+' actual_click=1 strict_pass=0')

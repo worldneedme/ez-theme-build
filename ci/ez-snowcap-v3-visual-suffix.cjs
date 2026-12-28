@@ -129,6 +129,7 @@ function full(v){return v.phase==='full'&&v.thickness>=5&&v.thickness<=5.4}
     if(restIndex===null&&['rest','thin','growing'].includes(rows[idx].phase)&&rows[idx].thickness<=1.75)restIndex=idx;
     if(restIndex!==null&&reaccumIndex===null&&rows[idx].phase==='growing'&&rows[idx].thickness>=2.9)reaccumIndex=idx;
     if(restIndex!==null&&reaccumIndex!==null&&full(state)){
+     state=await capState(p);assert(full(state));await recFrame(p,clip,rows,start,state);
      secondFull=Math.round(performance.now()-start);break;
     }
    }
@@ -141,8 +142,8 @@ function full(v){return v.phase==='full'&&v.thickness>=5&&v.thickness<=5.4}
   assert(secondFull-rows[restIndex].ms>=20000&&secondFull-rows[restIndex].ms<=32000);
   assert.deepEqual(errors,[]);
   const copy=(idx,name)=>fs.copyFileSync(path.join(frameDir,rows[idx].name),path.join(OUT,name+'.png'),fs.constants.COPYFILE_EXCL);
-  copy(0,'thin');copy(shedIndex,'shedding');copy(restIndex,'rest');copy(reaccumIndex,'reaccum');
-  const images=['bank-seam.png','full.png','reaccum.png','rest.png','shedding.png','thin.png','top-strip.png'];
+  copy(0,'thin');copy(shedIndex,'shedding');copy(restIndex,'rest');copy(reaccumIndex,'reaccum');copy(rows.length-1,'second-full');
+  const images=['bank-seam.png','full.png','reaccum.png','rest.png','second-full.png','shedding.png','thin.png','top-strip.png'];
   const times=rows.map(v=>v.ms);
   assert(times.every((v,i)=>i===0||v>times[i-1])&&rows.length>=70);
   const motion={realBrowserFrames:true,syntheticClock:false,interaction:'playwright_trusted_pointer_or_touch',frameCount:rows.length,frameTimesMs:times,firstThickness:Number(first.thickness.toFixed(4)),firstFullMs:firstFull,clickMs,shedIndex,restIndex,reaccumIndex,secondFullMs:secondFull,firstPhase:first.phase};
