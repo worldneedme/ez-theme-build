@@ -1,0 +1,90 @@
+name: EZ Snowcap V3 fixed DEMO visual observation only R6
+on:
+  push:
+    branches: [ci/ez-snowcap-v3-fixed-visual-20261229-r6]
+    paths: [ci/ez-snowcap-v3-fixed-visual-20261229-r6.request]
+permissions: {contents: read, actions: read}
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [desktop-light, desktop-dark, mobile390-light, mobile390-dark, mobile320-light, mobile320-dark]
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Exact one-shot guard and private metadata mask
+        env:
+          SCOPE: ${{ secrets.EZ_SNOWCAP_V3_VISUAL_R6_SCOPE_JSON }}
+          RUN_METADATA_TOKEN: ${{ github.token }}
+        run: python3 ci/ez-snowcap-v3-visual-guard.py
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 6
+        with:
+          ref: ef31008d95b47add8c5a323650b12943cda3758b
+          path: v2-control
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ci/hark-combined-doc-live.cjs
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 6
+        with:
+          repository: ${{ env.PREVIEW_SOURCE_REPOSITORY }}
+          ref: ${{ env.PREVIEW_PROOF_REF }}
+          path: v2-proof
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: harness/fixture-codec.yml
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 6
+        with:
+          repository: ${{ env.PREVIEW_SOURCE_REPOSITORY }}
+          ref: ${{ env.PREVIEW_HISTORICAL_REF }}
+          path: v2-historic
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: harness/notice-fixture.readonly
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Actual fixed-domain visual observations, not strict acceptance
+        env:
+          LANE: ${{ matrix.lane }}
+        run: bash ci/ez-snowcap-v3-visual-run.sh
+      - name: Cleanup fixture and raw logs before private export
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic"
+          rm -f -- "$RUNNER_TEMP"/preview-*-private.log "$RUNNER_TEMP/preview-index.html"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: success()
+        timeout-minutes: 6
+        with:
+          repository: ${{ env.PREVIEW_SOURCE_REPOSITORY }}
+          ref: ${{ env.PREVIEW_CANDIDATE_SOURCE }}
+          path: evidence-private
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+      - name: Create-only private preview screenshot evidence
+        if: success()
+        env:
+          LANE: ${{ matrix.lane }}
+        run: bash ci/ez-snowcap-v3-visual-export.sh
+      - name: Remove transient outputs
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/evidence-private" "$RUNNER_TEMP/ez-snowcap-v3-visual-evidence"
+          rm -f -- "$RUNNER_TEMP/preview-export-private.log"
