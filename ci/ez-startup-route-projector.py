@@ -1,19 +1,19 @@
 import json,math,re,sys
 from pathlib import Path
 path=Path(sys.argv[1]);rc=int(sys.argv[2]);variant=sys.argv[3]
-assert variant in ('a','b') and path.is_file() and not path.is_symlink() and path.stat().st_size<=4194304
-rows=[];shop=[];verdict=0;stages={'launch','login-open','auth-state','direct-dashboard-open','site-shop-nav','site-shop-settled','direct-shop-open','direct-shop-settled','site-return-nav','shop-return-nav'}|{n+'-'+s for n in ('login-dashboard','direct-dashboard','site-return-dashboard','shop-return-dashboard') for s in ('probe','snapshot','events')};seen=[];diagnostics=[]
+assert variant=='c' and path.is_file() and not path.is_symlink() and path.stat().st_size<=4194304
+rows=[];shop=[];verdict=0;stages={'launch','login-open','auth-state','direct-dashboard-open','site-shop-nav','site-shop-settled','direct-shop-open','direct-shop-settled','site-return-nav','shop-return-nav','logout-nav','relogin-nav','hard-reload-nav'}|{n+'-'+s for n in ('login-dashboard','direct-dashboard','site-return-dashboard','relogin-dashboard','reload-dashboard','shop-return-dashboard') for s in ('probe','snapshot','events')};seen=[];diagnostics=[]
 for line in path.read_text(errors='replace').splitlines():
  if line.startswith('EZ_STARTUP_ROUTE '):
   x=json.loads(line.split(' ',1)[1]);assert set(x)=={'name','ready','frames','maxCenterError','wrapperStarts','wrapperEnds','cardStarts','cardEnds','portal','settled','delta'}
-  assert x['name'] in ('login-dashboard','direct-dashboard','site-return-dashboard','shop-return-dashboard')
+  assert x['name'] in ('login-dashboard','direct-dashboard','site-return-dashboard','relogin-dashboard','reload-dashboard','shop-return-dashboard')
   assert x['portal'] is True and x['settled'] is True and x['frames']==6
   assert type(x['ready']) in (int,float) and math.isfinite(x['ready']) and 0<=x['ready']<=2500
   assert type(x['maxCenterError']) in (int,float) and math.isfinite(x['maxCenterError']) and 0<=x['maxCenterError']<=.2
   assert len(x['delta'])==3 and all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=.2 for v in x['delta'])
   for k in ('wrapperStarts','wrapperEnds','cardStarts','cardEnds'):assert type(x[k]) is int and 0<=x[k]<=128
-  initial=x['name'] in ('login-dashboard','direct-dashboard');assert x['cardStarts']>=1 and x['cardEnds']>=1
-  assert (x['wrapperStarts']==0 and x['wrapperEnds']==0) if variant=='b' and initial else (x['wrapperStarts']>=1 and x['wrapperEnds']>=1)
+  initial=x['name'] in ('login-dashboard','direct-dashboard','reload-dashboard');assert x['cardStarts']>=1 and x['cardEnds']>=1
+  assert (x['wrapperStarts']==0 and x['wrapperEnds']==0) if initial else (x['wrapperStarts']>=1 and x['wrapperEnds']>=1)
   rows.append(x['name']);print('EZ_STARTUP_ROUTE '+json.dumps(x,separators=(',',':'),allow_nan=False))
  elif line.startswith('EZ_STARTUP_ROUTE_STAGE '):
   x=line.split(' ',1)[1];assert x in stages;seen.append(x);print(line)
@@ -36,10 +36,10 @@ for line in path.read_text(errors='replace').splitlines():
  elif line.startswith('EZ_STARTUP_SHOP '):
   x=json.loads(line.split(' ',1)[1]);assert set(x)=={'start','end'} and all(type(v) is int and 1<=v<=128 for v in x.values())
   shop.append(x);print('EZ_STARTUP_SHOP '+json.dumps(x,separators=(',',':')))
- elif line=='EZ_STARTUP_ROUTE_VERDICT pass scenarios=4 shop_initial=1 strict=1 production=0':verdict+=1
+ elif line=='EZ_STARTUP_ROUTE_VERDICT pass scenarios=6 shop_initial=1 strict=1 production=0':verdict+=1
  elif (m:=re.fullmatch(r'EZ_STARTUP_ROUTE_FAILED stage=([a-z-]{1,40}) kind=(assertion|timeout|other)',line)):
   assert m[1] in stages;print(line)
 assert [x['stage'] for x in diagnostics if x['stage'] in ('site-shop-settled','direct-shop-settled')]==['site-shop-settled','direct-shop-settled']
 assert all(x['start']>=1 and x['end']>=1 and x['trusted'] and x['settled'] and x['ledger'] and x['withinDeadline'] for x in diagnostics if x['stage'] in ('site-shop-settled','direct-shop-settled'))
-assert rc==0 and rows==['login-dashboard','direct-dashboard','site-return-dashboard','shop-return-dashboard'] and len(shop)==verdict==1
-print('EZ_STARTUP_ROUTE_VERDICT pass scenarios=4 shop_initial=1 strict=1 production=0')
+assert rc==0 and rows==['login-dashboard','direct-dashboard','site-return-dashboard','relogin-dashboard','reload-dashboard','shop-return-dashboard'] and len(shop)==verdict==1
+print('EZ_STARTUP_ROUTE_VERDICT pass scenarios=6 shop_initial=1 strict=1 production=0')

@@ -1,0 +1,169 @@
+name: Exact C first Dashboard appearance strict native and route acceptance
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-startup-c-20261228-r3]
+    paths: [ci/ez-demo-direct-geometry-startup-c-20261228-r3.request]
+permissions: {}
+jobs:
+  c_webkit_normal_1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: c
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_webkit_normal_2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: c
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_webkit_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: cold-reduced
+      variant: c
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+      variant: c
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_chromium_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: cold-reduced
+      variant: c
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_webkit_routes:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+      variant: c
+      route_check: true
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c_chromium_routes:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+      variant: c
+      route_check: true
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: old
+      engine: chromium
+      mode: normal
+      variant: old
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_chromium_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: old
+      engine: chromium
+      mode: cold-reduced
+      variant: old
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: normal
+      variant: old
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_webkit_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-startup-c-r3-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: cold-reduced
+      variant: old
+      route_check: false
+    secrets:
+      EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_STARTUP_C_R3_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [c_webkit_normal_1, c_webkit_normal_2, c_webkit_reduced, c_chromium_normal, c_chromium_reduced, c_webkit_routes, c_chromium_routes, old_chromium_normal, old_chromium_reduced, old_webkit_normal, old_webkit_reduced]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Strict all C native and route semantics and four old original controls
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          assert len(q)==11 and all(v['result']=='success' for v in q.values())
+          c={k:v for k,v in q.items() if k.startswith('c_')};assert len(c)==7
+          old={k:v['outputs'].get('old_outcome') for k,v in q.items() if k.startswith('old_')}
+          assert len(old)==4 and any(v=='reproduced' for v in old.values())
+          assert all(v in ('reproduced','not_reproduced','transient_stale_recovered') if k=='old_chromium_normal' else v=='reproduced' for k,v in old.items())
+          print('EZ_STARTUP_C_VERDICT pass C_native=5 C_route=2 old_controls=4 immutable_A1_stage=1 fixed_alias_not_checked=1 deployment=0 production=0 release_eligible=0')
+          PY

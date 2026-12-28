@@ -1,6 +1,6 @@
  
  const startupVariant=process.env.HARK_STARTUP_VARIANT;
- assert(['a','b'].includes(startupVariant)&&!online&&!process.env.NOTICE_BASE_URL);
+ assert(startupVariant==='c'&&!online&&!process.env.NOTICE_BASE_URL);
  const width=1440,height=900,theme='light',mode='normal',profile={engine:which,width,theme,mode};
  const expectedIndex=process.env.HARK_GEOMETRY_INDEX;
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync('dist/index.html')).digest('hex'),expectedIndex);
@@ -53,7 +53,7 @@
   const q=await p.evaluate(()=>{const w=document.querySelector('.shop-container')?.closest('.view-wrapper'),l=window.__startupRouteEvents,rows=l.rows.filter(x=>x.role==='wrapper-shop');return {start:rows.filter(x=>x.kind==='transitionstart').length,end:rows.filter(x=>x.kind==='transitionend').length,trusted:rows.every(x=>x.trusted),settled:!!w?.isConnected&&![...w.classList].some(t=>/^content-transition-(?:enter|leave)-(?:from|active|to)$/.test(t)),ledger:l.lost===0}});
   console.log('EZ_STARTUP_ROUTE_DIAG '+JSON.stringify({stage,withinDeadline,...q}));assert(withinDeadline&&q.start>=1&&q.end>=1&&q.trusted&&q.settled&&q.ledger);return q;
  };
- const initialExpected=startupVariant==='a';
+ const initialExpected=false;
  try{
   browser=await launch();assert.equal(browser.version(),which==='webkit'?'26.0':'141.0.7390.37');
   let state;
@@ -67,6 +67,21 @@
     await shopSettled(p,'site-shop-settled');
     await clear(p);globalThis.__startupStage='site-return-nav';console.log('EZ_STARTUP_ROUTE_STAGE site-return-nav');await p.evaluate(()=>{location.hash='#/dashboard'});await p.waitForURL(/#\/dashboard(?:\?|$)/);
     await check(p,'site-return-dashboard',true);
+    globalThis.__startupStage='logout-nav';console.log('EZ_STARTUP_ROUTE_STAGE logout-nav');
+    await p.evaluate(()=>{window.__startupSameDocument=true});
+    await p.locator('.user-avatar-container .avatar-wrapper').click();
+    const menu=p.locator('.user-avatar-container .dropdown-menu button.menu-item');await menu.first().waitFor({state:'visible',timeout:2500});assert.equal(await menu.count(),2);
+    await menu.last().click();await p.waitForURL(/#\/login(?:\?|$)/);
+    assert(await p.evaluate(()=>window.__startupSameDocument===true&&!localStorage.getItem('token')));
+    await clear(p);
+    globalThis.__startupStage='relogin-nav';console.log('EZ_STARTUP_ROUTE_STAGE relogin-nav');
+    await p.locator('#email').fill('notice-fixture@example.test');await p.locator('#password').fill('FixtureOnlyNoServicePassword!1');await p.locator('button[type=submit]').click();
+    await p.waitForURL(/#\/dashboard(?:\?|$)/,{timeout:60000,waitUntil:'domcontentloaded'});
+    assert(await p.evaluate(()=>window.__startupSameDocument===true));
+    await check(p,'relogin-dashboard',true);
+    globalThis.__startupStage='hard-reload-nav';console.log('EZ_STARTUP_ROUTE_STAGE hard-reload-nav');
+    await p.reload({waitUntil:'domcontentloaded'});assert(await p.evaluate(()=>window.__startupSameDocument!==true));
+    await check(p,'reload-dashboard',false);
    }finally{await ctx.close()}}
   {globalThis.__startupStage='direct-shop-open';console.log('EZ_STARTUP_ROUTE_STAGE direct-shop-open');const [ctx,p]=await open(browser,site.base,{...opts,storageState:state,fixtureAuthenticatedRoute:'shop'},true);
    try{
@@ -74,6 +89,6 @@
     await clear(p);globalThis.__startupStage='shop-return-nav';console.log('EZ_STARTUP_ROUTE_STAGE shop-return-nav');await p.evaluate(()=>{location.hash='#/dashboard'});await p.waitForURL(/#\/dashboard(?:\?|$)/);
     await check(p,'shop-return-dashboard',true);
    }finally{await ctx.close()}}
-  console.log('EZ_STARTUP_ROUTE_VERDICT pass scenarios=4 shop_initial=1 strict=1 production=0');
+  console.log('EZ_STARTUP_ROUTE_VERDICT pass scenarios=6 shop_initial=1 strict=1 production=0');
  }finally{if(browser)await browser.close();await site.close();}
 })().catch(e=>{console.error('EZ_STARTUP_ROUTE_FAILED stage='+String(globalThis.__startupStage||'launch')+' kind='+((e?.name==='AssertionError')?'assertion':(e?.name==='TimeoutError'?'timeout':'other')));process.exitCode=1});
