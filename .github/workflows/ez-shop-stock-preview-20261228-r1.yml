@@ -3,7 +3,7 @@ on:
   push:
     branches: [ci/ez-shop-stock-preview-20261228-r1]
     paths: [ci/ez-shop-stock-preview-20261228-r1.request]
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
   evidence:
     runs-on: ubuntu-24.04
@@ -16,6 +16,7 @@ jobs:
       - name: Exact one-shot guard and private metadata mask
         env:
           SCOPE: ${{ secrets.EZ_SHOP_STOCK_SCOPE_JSON }}
+          RUN_METADATA_TOKEN: ${{ github.token }}
         run: python3 ci/ez-shop-stock-guard.py
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
