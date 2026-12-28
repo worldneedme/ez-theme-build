@@ -576,8 +576,10 @@ def native_accum(cmd,io):
  req(len(qs)<=4 and len(fs)<=1 and len({(q['width'],q['theme']) for q in qs})==len(qs))
  if fs:
   v=fs[0]
-  req(set(v)=={'engine','width','theme','step','exception','phase','level','thickness','alpha','paused','visible','phases','inputs'})
+  req(set(v)=={'engine','width','theme','step','code','exception','phase','level','thickness','alpha','paused','visible','phases','inputs'})
   req(v['engine']==engine and v['width'] in (390,1440) and v['theme'] in ('light','dark') and v['step'] in stages and v['exception'] in ('Error','TimeoutError','AssertionError','TypeError','ReferenceError','other'))
+  reasons={'layout_props_missing','layout_moved','layer_semantics','paint_path_set','paint_bounds','negative_pre_full','negative_unwanted_shed','protected_control_missing','offscreen_precondition','offscreen_pause','scroll_return','hidden_pause','theme_precondition','theme_control_missing','theme_reset','route_remount_static','reduced_static_thin','reduced_hit_missing','reduced_unwanted_shed','thin_mount','middle_shape','full_shape','full_phase_missing','grow_wall_time','paint_not_thickened','snow_hit_missing','trusted_pointer_missing','shed_timing','thin_no_return','hidden_precondition','clip_geometry','hidden_unavailable','unknown_exception'}|{v+'_deadline' for v in stages}
+  req(v['code'] in reasons)
   req(v['phase'] is None or v['phase'] in phases)
   req(v['paused'] in (None,'true','false') and v['visible'] in (None,'visible','hidden','prerender'))
   for x in ('level','thickness','alpha'):req(v[x] is None or numeric(v[x],-10,20))

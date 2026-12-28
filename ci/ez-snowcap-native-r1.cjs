@@ -1,5 +1,5 @@
 // Generic native accumulation proof; no private source, fixture or credentials.
-const assert=require('node:assert/strict');
+function must(value,code){if(!value){const e=new Error(code);e.name='AssertionError';e.accumCode=code;throw e;}}
 const path=require('node:path');
 const S='.winter-paper-accumulation';
 const Q='.winter-snow-origin.is-active.is-christmas';
@@ -74,17 +74,17 @@ async function tapPoint(page){
 function layout(a,b){
  // Exactly the same card, original bank and all four static art rectangles.
  // Preserve older .25px original translated-card/scene gate; no relaxation.
- assert(a&&b&&a.art.length===4&&b.art.length===4,'accumulation layout/props missing');
- for(const [p,q] of [[a.card,b.card],[a.bank,b.bank],...a.art.map((v,i)=>[v,b.art[i]])])assert(p.every((v,i)=>Math.abs(v-q[i])<=.25),'accumulation moved card/bank/art');
+ must(a&&b&&a.art.length===4&&b.art.length===4,'layout_props_missing');
+ for(const [p,q] of [[a.card,b.card],[a.bank,b.bank],...a.art.map((v,i)=>[v,b.art[i]])])must(p.every((v,i)=>Math.abs(v-q[i])<=.25),'layout_moved');
 }
 function checkPaint(s){
- assert(s&&Number.isFinite(s.level)&&s.level>=-.02&&s.level<=1.02&&s.thickness>=1.35&&s.thickness<=5.25&&s.alpha>=.46&&s.alpha<=.80&&s.events==='none'&&s.aria==='true'&&s.art.length===4,'accumulation layer semantics');
- assert(s.paths.length>=1&&s.paths.length<=16&&s.paths.every(p=>Number.isFinite(p.opacity)&&p.opacity>=0&&p.opacity<=1),'accumulation path set');
+ must(s&&Number.isFinite(s.level)&&s.level>=-.02&&s.level<=1.02&&s.thickness>=1.35&&s.thickness<=5.25&&s.alpha>=.46&&s.alpha<=.80&&s.events==='none'&&s.aria==='true'&&s.art.length===4,'layer_semantics');
+ must(s.paths.length>=1&&s.paths.length<=16&&s.paths.every(p=>Number.isFinite(p.opacity)&&p.opacity>=0&&p.opacity<=1),'paint_path_set');
  // The decorative layer can extend to the designed crest, never to toolbar,
  // title or controls. Use actual rendered path bounding rectangles.
  for(const p of s.paths.filter(v=>v.fill!=='none'&&v.opacity>.02)){
   const [x,y,w,h]=p.box, [cx,cy,cw]=s.card;
-  assert(x>=cx-.25&&x+w<=cx+cw+.25&&y>=cy-6&&y+h<=cy+4,'painted accumulation exceeds designed card-edge strip');
+  must(x>=cx-.25&&x+w<=cx+cw+.25&&y>=cy-6&&y+h<=cy+4,'paint_bounds');
  }
 }
 const height=s=>s.upper[3];
@@ -100,21 +100,21 @@ async function waitStableFull(page){
 async function awaitActualHidden(page,other){
  await other.bringToFront();
  try{await page.waitForFunction(()=>document.hidden&&document.visibilityState==='hidden',undefined,{timeout:3000});}
- catch(e){console.log('HARK_ACCUM_BACKGROUND_UNAVAILABLE '+JSON.stringify({hidden:await page.evaluate(()=>document.hidden),visibility:await page.evaluate(()=>document.visibilityState)}));throw Error('actual browser document-hidden state unavailable');}
+ catch(e){console.log('HARK_ACCUM_BACKGROUND_UNAVAILABLE '+JSON.stringify({hidden:await page.evaluate(()=>document.hidden),visibility:await page.evaluate(()=>document.visibilityState)}));const f=Error('hidden_unavailable');f.accumCode='hidden_unavailable';throw f;}
 }
 async function tap(page,mobile,p){
  if(mobile)await page.touchscreen.tap(p[0],p[1]);else await page.mouse.click(p[0],p[1]);
 }
 async function checkNoShed(page,action){
- const before=await current(page),s0=await snapshot(page);assert(s0.level>=.99,'precondition full before negative gesture');
+ const before=await current(page),s0=await snapshot(page);must(s0.level>=.99,'negative_pre_full');
  const n=before.phases.filter(v=>v.phase==='shedding').length;
  await action();await sleep(page,850);
  const after=await current(page),s1=await snapshot(page);
- assert(s1&&s1.level>=.99&&after.phases.filter(v=>v.phase==='shedding').length===n,'control/drag/long press shed restricted snow');
+ must(s1&&s1.level>=.99&&after.phases.filter(v=>v.phase==='shedding').length===n,'negative_unwanted_shed');
 }
 async function negativeGestures(br,ctx,page,engine,mobile,p){
  const btn=page.locator('.dashboard-container .welcome-card .checkin-btn').first();
- assert(await btn.isVisible(),'real protected control required');
+ must(await btn.isVisible(),'protected_control_missing');
  await checkNoShed(page,async()=>{if(mobile)await btn.tap();else await btn.click();});
  // Let any legitimate toast/old festive burst complete naturally.
  await page.waitForFunction(()=>![...document.querySelectorAll('.toast')].some(e=>Number(getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0),undefined,{timeout:10000});
@@ -134,7 +134,7 @@ async function negativeGestures(br,ctx,page,engine,mobile,p){
  return 'trusted-mouse';
 }
 async function offscreen(page){
- const before=await snapshot(page);assert(before&&before.level<.8,'offscreen before accumulated fully');
+ const before=await snapshot(page);must(before&&before.level<.8,'offscreen_precondition');
  const spacer=await page.evaluateHandle(()=>{const x=document.createElement('div');x.style.cssText='height:2000px;pointer-events:none';x.setAttribute('aria-hidden','true');document.body.append(x);return x;});
  try{
   const old=await page.evaluate(()=>Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop));
@@ -143,11 +143,11 @@ async function offscreen(page){
   const a=await snapshot(page),events1=await current(page);
   await sleep(page,1700);
   const b=await snapshot(page),events2=await current(page);
-  assert(a&&b&&a.paused==='true'&&b.paused==='true'&&Math.abs(a.level-b.level)<=.007,'offscreen actual paused level');
+  must(a&&b&&a.paused==='true'&&b.paused==='true'&&Math.abs(a.level-b.level)<=.007,'offscreen_pause');
   await page.mouse.wheel(0,-1800);
   await page.waitForFunction(s=>{const el=document.querySelector(s);if(!el)return false;const r=el.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight;},S,{timeout:5000});
   await page.waitForFunction(({s,k})=>(()=>{const u=document.querySelector(s+' .snowcap-upper');return u&&(new DOMMatrixReadOnly(getComputedStyle(u).transform).m22*5.2-1.4)/3.8>k+.015})(),{s:S,k:b.level},{timeout:3500});
-  assert(await page.evaluate(old=>Math.abs(Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop)-old)<=2,old),'native scroll returned');
+  must(await page.evaluate(old=>Math.abs(Math.max(window.scrollY,document.body.scrollTop,document.documentElement.scrollTop)-old)<=2,old),'scroll_return');
   return {before:before.level,pausedA:a.level,pausedB:b.level,after:(await snapshot(page)).level,actualOffscreen:true};
  } finally {await spacer.evaluate(e=>e.remove());}
 }
@@ -157,9 +157,9 @@ async function background(ctx,page){
   await other.goto('about:blank');
   await awaitActualHidden(page,other);
   await page.waitForFunction(s=>document.querySelector(s)?.getAttribute('data-snow-paused')==='true',S,{timeout:3000});
-  const a=await snapshot(page);assert(a&&a.hidden&&a.paused==='true');
+  const a=await snapshot(page);must(a&&a.hidden&&a.paused==='true','hidden_precondition');
   await sleep(page,1700);
-  const b=await snapshot(page);assert(b&&b.hidden&&b.paused==='true'&&Math.abs(a.level-b.level)<=.007,'actual hidden accumulation pause');
+  const b=await snapshot(page);must(b&&b.hidden&&b.paused==='true'&&Math.abs(a.level-b.level)<=.007,'hidden_pause');
   await page.bringToFront();
   await page.waitForFunction(()=>!document.hidden&&document.visibilityState==='visible',undefined,{timeout:3000});
   await page.waitForFunction(({s,k})=>(()=>{const u=document.querySelector(s+' .snowcap-upper');return u&&(new DOMMatrixReadOnly(getComputedStyle(u).transform).m22*5.2-1.4)/3.8>k+.015})(),{s:S,k:b.level},{timeout:3500});
@@ -167,35 +167,35 @@ async function background(ctx,page){
  }finally{await other.close();await page.bringToFront();}
 }
 async function themeRoundtrip(page,theme){
- const before=await snapshot(page);assert(before&&before.level<.8,'theme transition before full');
- const toggle=page.locator('.static-layout .theme-toggle');assert(await toggle.isVisible(),'theme control required');
+ const before=await snapshot(page);must(before&&before.level<.8,'theme_precondition');
+ const toggle=page.locator('.static-layout .theme-toggle');must(await toggle.isVisible(),'theme_control_missing');
  for(const expectDark of [theme!=='dark',theme==='dark']){
   await toggle.click();
   await page.waitForFunction(v=>document.documentElement.classList.contains('dark-theme')===v&&!document.body.classList.contains('theme-switching'),expectDark,{timeout:7000});
   await page.locator(S).waitFor({state:'visible'});
   const q=await snapshot(page);checkPaint(q);
-  assert(q.level>=before.level-.025,'theme transition reset snow accumulation');
+  must(q.level>=before.level-.025,'theme_reset');
  }
  return {before:before.level,after:(await snapshot(page)).level,roundtrip:true};
 }
 async function routeIsolation(page){
- await page.evaluate(()=>{location.hash='#/shop';});
- await page.waitForURL(/#\/shop/);
+ await page.evaluate(()=>{location.hash='#/docs';});
+ await page.waitForURL(/#\/docs/);
  await page.locator(S).waitFor({state:'detached',timeout:8000});
  await page.evaluate(()=>{location.hash='#/dashboard';});
  await page.waitForURL(/#\/dashboard/);
  await page.locator(S).waitFor({state:'visible',timeout:10000});
- const q=await snapshot(page);checkPaint(q);assert(q.level<=.02&&q.phase==='static','route remount reduced thin');
+ const q=await snapshot(page);checkPaint(q);must(q.level<=.02&&q.phase==='static','route_remount_static');
  return true;
 }
 async function reduced(page,mobile,p){
  await page.emulateMedia({reducedMotion:'reduce'});
  await page.waitForFunction(s=>document.querySelector(s)?.getAttribute('data-snow-phase')==='static',S,{timeout:3000});
- const a=await snapshot(page);checkPaint(a);assert(Math.abs(a.thickness-1.4)<=.03,'reduced static thin');
+ const a=await snapshot(page);checkPaint(a);must(Math.abs(a.thickness-1.4)<=.03,'reduced_static_thin');
  const n=(await current(page)).phases.filter(v=>v.phase==='shedding').length;
- const actual=await tapPoint(page);assert(actual,'reduced thin painted hit required');
+ const actual=await tapPoint(page);must(actual,'reduced_hit_missing');
  await sleep(page,1200);await tap(page,mobile,actual);await sleep(page,850);
- const b=await snapshot(page);checkPaint(b);assert(b.phase==='static'&&Math.abs(a.level-b.level)<=.007&&pathSignature(a)===pathSignature(b)&&(await current(page)).phases.filter(v=>v.phase==='shedding').length===n,'reduced static no shedding');
+ const b=await snapshot(page);checkPaint(b);must(b.phase==='static'&&Math.abs(a.level-b.level)<=.007&&pathSignature(a)===pathSignature(b)&&(await current(page)).phases.filter(v=>v.phase==='shedding').length===n,'reduced_unwanted_shed');
  return {initial:a.level,final:b.level,static:true};
 }
 async function run(br,base,engine,open,winterDiag){
@@ -209,23 +209,23 @@ async function run(br,base,engine,open,winterDiag){
    const init=await snapshot(page);checkPaint(init);
    const c=init.card,x=Math.ceil(c[0]+c[2]*.40),endX=Math.floor(c[0]+c[2]*.60),y=Math.floor(c[1]-8);
    const clip={x,y,width:endX-x,height:15};
-   assert(clip.width>=40&&clip.height===15&&clip.x>=0&&clip.y>=0);
+   must(clip.width>=40&&clip.height===15&&clip.x>=0&&clip.y>=0,'clip_geometry');
    const take=async phase=>await page.screenshot({path:path.join(process.env.HARK_ACCUM_CAPTURE,engine+'-'+width+'-'+theme+'-'+phase+'.png'),clip,animations:'allow'});
    await take('initial');
-   step='initial';const z0=await current(page);assert(z0.mount.level<=.05,'must see actual thin initial mount');
+   step='initial';const z0=await current(page);must(z0.mount.level<=.05,'thin_mount');
    step='middle';await page.waitForFunction(s=>{const u=document.querySelector(s+' .snowcap-upper');return u&&new DOMMatrixReadOnly(getComputedStyle(u).transform).m22*5.2>=3.10},S,{timeout:18000});
    const middle=await snapshot(page);checkPaint(middle);layout(init,middle);
-   assert(middle.thickness<=3.35&&middle.alpha>=.60&&middle.alpha<=.70,'actual middle thickness/alpha');
+   must(middle.thickness<=3.35&&middle.alpha>=.60&&middle.alpha<=.70,'middle_shape');
    await take('middle');
    step='full';await waitStableFull(page);const full=await snapshot(page);checkPaint(full);layout(init,full);
-   assert(Math.abs(full.thickness-5.2)<=.04&&Math.abs(full.alpha-.78)<=.025,'actual full thickness/alpha');
+   must(Math.abs(full.thickness-5.2)<=.04&&Math.abs(full.alpha-.78)<=.025,'full_shape');
    await take('full');
    const z1=await current(page),first=z1.phases.find(v=>v.phase==='full');
-   assert(first,'real DOM full phase missing');
+   must(first,'full_phase_missing');
    const grow=first.time-z0.mount.time;
-   assert(grow>=20000&&grow<=30000,'real accumulation wall clock outside 20–30s');
-   assert(pathSignature(init)!==pathSignature(full)&&height(full)>height(init)+1,'real painted path did not thicken');
-   step='hit';const point=await tapPoint(page);assert(point,'no real painted snow hit point');
+   must(grow>=20000&&grow<=30000,'grow_wall_time');
+   must(pathSignature(init)!==pathSignature(full)&&height(full)>height(init)+1,'paint_not_thickened');
+   step='hit';const point=await tapPoint(page);must(point,'snow_hit_missing');
    step='negative';const negative=await negativeGestures(br,ctx,page,engine,mobile,point);
    const full2=await snapshot(page);checkPaint(full2);layout(full,full2);
    step='tap';const before=await current(page),phaseCount=before.phases.length,inputCount=before.inputs.length;
@@ -235,11 +235,11 @@ async function run(br,base,engine,open,winterDiag){
    const after=await current(page),phases=after.phases.slice(phaseCount),start=phases.find(v=>v.phase==='shedding'),end=phases.find(v=>v.phase==='rest');
    const up=after.inputs.slice(inputCount).find(v=>v.kind==='pointerup'&&v.trusted);
    const down=after.inputs.slice(inputCount).find(v=>v.kind==='pointerdown'&&v.trusted);
-   assert(down&&up&&down.ptype===(mobile?'touch':'mouse')&&up.ptype===down.ptype,'actual trusted input');
+   must(down&&up&&down.ptype===(mobile?'touch':'mouse')&&up.ptype===down.ptype,'trusted_pointer_missing');
    step='shed';const response=start.time-up.time,shed=end.time-start.time;
-   assert(response>=0&&response<=100&&shed>=170&&shed<=270,'native tap response/220ms shed window');
+   must(response>=0&&response<=100&&shed>=170&&shed<=270,'shed_timing');
    const thin=await snapshot(page);checkPaint(thin);layout(full,thin);
-   assert(Math.abs(thin.thickness-1.4)<=.08&&Math.abs(thin.alpha-.48)<=.04&&height(full)>height(thin)+1&&pathSignature(full)!==pathSignature(thin),'painted layer did not return to thin');
+   must(Math.abs(thin.thickness-1.4)<=.08&&Math.abs(thin.alpha-.48)<=.04&&height(full)>height(thin)+1&&pathSignature(full)!==pathSignature(thin),'thin_no_return');
    await take('thin');
    step='regrowth';await page.waitForFunction(({s,k})=>(()=>{const u=document.querySelector(s+' .snowcap-upper');return u&&(new DOMMatrixReadOnly(getComputedStyle(u).transform).m22*5.2-1.4)/3.8>k+.015})(),{s:S,k:thin.level},{timeout:3500});
    const growing=await snapshot(page);checkPaint(growing);layout(full,growing);
@@ -251,7 +251,8 @@ async function run(br,base,engine,open,winterDiag){
    console.log('HARK_ACCUM_NATIVE '+JSON.stringify({engine,width,theme,grow_ms:grow,response_ms:response,shed_ms:shed,initialLevel:init.level,fullLevel:full.level,thinLevel:thin.level,regrowthLevel:growing.level,initialThickness:init.thickness,middleThickness:middle.thickness,fullThickness:full.thickness,thinThickness:thin.thickness,initialAlpha:init.alpha,middleAlpha:middle.alpha,fullAlpha:full.alpha,thinAlpha:thin.alpha,initialHeight:height(init),fullHeight:height(full),thinHeight:height(thin),clip,negative,offscreen:off,background:bg,themeProof,route,reduced:red,layoutSame:true,realTrusted:true}));
   }catch(e){
    const q=await snapshot(page).catch(()=>null), z=await current(page).catch(()=>null);
-   const f={engine,width,theme,step,exception:['Error','TimeoutError','AssertionError','TypeError','ReferenceError'].includes(e?.name)?e.name:'other',phase:q?.phase??null,level:q?.level??null,thickness:q?.thickness??null,alpha:q?.alpha??null,paused:q?.paused??null,visible:q?.vis??null,phases:(z?.phases??[]).slice(-8),inputs:(z?.inputs??[]).slice(-4)};
+   const code=typeof e?.accumCode==='string'&&/^[a-z0-9_]{1,50}$/.test(e.accumCode)?e.accumCode:e?.name==='TimeoutError'?step+'_deadline':'unknown_exception';
+   const f={engine,width,theme,step,code,exception:['Error','TimeoutError','AssertionError','TypeError','ReferenceError'].includes(e?.name)?e.name:'other',phase:q?.phase??null,level:q?.level??null,thickness:q?.thickness??null,alpha:q?.alpha??null,paused:q?.paused??null,visible:q?.vis??null,phases:(z?.phases??[]).slice(-8),inputs:(z?.inputs??[]).slice(-4)};
    console.log('HARK_ACCUM_FAIL '+JSON.stringify(f));throw e;
   }finally{await ctx.close();}
  }
