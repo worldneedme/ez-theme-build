@@ -18,11 +18,11 @@ def git(*args):
 def main():
     raw=os.environ["DIRECT_INPUT"];check(0<len(raw.encode())<=8192)
     d=json.loads(raw,object_pairs_hook=unique)
-    exact(d,"source_repository candidate_source prior_source proof_ref historical_ref previous_source deployment index_sha1 index_sha256 prior_manifest prior_index prior_wire pins")
+    exact(d,"source_repository candidate_source candidate_parent prior_source proof_ref historical_ref previous_source deployment index_sha1 index_sha256 prior_manifest prior_index prior_wire pins")
     check(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",d["source_repository"]) is not None)
     check(d["source_repository"] != os.environ["GITHUB_REPOSITORY"])
     check(d["source_repository"].split("/")[0]==os.environ["GITHUB_REPOSITORY_OWNER"])
-    for k in ("candidate_source","prior_source","proof_ref","historical_ref","previous_source","index_sha1"):sha(d[k],40)
+    for k in ("candidate_source","candidate_parent","prior_source","proof_ref","historical_ref","previous_source","index_sha1"):sha(d[k],40)
     for k in ("index_sha256","prior_manifest","prior_index","prior_wire"):sha(d[k],64)
     check(re.fullmatch(r"dpl_[A-Za-z0-9]+",d["deployment"]) is not None)
     exact(d["pins"],"topbar_doc guide date")
@@ -32,14 +32,14 @@ def main():
         check(isinstance(v,str) and "\n" not in v and "\r" not in v and "%" not in v)
         print("::add-mask::"+v,flush=True)
     check(os.environ["RUNNER_ENVIRONMENT"]=="github-hosted" and os.environ["GITHUB_ACTIONS"]=="true")
-    check(os.environ["GITHUB_RUN_ATTEMPT"]=="1" and os.environ["GITHUB_RUN_NUMBER"]=="1" and os.environ["GITHUB_EVENT_NAME"]=="push")
-    check(os.environ["GITHUB_REF"]=="refs/heads/ci/ez-demo-live-topbar-doc-20261228-r1")
+    check(os.environ["GITHUB_RUN_ATTEMPT"]=="1" and re.fullmatch(r"[1-9][0-9]*",os.environ["GITHUB_RUN_ID"]) and os.environ["GITHUB_EVENT_NAME"]=="push")
+    check(os.environ["GITHUB_REF"]=="refs/heads/ci/ez-demo-live-topbar-doc-20261228-geometry-r3")
     check(os.environ["GITHUB_ACTOR"]==os.environ["GITHUB_REPOSITORY_OWNER"] and os.environ["GITHUB_TRIGGERING_ACTOR"]==os.environ["GITHUB_ACTOR"])
     ev=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     p=d["pins"]["topbar_doc"];check(ev["before"]==p["control"] and ev["after"]==p["trigger"] and ev["forced"] is False and ev["created"] is False and ev["deleted"] is False)
     check(os.environ["GITHUB_SHA"]==p["trigger"] and git("rev-parse","HEAD")==p["trigger"])
     check(git("show","-s","--format=%P","HEAD")==p["control"])
-    marker="ci/ez-demo-live-topbar-doc-20261228-r1.request"
+    marker="ci/ez-demo-live-topbar-doc-20261228-geometry-r3.request"
     check(git("diff","--name-status","--no-renames",p["control"],p["trigger"])=="A\t"+marker)
     path=Path(os.environ["GITHUB_WORKSPACE"])/"control"/marker
     check(path.is_file() and not path.is_symlink() and path.read_bytes()==b"operation=one-shot-live-topbar-doc\n")
