@@ -1,0 +1,135 @@
+name: Exact staged B vs local C strict welcome fill trial
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-fill-ab-20261228-r1]
+    paths: [ci/ez-demo-direct-geometry-fill-ab-20261228-r1.request]
+permissions: {}
+jobs:
+  b1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: B
+      arm: b1
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  b2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: B
+      arm: b2
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c1:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: C
+      arm: c1
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  c2:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: C
+      arm: c2
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  cwr:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: C
+      arm: cwr
+      engine: webkit
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  ccn:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: C
+      arm: ccn
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  ccr:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: C
+      arm: ccr
+      engine: chromium
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  vch:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: visual
+      arm: vch
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  vwk:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-fill-ab-r1-worker.yml
+    with:
+      role: visual
+      arm: vwk
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_FILL_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_FILL_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [b1, b2, c1, c2, cwr, ccn, ccr, vch, vwk]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Require exact B observations, all five strict C arms and both visual proofs
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          assert set(q)=={'b1','b2','c1','c2','cwr','ccn','ccr','vch','vwk'}
+          assert all(v['result']=='success' for v in q.values())
+          assert all(q[k]['outputs'].get('observation')=='complete' for k in ('b1','b2','c1','c2','cwr','ccn','ccr'))
+          assert all(q[k]['outputs'].get('strict_result') in ('pass','fail') for k in ('b1','b2'))
+          assert all(q[k]['outputs'].get('strict_result')=='pass' for k in ('c1','c2','cwr','ccn','ccr'))
+          assert all(q[k]['outputs'].get('visual_result')=='pass' for k in ('vch','vwk'))
+          print('EZ_FILL_VERDICT pass B_observations=2 C_strict=5 C_WK_normal=2 visual_engines=2 original_gate=1 local_only=1 old_reruns=0 production=0 release_eligible=0')
+          PY
