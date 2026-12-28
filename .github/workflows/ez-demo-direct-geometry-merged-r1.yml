@@ -1,0 +1,115 @@
+name: Exact merged fixed DEMO strict native geometry eight arms
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-merged-20261228-r1]
+    paths: [ci/ez-demo-direct-geometry-merged-20261228-r1.request]
+permissions: {}
+jobs:
+  old_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: old
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_chromium_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: old
+      engine: chromium
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_webkit_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_chromium_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_chromium_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: candidate
+      engine: chromium
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_webkit_normal:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  candidate_webkit_cold_reduced:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-merged-r1-worker.yml
+    with:
+      lane: candidate
+      engine: webkit
+      mode: cold-reduced
+    secrets:
+      EZ_DEMO_GEOMETRY_MERGED_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_MERGED_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [old_chromium_normal, old_chromium_cold_reduced, old_webkit_normal, old_webkit_cold_reduced, candidate_chromium_normal, candidate_chromium_cold_reduced, candidate_webkit_normal, candidate_webkit_cold_reduced]
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Require all eight exact gates and old defect reproduction
+        run: |
+          python3 - <<'PY'
+          import json,os
+          q=json.loads(os.environ['NEEDS_JSON'])
+          names={f'{l}_{e}_{m}' for l in ('old','candidate') for e in ('chromium','webkit') for m in ('normal','cold_reduced')}
+          assert set(q)==names
+          assert all(v['result']=='success' for v in q.values())
+          old={k:v['outputs'].get('old_outcome') for k,v in q.items() if k.startswith('old_')}
+          assert len(old)==4 and any(v=='reproduced' for v in old.values())
+          assert all(v in ('reproduced','not_reproduced','transient_stale_recovered') if k=='old_chromium_normal' else v=='reproduced' for k,v in old.items())
+          print('EZ_MERGED_GEOMETRY_VERDICT pass candidate_strict=4 old_controls=4 native_same_wire=1 live_index_exact=1 deployment_change=0 production=0 release_eligible=0')
+          PY
