@@ -34,13 +34,15 @@ jobs:
                   d[k]=v
               return d
           x=json.loads(os.environ['SCOPE'],object_pairs_hook=unique)
-          fields={'mode','source_repository','candidate_source','candidate_parent','historical_ref','baseline_deployment','candidate_deployment','baseline_index_sha1','baseline_index_sha256','candidate_index_sha1','candidate_index_sha256','candidate_wire','control','trigger'}
+          fields={'mode','source_repository','candidate_source','candidate_parent','historical_ref','baseline_deployment','candidate_deployment','baseline_index_sha1','baseline_index_sha256','project_name','project','team','alias','control','trigger'}
           assert set(x)==fields and x['mode'] in {'preflight','postflight'}
           assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',x['source_repository'])
-          for k in {'candidate_source','candidate_parent','historical_ref','baseline_index_sha1','candidate_index_sha1','control','trigger'}: assert re.fullmatch('[0-9a-f]{40}',x[k])
-          for k in {'baseline_index_sha256','candidate_index_sha256','candidate_wire'}: assert re.fullmatch('[0-9a-f]{64}',x[k])
+          for k in {'candidate_source','candidate_parent','historical_ref','baseline_index_sha1','control','trigger'}: assert re.fullmatch('[0-9a-f]{40}',x[k])
+          assert re.fullmatch('[0-9a-f]{64}',x['baseline_index_sha256'])
           for k in {'baseline_deployment','candidate_deployment'}: assert re.fullmatch(r'dpl_[A-Za-z0-9]{12,80}',x[k])
-          assert x['baseline_deployment']!=x['candidate_deployment'] and x['baseline_index_sha256']!=x['candidate_index_sha256'] and x['candidate_source']!=x['candidate_parent']
+          assert x['baseline_deployment']!=x['candidate_deployment'] and x['candidate_source']!=x['candidate_parent']
+          assert x['project_name']+'.vercel.app'==x['alias']=='ez1105-hark-demo.vercel.app'
+          assert re.fullmatch(r'prj_[A-Za-z0-9]+',x['project']) and re.fullmatch(r'team_[A-Za-z0-9]+',x['team'])
           for k in fields-{'mode'}: print('::add-mask::'+x[k])
           assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_RUN_NUMBER']==('1' if x['mode']=='preflight' else '2')
           assert os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-tilt-20261228-r1-'+x['mode'] and os.environ['GITHUB_SHA']==x['trigger']
@@ -80,6 +82,10 @@ jobs:
           marker="ci/ez-demo-live-tilt-20261228-r1-$TILT_MODE.request"
           [[ "$(git diff --name-status HEAD^ HEAD)" == $'A\t'"$marker" ]]
           cmp -s "$marker" <(printf 'run\n')
+      - name: Read exact stage metadata and fixed alias only
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/ez-demo-live-tilt-stage-meta.py before
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         if: ${{ matrix.side == 'candidate' && endsWith(github.ref, '-preflight') }}
         with:
@@ -122,6 +128,10 @@ jobs:
             exit 1
           fi
           echo 'EZ_TILT_NATIVE result=pass normal=10 reduced=4 synthetic_API_fixture=1 physical_phone=0'
+      - name: Recheck exact alias and unchanged stage metadata after browser
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 v2-control/ci/ez-demo-live-tilt-stage-meta.py after
       - name: Isolated private evidence checkout only after strict success
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
