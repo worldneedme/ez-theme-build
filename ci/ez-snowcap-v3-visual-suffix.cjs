@@ -119,7 +119,22 @@ function full(v){return v.phase==='full'&&v.thickness>=5&&v.thickness<=5.4}
     assert(passive);
     await p.evaluate(()=>{window.__ezSnowcapVisualTrusted=false;window.addEventListener('pointerdown',e=>{window.__ezSnowcapVisualTrusted=e.isTrusted},{once:true,capture:true,passive:true})});
     clickMs=Math.round(performance.now()-start);
-    if(mobile)await p.touchscreen.tap(x,y);else await p.mouse.click(x,y);
+    // Capture the short real transition while native input is pending. A
+    // WebKit touch may resolve after click/fallback; never delay recording
+    // until its Promise finishes or synthesise a transition frame.
+    let inputDone=false,inputError=null;
+    const input=(mobile?p.touchscreen.tap(x,y):p.mouse.click(x,y))
+      .then(()=>{inputDone=true},e=>{inputError=e;inputDone=true});
+    const burstStart=performance.now();
+    while(!inputDone||performance.now()-burstStart<650){
+     assert(performance.now()-burstStart<5000&&rows.length<620);
+     const frameStart=performance.now(),j=rows.length;
+     state=await capState(p);state=await recFrame(p,clip,rows,start,state);
+     if(shedIndex===null&&(rows[j].phase==='shedding'||rows[j].afterPhase==='shedding'))shedIndex=j;
+     if(restIndex===null&&['rest','thin','growing'].includes(rows[j].phase)&&rows[j].thickness<=1.75)restIndex=j;
+     const delay=Math.max(0,65-(performance.now()-frameStart));if(delay)await new Promise(r=>setTimeout(r,delay));
+    }
+    await input;if(inputError)throw inputError;
     assert(await p.evaluate(()=>window.__ezSnowcapVisualTrusted===true));
     state=await capState(p);
     continue;
