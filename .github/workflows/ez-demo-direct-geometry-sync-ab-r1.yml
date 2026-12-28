@@ -89,21 +89,36 @@ jobs:
       EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
       SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  old_wk:
+    permissions: {contents: read}
+    uses: ./.github/workflows/ez-demo-direct-geometry-sync-ab-r1-old-worker.yml
+    with:
+      lane: old
+      engine: webkit
+      mode: normal
+    secrets:
+      EZ_DEMO_GEOMETRY_SYNC_AB_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SYNC_AB_JSON }}
+      SOURCE_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
   verdict:
     if: always()
     runs-on: ubuntu-24.04
-    needs: [a1, a2, b1, b2, bwr, bcn, bcr]
+    needs: [a1, a2, b1, b2, bwr, bcn, bcr, old_wk]
     env:
       NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
-      - name: Require both A observations and all five strict local B arms
+      - name: Require local A/B trial and independent original old WK control
         run: |
           python3 - <<'PY'
           import json,os
           q=json.loads(os.environ['NEEDS_JSON'])
-          assert set(q)=={'a1','a2','b1','b2','bwr','bcn','bcr'}
+          assert set(q)=={'a1','a2','b1','b2','bwr','bcn','bcr','old_wk'}
+          old=q.pop('old_wk')
           assert all(v['result']=='success' and v['outputs'].get('observation')=='complete' for v in q.values())
           assert all(q[k]['outputs'].get('strict_result') in ('pass','fail') for k in ('a1','a2'))
           assert all(q[k]['outputs'].get('strict_result')=='pass' for k in ('b1','b2','bwr','bcn','bcr'))
-          print('EZ_SYNC_AB_VERDICT pass A_observations=2 B_strict=5 B_WK_normal=2 original_gate=1 local_only=1 deployment_change=0 production=0 release_eligible=0')
+          print('EZ_SYNC_AB_B_RESULT pass A_observations=2 B_strict=5 B_WK_normal=2 local_only=1 release_eligible=0')
+          outcome=old['outputs'].get('old_outcome')
+          assert old['result']=='success' and outcome in ('reproduced','not_reproduced')
+          print('EZ_SYNC_AB_VERDICT pass A_observations=2 B_strict=5 B_WK_normal=2 old_WK_native_outcome='+outcome+' original_gate=1 deployment_change=0 production=0 release_eligible=0')
           PY
