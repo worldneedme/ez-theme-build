@@ -1,0 +1,124 @@
+name: Exact B4-B5 counterbalanced WK cold geometry diagnostic only
+on:
+  push:
+    branches: [ci/ez-demo-direct-geometry-snowcap-v3-b45-paired-20261229-r1]
+    paths: [ci/ez-demo-direct-geometry-snowcap-v3-b45-paired-20261229-r1.request]
+permissions: {}
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, cold-reduced]
+        order: [ab, ba]
+    permissions: {contents: read}
+    env:
+      PAIR_MODE: ${{ matrix.mode }}
+      PAIR_ORDER: ${{ matrix.order }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact marker only one shot
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON }}
+          APPROVED_CONTROL: ${{ vars.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_APPROVED_CONTROL }}
+          APPROVED_TRIGGER: ${{ vars.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_APPROVED_TRIGGER }}
+        run: python3 -I -B control/ci/ez-b45-paired-control.py admit
+      - name: Token-only exact readback of both protected stages and unchanged fixed alias
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-b45-paired-control.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab5c09d7b85709d64a33d937cdacc6100909954f
+          path: pair-b/runtime
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify inherited public runtime before private checkout
+        run: |
+          set -euo pipefail
+          [[ "$(git -C pair-b/runtime rev-parse HEAD)" == ab5c09d7b85709d64a33d937cdacc6100909954f ]]
+          [[ -z "$(git -C pair-b/runtime status --porcelain)" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).geometry_old_dist }}
+          path: pair-b/runtime/.geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).proof_ref }}
+          path: pair-b/runtime/.geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).historical_ref }}
+          path: pair-b/runtime/.ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_GEOMETRY_SNOWCAP_V3_B45_PAIRED_R1_JSON).candidate_source }}
+          path: pair-b/runtime/.ez-period-candidate
+          fetch-depth: 32
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Verify both source candidates and compile both before paired measurement, token-free
+        run: python3 -I -B control/ci/ez-b45-paired-control.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Counterbalanced fresh native cold and controlled geometry, diagnostic only
+        id: native
+        run: python3 -I -B control/ci/ez-b45-paired-control.py native
+      - name: Token-only final exact deployment readback
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-b45-paired-control.py remote
+      - name: Remove all runner-only bytes on every outcome
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/pair-a" "$GITHUB_WORKSPACE/pair-b" "$RUNNER_TEMP/ez-b45-pair-private"
+          printf 'EZ_B45_PAIR_CLEANUP no_values=1 production=0\n'
+  diagnostic_verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [pair]
+    env:
+      PAIR_RESULT: ${{ needs.pair.result }}
+    steps:
+      - run: |
+          if [[ "$PAIR_RESULT" == success ]]; then
+            printf 'EZ_B45_PAIR_VERDICT complete=1 expected_pairs=4 expected_product_samples=8 strict_gate_vote=0 diagnostic_only=1 release_eligible=0 production=0\n'
+          else
+            printf 'EZ_B45_PAIR_VERDICT complete=0 strict_gate_vote=0 diagnostic_only=1 release_eligible=0 production=0\n'
+            exit 1
+          fi
