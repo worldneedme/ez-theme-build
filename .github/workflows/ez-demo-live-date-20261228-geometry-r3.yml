@@ -1,0 +1,110 @@
+name: Fixed live calendar R1
+on:
+  push:
+    branches: ['ci/ez-demo-live-date-20261228-geometry-r3']
+    paths: ['ci/ez-demo-live-date-20261228-geometry-r3.request']
+permissions: {}
+jobs:
+  date:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: date-control, fetch-depth: 2, persist-credentials: false}
+      - name: Verify exact one-shot marker and mask private scope
+        env:
+          EZ_DEMO_LIVE_GEOMETRY_JSON: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+          BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python3 date-control/ci/ez-demo-live-date-r1.py guard
+      - name: Read-only unique actual workflow run identity before private read
+        env:
+          RUN_SCOPE: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B date-control/ci/ez-demo-live-native-run-admission.py date
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ef31008d95b47add8c5a323650b12943cda3758b
+          path: v2-control
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Read only exact proof fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).proof_ref }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          path: v2-proof
+          fetch-depth: 1
+          lfs: false
+          submodules: false
+      - name: Read only exact historical fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).historical_ref }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          path: v2-historic
+          fetch-depth: 1
+          lfs: false
+          submodules: false
+      - name: Read private candidate source for exact geometry-only ancestry
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).candidate_source }}
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          path: .geometry-source
+          fetch-depth: 16
+          lfs: false
+          submodules: false
+      - name: Verify exact geometry-only private ancestry
+        env:
+          SOURCE_GUARD_SCOPE: ${{ secrets.EZ_DEMO_LIVE_GEOMETRY_JSON }}
+        run: python3 -I -B date-control/ci/ez-demo-live-geometry-source-guard.py .geometry-source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Native date and landing gates at fixed live URL
+        env:
+          HARK_MORE_ENGINE: ${{ matrix.engine }}
+        run: bash date-control/ci/ez-demo-live-date-r1.sh
+      - name: Remove all read-only fixture trees and private raw logs
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/.geometry-source" "$GITHUB_WORKSPACE/v2-proof" "$GITHUB_WORKSPACE/v2-historic" "$RUNNER_TEMP/v2-online-harness" "$RUNNER_TEMP/date-private.log"
+      - name: Checkout private destination only after all native gates pass
+        if: success()
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_LIVE_GEOMETRY_JSON).source_repository }}
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          path: evidence-private
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+      - name: Export sanitized screenshots create-only to private evidence branch
+        if: success()
+        env:
+          HARK_MORE_ENGINE: ${{ matrix.engine }}
+        run: bash date-control/ci/ez-demo-live-date-export-r1.sh
+      - name: Cleanup all transient evidence and scope
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/date-live-private.json" "$RUNNER_TEMP/hark-date-live-chromium" "$RUNNER_TEMP/hark-date-live-webkit" "$GITHUB_WORKSPACE/evidence-private"

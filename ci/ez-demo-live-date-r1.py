@@ -16,18 +16,18 @@ def mask(v):
 def guard():
     raw=os.environ['EZ_DEMO_LIVE_JSON']; s=json.loads(raw)
     mask(s)
-    assert set(s)=={'source_repository','candidate_source','prior_source','proof_ref','historical_ref','previous_source','deployment','index_sha1','index_sha256','prior_manifest','prior_index','prior_wire','pins'}
+    assert set(s)=={'source_repository','candidate_source','candidate_parent','prior_source','proof_ref','historical_ref','previous_source','deployment','index_sha1','index_sha256','prior_manifest','prior_index','prior_wire','pins'}
     assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',s['source_repository'])
-    for k in ('candidate_source','prior_source','proof_ref','historical_ref','previous_source','index_sha1'): assert sha(s[k])
+    for k in ('candidate_source','candidate_parent','prior_source','proof_ref','historical_ref','previous_source','index_sha1'): assert sha(s[k])
     assert sha(s['index_sha256'],64) and re.fullmatch('dpl_[A-Za-z0-9]+',s['deployment'])
     assert set(s['pins'])=={'topbar_doc','guide','date'}
     for p in s['pins'].values(): assert set(p)=={'control','trigger'} and all(sha(v) for v in p.values())
-    assert os.environ['EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-date-20261228-r1'
-    assert os.environ['GITHUB_RUN_ATTEMPT']==os.environ['GITHUB_RUN_NUMBER']=='1'
+    assert os.environ['EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-demo-live-date-20261228-geometry-r3'
+    assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and re.fullmatch('[1-9][0-9]*',os.environ['GITHUB_RUN_ID'])
     assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
     p=s['pins']['date']; assert git('rev-parse','HEAD')==os.environ['GITHUB_SHA']==p['trigger']
     assert git('rev-parse','HEAD^')==os.environ['BEFORE']==p['control']
-    marker='ci/ez-demo-live-date-20261228-r1.request'
+    marker='ci/ez-demo-live-date-20261228-geometry-r3.request'
     assert git('diff','--name-status','HEAD^','HEAD')=='A\t'+marker
     assert (W/'date-control'/marker).read_bytes()==b'run\n'
     with scope.open('x') as f: os.fchmod(f.fileno(),0o600); json.dump(s,f)
