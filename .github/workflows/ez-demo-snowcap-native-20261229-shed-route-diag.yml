@@ -1,0 +1,116 @@
+name: Narrow native shed timeline and route remount diagnostic
+on:
+  push:
+    branches: [ci/ez-demo-snowcap-native-20261229-shed-route-diag]
+    paths: [ci/ez-demo-snowcap-native-20261229-shed-route-diag.request]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [candidate]
+        engine: [chromium, webkit]
+    env:
+      SEASON_LANE: ${{ matrix.lane }}
+      SEASON_ENGINE: ${{ matrix.engine }}
+      HARK_DOC_ENGINE: ${{ matrix.engine }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py admit
+      - name: Read exact protected candidate and fixed anchor map only
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).source_repository }}
+          ref: ${{ matrix.lane == 'old' && fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).previous_source || fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).candidate_source }}
+          path: source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable previous strict private screenshot evidence
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).source_repository }}
+          ref: ${{ matrix.engine == 'chromium' && fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).before_evidence_ch || fromJSON(secrets.EZ_DEMO_SNOWCAP_NATIVE_JSON).before_evidence_wk }}
+          path: before-evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile corrected exact private source and record local wire commitment
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Prepare only the approved candidate witness deltas
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py witness
+      - name: Setup pinned native environment
+        working-directory: control
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Isolated targeted native diagnostic; original target assertion retained
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py native
+      - name: Verify unchanged fixed alias and protected map after native gate
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-shed-route-diag.py remote
+      - name: Cleanup private input and logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/evidence" "$GITHUB_WORKSPACE/before-evidence" "$RUNNER_TEMP/ez-direct-private" "$RUNNER_TEMP/ez-direct-wire" "$RUNNER_TEMP/ez-season-native-proof" "$RUNNER_TEMP/ez-season-io" "$RUNNER_TEMP/ez-faq-playwright"
+          rm -f -- "$RUNNER_TEMP/ez-direct-input.json" "$RUNNER_TEMP/ez-season-native-input.json" "$RUNNER_TEMP/ez-season-native-remote.json" "$RUNNER_TEMP/ez-season-native.log" "$RUNNER_TEMP/ez-snowcap-native.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          for p in "$RUNNER_TEMP"/ez-a2-diagnostic-*.log; do [[ ! -e "$p" && ! -L "$p" ]] || rm -f -- "$p"; done
+          printf 'EZ_SEASON_CLEANUP no_values=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [native]
+    env:
+      NATIVE_RESULT: ${{ needs.native.result }}
+    steps:
+      - run: |
+          [[ "$NATIVE_RESULT" == success ]]
+          printf 'EZ_SNOWCAP_TARGET_DIAG complete arms=2 original_target_assertions=1 diagnostic_only=1 product_pass=0 local_candidate_bound=1 fixed_alias_unchanged=1 production=0\n'
