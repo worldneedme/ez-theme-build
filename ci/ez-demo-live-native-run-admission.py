@@ -8,8 +8,9 @@ def main():
  lane=sys.argv[1];req(lane in ('topbar-doc','date','guide'))
  pin={'topbar-doc':'topbar_doc','date':'date','guide':'guide'}[lane]
  x=json.loads(e['RUN_SCOPE']);p=x['pins'][pin];trigger=p['trigger'];control=p['control']
- branch='ci/ez-demo-live-'+lane+'-20261228-merged-r4';ref='refs/heads/'+branch
- path='.github/workflows/ez-demo-live-'+lane+'-20261228-merged-r4.yml';run_id=int(e['GITHUB_RUN_ID'])
+ suffix='-20261228-merged-r5' if lane=='date' else '-20261228-merged-r4'
+ branch='ci/ez-demo-live-'+lane+suffix;ref='refs/heads/'+branch
+ path='.github/workflows/ez-demo-live-'+lane+suffix+'.yml';run_id=int(e['GITHUB_RUN_ID'])
  req(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) and run_id>0)
  req(re.fullmatch('[a-f0-9]{40}',trigger) and re.fullmatch('[a-f0-9]{40}',control) and trigger!=control)
  req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger and e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
