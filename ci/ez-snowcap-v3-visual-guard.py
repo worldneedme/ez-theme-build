@@ -15,18 +15,18 @@ def main():
   elif k=='deployment':assert re.fullmatch('dpl_[A-Za-z0-9]+',v)
   print('::add-mask::'+v,flush=True)
  assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and re.fullmatch('[1-9][0-9]*',os.environ['GITHUB_RUN_NUMBER'])
- assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-snowcap-v3-fixed-visual-20261229-r2'
+ assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/ci/ez-snowcap-v3-fixed-visual-20261229-r3'
  assert os.environ['GITHUB_ACTOR']==os.environ['GITHUB_REPOSITORY_OWNER']==os.environ['GITHUB_TRIGGERING_ACTOR']
  ev=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
  assert ev['before']==s['control'] and ev['after']==s['trigger'] and not ev['created'] and not ev['forced'] and not ev['deleted']
  assert os.environ['GITHUB_SHA']==git('rev-parse','HEAD')==s['trigger'] and git('show','-s','--format=%P','HEAD')==s['control']
- m='ci/ez-snowcap-v3-fixed-visual-20261229-r2.request';assert git('diff','--name-status','--no-renames','HEAD^','HEAD')=='A\t'+m and Path(m).read_bytes()==b'run\n'
+ m='ci/ez-snowcap-v3-fixed-visual-20261229-r3.request';assert git('diff','--name-status','--no-renames','HEAD^','HEAD')=='A\t'+m and Path(m).read_bytes()==b'run\n'
  # GitHub can reuse a workflow run number allocator. Bind to authoritative run ID
  # and a single exact workflow/branch/head execution instead of assuming number 1.
  repo=os.environ['GITHUB_REPOSITORY'];assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo)
  rid=os.environ['GITHUB_RUN_ID'];assert re.fullmatch('[1-9][0-9]*',rid)
  branch=os.environ['GITHUB_REF'].removeprefix('refs/heads/')
- wf='.github/workflows/ez-snowcap-v3-fixed-visual-20261229-r2.yml'
+ wf='.github/workflows/ez-snowcap-v3-fixed-visual-20261229-r3.yml'
  class NoRedirect(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,*args,**kwargs):return None
  opener=urllib.request.build_opener(NoRedirect())

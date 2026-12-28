@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-w="$GITHUB_WORKSPACE";t="$RUNNER_TEMP";dst="$w/evidence-private";ref="evidence/ez-snowcap-v3-visual-r2-$GITHUB_RUN_ID-$LANE";log="$t/preview-export-private.log"
+w="$GITHUB_WORKSPACE";t="$RUNNER_TEMP";dst="$w/evidence-private";ref="evidence/ez-snowcap-v3-visual-r3-$GITHUB_RUN_ID-$LANE";log="$t/preview-export-private.log"
 [[ "$LANE" =~ ^(desktop|mobile390|mobile320)-(light|dark)$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$(git -C "$dst" rev-parse HEAD)" == "$PREVIEW_CANDIDATE_SOURCE" ]]
 run(){ "$@" >>"$log" 2>&1 || { echo 'EZ_SNOWCAP_V3_VISUAL_EXPORT rejected';exit 78;};}
 rc=0;git -C "$dst" ls-remote --exit-code --heads origin "refs/heads/$ref" >>"$log" 2>&1 || rc=$?;[[ "$rc" == 2 ]]
