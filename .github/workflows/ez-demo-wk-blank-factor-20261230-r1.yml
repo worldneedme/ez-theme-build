@@ -1,0 +1,46 @@
+name: WK blank-only balanced profile factor diagnostic
+on:
+  push:
+    branches: [ci/ez-demo-wk-blank-factor-20261230-r1]
+    paths: [ci/ez-demo-wk-blank-factor-20261230-r1.request]
+permissions: {}
+jobs:
+  blank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [ABDC, BCAD, CDBA, DACB]
+    permissions: {contents: read}
+    env:
+      WK_BLANK_ORDER: ${{ matrix.order }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Exact one-shot marker admission
+        env:
+          APPROVED_CONTROL: ${{ vars.EZ_DEMO_WK_BLANK_FACTOR_R1_APPROVED_CONTROL }}
+          APPROVED_TRIGGER: ${{ vars.EZ_DEMO_WK_BLANK_FACTOR_R1_APPROVED_TRIGGER }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_RUN_NUMBER" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/ci/ez-demo-wk-blank-factor-20261230-r1 && "$APPROVED_CONTROL" =~ ^[a-f0-9]{40}$ && "$APPROVED_TRIGGER" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$APPROVED_TRIGGER" ]]
+          cd control
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_TRIGGER" && "$(git show -s --format=%P HEAD)" == "$APPROVED_CONTROL" && -z "$(git status --porcelain)" ]]
+          f=ci/ez-demo-wk-blank-factor-20261230-r1.request
+          [[ "$(git diff --name-status --no-renames "$APPROVED_CONTROL" "$APPROVED_TRIGGER")" == "$(printf 'A\t%s' "$f")" ]]
+          [[ "$(sha256sum "$f"|cut -d' ' -f1)" == f4a338b92383cc58fe8ba83d22d2eae7e361f772e56948ba3d80896873e28d32 ]]
+          printf 'EZ_WK_BLANK_ADMITTED exact_marker=1 product_vote=0 strict_vote=0\n'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c9f07209709926cf7df9c73652a810dbd74a1751
+          path: reference
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Blank only all four retained same-browser contexts
+        run: bash control/ci/review/wk-blank-factor/run.sh
