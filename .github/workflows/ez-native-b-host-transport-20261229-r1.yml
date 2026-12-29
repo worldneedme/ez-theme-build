@@ -1,0 +1,37 @@
+name: Sterile ordinary native Chromium B host transport capability
+on:
+  push:
+    branches: [ci/ez-native-b-host-transport-20261229-r1]
+    paths: [ci/ez-native-b-host-transport-20261229-r1.request]
+permissions: {}
+jobs:
+  native_ch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: {contents: read, actions: read}
+    env:
+      HARK_DOC_ENGINE: chromium
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Exact single sterile admission and prior ring-red read-only proof
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_CH_STERILE_B_HOST_TRANSPORT_R1_JSON }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-native-b-host-transport-r1.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Native ordinary window sterile host capability only
+        run: bash control/ci/ez-native-b-host-transport-r1.sh
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [native_ch]
+    env:
+      NATIVE: ${{ needs.native_ch.result }}
+    steps:
+      - run: |
+          [[ "$NATIVE" == success ]]
+          printf 'EZ_STERILE_B_HOST_DIAGNOSTIC_COMPLETE no_B12_compile=1 no_product_vote=1 no_late_retry=1 production=0\n'
