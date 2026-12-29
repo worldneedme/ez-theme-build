@@ -1,0 +1,79 @@
+"""Original strict legacy gate, bound to a shared exact fresh build; no deployment."""
+import json,hashlib,os,re,shutil,subprocess,sys,time
+from pathlib import Path
+scope=b.P/'legacy-shop-extra.json';legacy=b.W/'shop-legacy-control';oldsource=b.W/'shop-old-source';fixture=b.W/'shop-old-fixture'
+def prepare():
+ z=n.read(scope);req(b.git(legacy,'rev-parse','HEAD')=='098e6ebd088dad73e368f82d7ce2ef2b0ce49fb2')
+ req(not b.git(legacy,'status','--porcelain') and b.git(legacy,'rev-parse','HEAD:ci/hark-shop-period-grid-run.cjs')=='cea033b8b4376183d37556796394cc40c3097047')
+ # Admit the same immutable old source and fixture as the original public worker.
+ template=(legacy/'ci/hark-shop-period-grid-build.sh').read_text()
+ req(re.search(r'"\$\(git -C "\$src" rev-parse HEAD\)" == ([a-f0-9]{40})',template).group(1)==z['shop_baseline_source'])
+ req(re.search(r'"\$\(git -C "\$historic" rev-parse HEAD\)" == ([a-f0-9]{40})',template).group(1)==z['shop_fixture_ref'])
+ req(re.search(r'"\$\(git hash-object "\$file"\)" = ([a-f0-9]{40})',template).group(1)==z['shop_baseline_blob'])
+ req(re.search(r"'%s  %s\\n' ([a-f0-9]{64})",template).group(1)==z['shop_fixture_sha256'])
+ for p,key in ((oldsource,'shop_baseline_source'),(fixture,'shop_fixture_ref')):
+  req(p.is_dir() and not p.is_symlink() and b.git(p,'rev-parse','HEAD')==z[key] and not b.git(p,'status','--porcelain'))
+  for args in (['--get','core.sshCommand'],['--get-regexp',r'^http\..*\.extraheader$']):
+   req(subprocess.run(['git','-C',str(p),'config','--local',*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==1)
+ req(b.git(oldsource,'rev-parse','HEAD:src/views/shop/Shop.vue')==z['shop_baseline_blob'] and b.git(oldsource,'hash-object','src/views/shop/Shop.vue')==z['shop_baseline_blob'])
+ f=fixture/'harness/notice-fixture.readonly';req(f.is_file() and not f.is_symlink() and b.h(f.read_bytes())==z['shop_fixture_sha256'])
+ target=b.P/'legacy-shop-notice-fixture';req(not target.exists());target.write_bytes(f.read_bytes());target.chmod(0o600)
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ out=b.P/'legacy-shop-old-dist';req(not out.exists())
+ for label,cmd,limit in (('npm',['npm','ci','--ignore-scripts','--no-audit','--no-fund'],480),('build',['npm','run','build','--','--outDir',str(out)],420)):
+  with (b.P/('legacy-shop-old-'+label+'.log')).open('xb') as log:
+   os.fchmod(log.fileno(),0o600);req(subprocess.run(cmd,cwd=oldsource,stdout=log,stderr=subprocess.STDOUT,timeout=limit).returncode==0)
+ files=b.mapfiles(out);req(len(files)==412 and 'index.html' in files and any(k.startswith('static/js/Shop.') for k in files))
+ req(not b.git(oldsource,'diff','--name-only'));shutil.rmtree(oldsource);shutil.rmtree(fixture)
+ print('EZ_COMMERCE_OLD_PROOF exact_immutable_source=1 fixture=1 old_files412=1 new_wire409=1 no_values=1 production=0',flush=True)
+
+def run():
+ z=n.read(scope)
+ legacy_file=legacy/'ci/hark-shop-period-grid-run.cjs';req(legacy_file.is_file() and not legacy_file.is_symlink() and b.git(legacy,'hash-object',str(legacy_file))=='cea033b8b4376183d37556796394cc40c3097047')
+ # Run the original body byte-for-byte; receipt metadata is legacy source context, not a B12 one-file claim.
+ image='mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2'
+ req(subprocess.check_output(['docker','image','inspect','--format','{{.Id}} {{.Os}}/{{.Architecture}}',image],text=True).strip()=='sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64')
+ node=Path(shutil.which('node')).resolve();req(subprocess.check_output([str(node),'--version'],text=True).strip()=='v22.24.0')
+ p=b.P/'legacy-shop-io';p.mkdir(mode=0o700)
+ for k in ('shop-period-before','shop-period-after','ez-faq-playwright'):(p/k).mkdir()
+ (p/'notice-deploy-workflow.yml').touch(mode=0o600)
+ old=b.P/'legacy-shop-old-dist';fixture_path=b.P/'legacy-shop-notice-fixture';play=b.P/'ez-faq-playwright'
+ for src in (old,b.wire,play,fixture_path,legacy_file,node,p):req(src.exists() and not src.is_symlink() and ',' not in str(src))
+ data=b.mapfiles(b.wire);rows=[[k,b.h(v.read_bytes()),v.stat().st_size] for k,v in sorted(data.items())]
+ ext=wire();req(len(data)==409 and b.h(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==ext['wire'])
+ cmd=['docker','run','--rm','--platform','linux/amd64','--pull','never','--init','--read-only','--user',str(os.getuid())+':'+str(os.getgid()),'--cap-drop','ALL','--security-opt','no-new-privileges','--ipc','private','--shm-size','1g','--tmpfs','/tmp:rw,nosuid,nodev,mode=1777,size=1g','--network','none']
+ for k,v in {'HOME':'/tmp','PATH':'/hark:/usr/bin:/bin','TZ':'UTC','LANG':'C.UTF-8','GITHUB_ACTIONS':'true','CI':'true','RUNNER_TEMP':'/hark-run','HARK_UI_ONLY':'1','PLAYWRIGHT_BROWSERS_PATH':'/ms-playwright','NOTICE_ONLINE':'0'}.items():cmd+=['--env',k+'='+v]
+ for src,dst,ro in ((p,'/hark-run',False),(old,'/hark-run/shop-period-before',True),(b.wire,'/hark-run/shop-period-after',True),(fixture_path,'/hark-run/notice-deploy-workflow.yml',True),(play,'/hark-run/ez-faq-playwright',True),(node,'/hark/node',True),(legacy_file,'/hark/period.cjs',True)):
+  cmd+=['--mount','type=bind,src='+str(src)+',dst='+dst+(',readonly' if ro else '')]
+ cmd+=['--entrypoint','/usr/bin/timeout',image,'--signal=KILL','1020','/hark/node','/hark/period.cjs']
+ logfile=b.P/'legacy-shop-native.log'
+ with logfile.open('xb') as f:
+  os.fchmod(f.fileno(),0o600);rc=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,timeout=1050).returncode
+ req(logfile.stat().st_size<=8388608)
+ if rc!=0:
+  rows=[v for v in logfile.read_text(errors='replace').splitlines() if re.fullmatch(r'HARK_PERIOD_BLOCKED [a-z-]{1,50} (?:timeout|assert|type|other)',v)]
+  if len(rows)==1:print(rows[0],flush=True)
+ req(rc==0)
+ out=p/'hark-shop-period-evidence';req(out.is_dir() and not out.is_symlink())
+ names={f'{e}-{w}x{h}-{t}-{s}.png' for e in ('chromium','webkit') for w,h in ((1440,900),(390,1000)) for t in ('light','dark') for s in ('before','after','comparison')}
+ req({x.name for x in out.iterdir()}==names|{'receipt.json'})
+ for f in out.iterdir():
+  req(f.is_file() and not f.is_symlink() and f.stat().st_size<=8388608)
+  if f.suffix=='.png':req(f.open('rb').read(8)==b'\x89PNG\r\n\x1a\n')
+ r=json.loads((out/'receipt.json').read_text());req(set(r)=={'source','rows','screenshots','synthetic','sourceDiffPaths','layoutGrid','deployed','production'})
+ req(r['source']==z['shop_baseline_source'] and r['screenshots']==24 and r['synthetic'] is True and r['sourceDiffPaths']==1 and r['layoutGrid']=='3+3' and r['deployed'] is False and r['production'] is False)
+ req(len(r['rows'])==20 and {(x['engine'],x['w'],x['h'],x['theme']) for x in r['rows']}=={(e,w,h,t) for e in ('chromium','webkit') for w,h in ((1440,900),(390,1000),(320,1000),(768,1024),(769,1024)) for t in ('light','dark')})
+ for row in r['rows']:
+  req(row['checksBefore']==[6,5] and row['checksAfter']==[1,1] and row['disabled']==[0,1])
+  req(row['keyboard']==2 and row['pointer']==1 and row['priceChanged'] and row['otherPlanUnchanged'] and row['documentOverflow'] is False)
+  req(len(row['layoutBefore'])==len(row['layoutAfter'])==2)
+  for a,c in zip(row['layoutBefore'],row['layoutAfter']):
+   req(c['rows']==[3,3] and c['maxWidth']-c['minWidth']<=1.01)
+   if row['w']==1440:req(a['rows']==[4,2])
+   if row['w'] in (320,390):req(a['rows']==[3,3])
+   req(a['overflow'] is False and c['overflow'] is False and a['focusFit'] and c['focusFit'])
+   req(a['minWidth']>=63.85 and c['minWidth']>=63.85 and a['minHeight']>=43.85 and c['minHeight']>=43.85)
+   req(abs(a['card'][0]-c['card'][0])<=1.01 and c['card'][1]<=a['card'][1]+1.01)
+   req(abs(a['grid'][0]-c['grid'][0])<=1.01 and c['grid'][1]<=a['grid'][1]+1.01 and a['gap']==c['gap'])
+  req(all(x>=v for x,v in zip(row['minBefore'],(63.85,43.85))) and all(x>=v for x,v in zip(row['minAfter'],(63.85,43.85))))
+ print('EZ_COMMERCE_GRID_STRICT paired20=1 png24_in_runner=1 selected_only=1 keyboard=1 pointer=1 price=1 unchanged_other_plan=1 original_geometry=1 expected_new_wire=1 no_values=1 no_upload=1 production=0',flush=True)
