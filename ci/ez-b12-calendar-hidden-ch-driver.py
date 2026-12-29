@@ -248,7 +248,7 @@ def main():
   need(time.monotonic()-start<=115,'midnight_deadline');time.sleep(.25)
  need(abs((c['wall']-first['wall'])-(c['mono']-first['mono']))<=1000 and abs((c['mono']-first['mono'])-(time.monotonic()-start)*1000)<=1000,'native_elapsed')
  emit('CALENDAR_HIDDEN',{'case':case,'before':beforeDay,'after':afterDay,'trustedHidden':True,'nativeHidden':native(A),'hiddenSamples':samples,'hiddenWallMs':c['wall']-first['wall'],'hiddenMonotonicMs':c['mono']-first['mono'],'realElapsedMs':(time.monotonic()-start)*1000,'production':0})
- stage='calendar_restore';since=c['mono'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
+ stage='calendar_restore';since=c['mono'];need(active(B),'native_role_B');out('xdotool','key','alt+Tab')
  start_restore=time.monotonic();restore_deadline=start_restore+3
  receipt_start_epoch_ms=time.time_ns()//1000000;receipt_window=(receipt_start_epoch_ms,receipt_start_epoch_ms+3000)
  observed=[];arrival_order=[];focus_log=[]
@@ -273,6 +273,11 @@ def main():
   last=collect_focus_rows()
   return last if last and last['focus'] and active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] else None
  try:
+  stage='native_alt_tab_capability'
+  def genuine_target():
+   return active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden']
+  wait(genuine_target,max(0,restore_deadline-time.monotonic()),'native_alt_tab_target_unestablished')
+  emit('ALT_TAB_CAPABILITY',{'case':case,'established':True,'actual_A_active':True,'actual_A_viewable':True,'native_key_count':1,'elapsed_ms':round((time.monotonic()-start_restore)*1000,3),'diagnostic_only':True,'product_vote':0})
   stage='calendar_foreground_ready';focus_diag('after_native_activation')
   ready=wait(foreground_ready,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
   need(time.monotonic()<=restore_deadline,'actual_visible_restore');focus_diag('actual_foreground_ready');need(time.monotonic()<=restore_deadline,'actual_visible_restore');channel='A'
@@ -283,6 +288,7 @@ def main():
   need(time.monotonic()<=restore_deadline,'actual_visible_restore')
   emit('RESTORE_DRIVER',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'foregroundObservation':ready,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':True,'originalTotalDeadlineMs':3000})
  except Exception:
+  if stage=='native_alt_tab_capability':emit('ALT_TAB_CAPABILITY',{'case':case,'established':False,'actual_A_active':None,'actual_A_viewable':None,'native_key_count':1,'elapsed_ms':round((time.monotonic()-start_restore)*1000,3),'diagnostic_only':True,'product_vote':0})
   emit('CALENDAR_RESTORE_DIAG',{'case':case,'failedStage':stage,'foregroundReports':len(observed),'trustedVisible':any(v['kind']=='foreground' and v.get('event')=='visibilitychange' and v.get('trusted') and not v['hidden'] for v in observed),'foregroundFocus':any(v['focus'] and not v['hidden'] for v in observed),'elapsedWallMs':(time.monotonic()-start_restore)*1000,'originalTotalDeadlineMs':3000})
   emit('RESTORE_DRIVER_FAIL',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':False,'originalTotalDeadlineMs':3000});raise
  finally:
