@@ -93,8 +93,22 @@ function bindChannel(role,api,realm){
  stream.onmessage=e=>{
   const q=JSON.parse(e.data),vis={hidden:realm.document.hidden,visibility:realm.document.visibilityState,focus:realm.document.hasFocus()};
   if(q.role===role&&role==='B'&&q.op==='calendar_ring'){
-   // One fixed diagnostic request: two lightweight observations, no layout snapshot or gate retry.
-   const sample=n=>{const v=api.ring();if(v)report({kind:'calendar_ring',role:'B',id:q.id,sample:n,...v});};
+   // B-only independent title ACK (sterile native capability proven); no A listener/state changes.
+   if(!Number.isSafeInteger(q.id)||q.id<=0||q.id>2048)return;
+   const st=[{s:'n',p:'n',e:'n',i:'u',f:'u',n:0,h:0,v:0,t:0,ch:'u',cf:'u'},{s:'n',p:'n',e:'n',i:'u',f:'u',n:0,h:0,v:0,t:0,ch:'u',cf:'u'}];
+   const us=x=>Number.isFinite(x)&&x>=0&&x<=3600000?Math.round(x*1000):0;
+   const bit=x=>typeof x==='boolean'?x?'1':'0':'u';
+   const title=()=>{const body=st.map((x,k)=>'_K'+(k+1)+x.s+x.p+x.e+x.i+x.f+'_'+x.n+'_'+x.h+'_'+x.v+'_'+x.t+'_'+x.ch+x.cf).join('');realm.document.title='EZ_RING_ACK_'+q.id+'_R1'+body;};
+   title();
+   const sample=n=>{const x=st[n-1];x.s='b';title();try{
+    const v=api.ring();if(!v)throw Error('identity');
+    const events=v.events;const hidden=[...events].reverse().find(e=>e.trusted&&e.hidden&&e.visibility==='hidden');const visible=hidden&&events.find(e=>e.trusted&&!e.hidden&&e.visibility==='visible'&&e.time>=hidden.time);
+    const ordered=Array.isArray(events)&&events.length===v.ringCount&&events.every((e,i)=>e.seq===i+1&&Number.isFinite(e.time)&&e.time<=v.sampleTime&&(i===0||e.time>=events[i-1].time));
+    x.i=bit(v.documentSame&&v.sameOrigin&&v.attachmentCount===1&&ordered);x.f=bit(v.ringFull);x.n=v.ringCount;x.h=us(hidden?.time);x.v=us(visible?.time);x.t=us(v.sampleTime);x.ch=bit(v.currentHidden);x.cf=bit(v.currentFocus);x.s='o';x.p='p';title();
+    let pending;try{pending=realm.fetch('/__report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'calendar_ring',role:'B',id:q.id,sample:n,...v}),keepalive:true});}
+    catch(e){x.p='e';x.e='t';title();return;}
+    pending.then(r=>{x.p=r.ok?'o':'r';title();}).catch(()=>{x.p='e';title();});
+   }catch(e){x.s='e';x.e=e?.message==='identity'?'i':e?.name==='SecurityError'?'s':e?.name==='TypeError'?'t':'o';title();}};
    sample(1);realm.setTimeout(()=>sample(2),1800);return;
   }
   if(q.role!==role||!['attach','target','snapshot'].includes(q.op))return;

@@ -1,5 +1,29 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm'),assert=require('node:assert/strict');
+function ringReportGuard(z,trace,rows,issuedMap){
+ if(!trace||z.id!==trace.id||z.role!=='B')throw Error('id');
+ if(rows.some(r=>r.kind==='calendar_ring'&&r.id===z.id&&r.sample===z.sample))throw Error('duplicate');
+    assert.deepEqual(Object.keys(z).sort(),['attachmentCount','currentFocus','currentHidden','currentVisibility','documentSame','events','id','kind','ringCount','ringFull','role','sameOrigin','sample','sampleTime'].sort());
+    assert(z.role==='B'&&issuedMap.get(z.id)?.role==='B'&&issuedMap.get(z.id)?.op==='calendar_ring'&&[1,2].includes(z.sample)&&!rows.some(r=>r.kind==='calendar_ring'&&r.id===z.id&&r.sample===z.sample)&&rows.filter(r=>r.kind==='calendar_ring').length<2);
+    assert(typeof z.documentSame==='boolean'&&typeof z.sameOrigin==='boolean'&&Number.isSafeInteger(z.attachmentCount)&&z.attachmentCount>=0&&Number.isSafeInteger(z.ringCount)&&z.ringCount>=0&&z.ringCount<=48&&z.ringFull===(z.ringCount===48)&&Array.isArray(z.events)&&z.events.length===z.ringCount);
+    assert(!z.documentSame||(z.sameOrigin&&z.attachmentCount===1));
+    if(z.sameOrigin)assert(Number.isFinite(z.sampleTime)&&z.sampleTime>=0&&typeof z.currentHidden==='boolean'&&typeof z.currentFocus==='boolean'&&['hidden','visible'].includes(z.currentVisibility)&&z.currentHidden===(z.currentVisibility==='hidden'));
+    else assert(z.sampleTime===null&&z.currentHidden===null&&z.currentFocus===null&&z.currentVisibility===null);
+    for(const [i,v] of z.events.entries()){assert.deepEqual(Object.keys(v).sort(),['hidden','seq','time','trusted','visibility'].sort());assert(v.seq===i+1&&typeof v.trusted==='boolean'&&typeof v.hidden==='boolean'&&['hidden','visible'].includes(v.visibility)&&v.hidden===(v.visibility==='hidden')&&Number.isFinite(v.time)&&v.time>=0&&(i===0||v.time>=z.events[i-1].time));}
+    if(z.documentSame&&z.events.length)assert(z.events[z.events.length-1].time<=z.sampleTime);
+
+}
+function reportView(rows,trace){
+ return [...rows.filter(x=>['ready','open','fail','channel'].includes(x.kind)),...rows.filter(x=>['foreground','foreground_sample'].includes(x.kind)).slice(-88),...rows.filter(x=>['ack','command'].includes(x.kind)).slice(-16),...rows.filter(x=>x.kind==='calendar_ring'&&trace&&x.id===trace.id&&x.role==='B').slice(0,2),...(trace?[{kind:'calendar_ring_trace',...trace}]:[])];
+}
+if(process.argv.includes('--ring-selftest')){
+ const id=7,trace={id},issuedMap=new Map([[id,{role:'B',op:'calendar_ring'}]]);
+ const z={kind:'calendar_ring',role:'B',id,sample:1,attachmentCount:1,currentFocus:false,currentHidden:true,currentVisibility:'hidden',documentSame:true,events:[{hidden:true,seq:1,time:5,trusted:true,visibility:'hidden'}],ringCount:1,ringFull:false,sameOrigin:true,sampleTime:10};
+ ringReportGuard(z,trace,[],issuedMap);assert.throws(()=>ringReportGuard({...z,id:8},trace,[],issuedMap));assert.throws(()=>ringReportGuard(z,trace,[z],issuedMap));assert.throws(()=>ringReportGuard({...z,ringCount:2},trace,[],issuedMap));
+ const old=[{kind:'ready'},{kind:'foreground',role:'A',seq:1},{kind:'ack',role:'A',id:4},{kind:'command',role:'B',id:6}],oldView=[...old.filter(x=>['ready','open','fail','channel'].includes(x.kind)),...old.filter(x=>['foreground','foreground_sample'].includes(x.kind)).slice(-88),...old.filter(x=>['ack','command'].includes(x.kind)).slice(-16)];
+ assert.deepEqual(reportView(old,null),oldView);assert.deepEqual(reportView([...old,z,{...z,id:8}],trace),[...oldView,z,{kind:'calendar_ring_trace',id}]);
+ console.log('EZ_PRODUCT_RING_ROUTE_SELFTEST accepted_matching=1 invalid_id_rejected=1 original_A_filter_exact=1 no_product_vote=1');process.exit(0);
+}
 const wire='/hark-run/dist',priv='/hark-run/private-fixture',work='/hark-run/work',theme=process.env.ORDINARY_THEME;
 assert(['light','dark'].includes(theme));
 const raw=fs.readFileSync(path.join(priv,'fixture.cjs'),'utf8'),workflow=fs.readFileSync(path.join(priv,'codec.readonly'),'utf8');
@@ -19,7 +43,7 @@ const build=new Function('crypto','Buffer','key','base',constants+'\n'+api+'\nco
 let fixture;
 const worker=fs.readFileSync('/hark-run/control/worker.js','utf8');
 const observer=fs.readFileSync('/hark-run/control/observer.js','utf8');
-let reports=[],counter=0,streams=new Map(),issued=new Map(),diagStore=new Map(),reportAudit=new Map(),reportParseFailures=0,diagFailures=0,fixtureDiag={decode:0,unrecognized:0,route:0,response:0,server:0};
+let ringTrace=null,reports=[],counter=0,streams=new Map(),issued=new Map(),diagStore=new Map(),reportAudit=new Map(),reportParseFailures=0,diagFailures=0,fixtureDiag={decode:0,unrecognized:0,route:0,response:0,server:0};
 const max=1024*1024;
 const parse=async(req,measure)=>{let bufs=[],n=0;for await(const c of req){n+=c.length;assert(n<=max);bufs.push(c);}if(measure)measure.bytes=n;return JSON.parse(Buffer.concat(bufs).toString('utf8'));};
 const send=(res,status,body,mime='application/json')=>{const b=Buffer.isBuffer(body)?body:Buffer.from(typeof body==='string'?body:JSON.stringify(body));res.writeHead(status,{'Content-Type':mime,'Content-Length':b.length,'Cache-Control':'no-store'});res.end(b);};
@@ -53,18 +77,14 @@ const server=http.createServer(async(req,res)=>{
    res.on('close',()=>{if(streams.get(role)===res)streams.delete(role);});return;
   }
   if(u.pathname==='/__report'&&req.method==='POST'){
+   if(ringTrace)ringTrace.report_enter++;
    const a={start:Date.now()};let z;
-   try{z=await parse(req,a);a.parsed=Date.now();}catch(e){reportParseFailures++;throw e;}
+   try{z=await parse(req,a);a.parsed=Date.now();if(ringTrace)ringTrace.parse_ok++;}catch(e){reportParseFailures++;if(ringTrace)ringTrace.parse_reject++;throw e;}
    assert(reports.length<2048);if(['ack','command'].includes(z.kind)){assert(issued.get(z.id)?.role===z.role);assert(!reports.some(r=>r.kind===z.kind&&r.id===z.id));}
    if(z.kind==='calendar_ring'){
-    assert.deepEqual(Object.keys(z).sort(),['attachmentCount','currentFocus','currentHidden','currentVisibility','documentSame','events','id','kind','ringCount','ringFull','role','sameOrigin','sample','sampleTime'].sort());
-    assert(z.role==='B'&&issued.get(z.id)?.role==='B'&&issued.get(z.id)?.op==='calendar_ring'&&[1,2].includes(z.sample)&&!reports.some(r=>r.kind==='calendar_ring'&&r.id===z.id&&r.sample===z.sample)&&reports.filter(r=>r.kind==='calendar_ring').length<2);
-    assert(typeof z.documentSame==='boolean'&&typeof z.sameOrigin==='boolean'&&Number.isSafeInteger(z.attachmentCount)&&z.attachmentCount>=0&&Number.isSafeInteger(z.ringCount)&&z.ringCount>=0&&z.ringCount<=48&&z.ringFull===(z.ringCount===48)&&Array.isArray(z.events)&&z.events.length===z.ringCount);
-    assert(!z.documentSame||(z.sameOrigin&&z.attachmentCount===1));
-    if(z.sameOrigin)assert(Number.isFinite(z.sampleTime)&&z.sampleTime>=0&&typeof z.currentHidden==='boolean'&&typeof z.currentFocus==='boolean'&&['hidden','visible'].includes(z.currentVisibility)&&z.currentHidden===(z.currentVisibility==='hidden'));
-    else assert(z.sampleTime===null&&z.currentHidden===null&&z.currentFocus===null&&z.currentVisibility===null);
-    for(const [i,v] of z.events.entries()){assert.deepEqual(Object.keys(v).sort(),['hidden','seq','time','trusted','visibility'].sort());assert(v.seq===i+1&&typeof v.trusted==='boolean'&&typeof v.hidden==='boolean'&&['hidden','visible'].includes(v.visibility)&&v.hidden===(v.visibility==='hidden')&&Number.isFinite(v.time)&&v.time>=0&&(i===0||v.time>=z.events[i-1].time));}
-    if(z.documentSame&&z.events.length)assert(z.events[z.events.length-1].time<=z.sampleTime);
+    if(ringTrace)ringTrace.ring_enter++;
+    try{ringReportGuard(z,ringTrace,reports,issued);ringTrace.ring_accepted++;}
+    catch(e){if(ringTrace){const reason=['id','duplicate'].includes(e?.message)?e.message:'schema';ringTrace.ring_rejected++;ringTrace.reject_reason[reason]++;}throw e;}
    }
    if(z.kind==='foreground'){
     assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
@@ -102,12 +122,12 @@ const server=http.createServer(async(req,res)=>{
    const ids=[...issued].filter(([,q])=>q.diag).map(([id])=>id);const values=ids.map(id=>diagStore.get(id)||{});const complete=values.filter(d=>['snapshot_enter','snapshot_return','serialize','fetch_begin'].every(k=>Object.hasOwn(d,k))&&Boolean(d.fetch_resolve)!==Boolean(d.fetch_reject)).length;
    return send(res,200,{total:ids.length,complete,maxBytes:Math.max(0,...values.map(d=>d.serialize?.bytes||0)),maxSnapshotMs:Math.max(0,...values.map(d=>d.snapshot_return?.elapsed||0)),maxSerializeMs:Math.max(0,...values.map(d=>d.serialize?.elapsed||0)),resolved:values.filter(d=>d.fetch_resolve).length,rejected:values.filter(d=>d.fetch_reject).length,serverReports:ids.filter(id=>reportAudit.has(id)).length,reportParseFailures,diagFailures});
   }
-  if(u.pathname==='/__driver/reports'&&req.method==='GET')return send(res,200,[...reports.filter(x=>['ready','open','fail','channel'].includes(x.kind)),...reports.filter(x=>['foreground','foreground_sample'].includes(x.kind)).slice(-88),...reports.filter(x=>['ack','command'].includes(x.kind)).slice(-16)]);
+  if(u.pathname==='/__driver/reports'&&req.method==='GET')return send(res,200,reportView(reports,ringTrace));
   if(u.pathname==='/__driver/login'&&req.method==='GET')return send(res,200,login);
   if(u.pathname==='/__driver/theme'&&req.method==='GET')return send(res,200,{theme});
   if(u.pathname==='/__driver/counts'&&req.method==='GET')return send(res,200,{login:counts['/passport/auth/login']||0,user:counts['/user/info']||0,subscribe:counts['/user/getSubscribe']||0,fixtureErrors:fixtureErrors+fixture.errors.length,rejected,diagnostic:fixtureDiag});
   if(u.pathname==='/__driver/command'&&req.method==='POST'){
-   const z=await parse(req);const stream=streams.get(z.role);assert(stream&&(['snapshot','attach','target'].includes(z.op)||(z.role==='B'&&z.op==='calendar_ring'&&!z.diag)));assert(typeof z.diag==='boolean'&&(!z.diag||z.op==='snapshot'));if(z.op==='calendar_ring')assert(![...issued.values()].some(q=>q.op==='calendar_ring'));const diag=z.diag;if(diag)assert([...issued.values()].filter(q=>q.diag).length<192);const id=++counter,sent=Date.now();issued.set(id,{role:z.role,sent,diag,op:z.op});stream.write('data: '+JSON.stringify({id,role:z.role,op:z.op,diag})+'\n\n');return send(res,200,{id,sent});
+   const z=await parse(req);const stream=streams.get(z.role);assert(stream&&(['snapshot','attach','target'].includes(z.op)||(z.role==='B'&&z.op==='calendar_ring'&&!z.diag)));assert(typeof z.diag==='boolean'&&(!z.diag||z.op==='snapshot'));if(z.op==='calendar_ring')assert(![...issued.values()].some(q=>q.op==='calendar_ring'));const diag=z.diag;if(diag)assert([...issued.values()].filter(q=>q.diag).length<192);const id=++counter,sent=Date.now();issued.set(id,{role:z.role,sent,diag,op:z.op});if(z.op==='calendar_ring'){assert(!ringTrace);ringTrace={id,issued:1,stream_present:true,write_return:null,write_callback:0,drain:0,stream_close:0,stream_error:0,report_enter:0,parse_ok:0,parse_reject:0,ring_enter:0,ring_accepted:0,ring_rejected:0,reject_reason:{id:0,duplicate:0,schema:0}};stream.once('drain',()=>ringTrace.drain++);stream.once('close',()=>ringTrace.stream_close++);stream.once('error',()=>ringTrace.stream_error++);ringTrace.write_return=stream.write('data: '+JSON.stringify({id,role:z.role,op:z.op,diag})+'\n\n',()=>ringTrace.write_callback++);}else stream.write('data: '+JSON.stringify({id,role:z.role,op:z.op,diag})+'\n\n');return send(res,200,{id,sent});
   }
   if(!['GET','HEAD'].includes(req.method))return send(res,403,{blocked:true});
   const pathname=decodeURIComponent(u.pathname).replace(/^\/$/,'/index.html');

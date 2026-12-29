@@ -1,8 +1,40 @@
 """Ordinary exact-product background lane: real X11 input and passive same-origin observer."""
-import os,subprocess,time,sys,pathlib,json,re,math,signal,urllib.request,urllib.error,tempfile
+import os,subprocess,time,sys,pathlib,json,re,math,signal,urllib.request,urllib.error,tempfile,threading
 engine=os.environ['HARK_DOC_ENGINE'];theme=os.environ['ORDINARY_THEME']
 assert engine in ('chromium','webkit') and theme in ('light','dark')
-work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
+work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;host_rows=[];host_errors=[];host_process=None;transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
+def parse_host_title(line):
+ m=re.fullmatch(r'_NET_WM_NAME\(UTF8_STRING\) = "([^"]{1,300})"\s*',line)
+ if not m:return None
+ value=m[1].removesuffix(' - Chromium');match=re.fullmatch(r'EZ_RING_ACK_([0-9]{1,4})_R1_K1(.+)_K2(.+)',value)
+ if not match:return None
+ ident=int(match[1])
+ if not 1<=ident<=2048:return None
+ rows=[]
+ for value in (match[2],match[3]):
+  x=re.fullmatch(r'([nboe])([npore])([nisto])([u01])([u01])_([0-9]{1,2})_([0-9]{1,10})_([0-9]{1,10})_([0-9]{1,10})_([u01])([u01])',value)
+  if not x:return None
+  n,h,v,t=map(int,x.groups()[5:9])
+  if n>48 or max(h,v,t)>3600000000:return None
+  rows.append(dict(zip(('sample','post','error','identity','full','count','hidden_us','visible_us','sample_us','actual_hidden','actual_focus'),(*x.groups()[:5],n,h,v,t,*x.groups()[9:]))))
+ return {'id':ident,'samples':rows}
+def host_watch(i):
+ global host_process
+ p=subprocess.Popen(['stdbuf','-oL','-eL','xprop','-spy','-id',i,'_NET_WM_NAME'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1,start_new_session=True)
+ procs.append(p);host_process=p
+ def read():
+  try:
+   for line in p.stdout:
+    row=parse_host_title(line)
+    if row and len(host_rows)<64:host_rows.append({'at':time.monotonic(),'row':row})
+  except Exception:host_errors.append('host_read')
+ threading.Thread(target=read,daemon=True).start()
+def host_selftest():
+ a=parse_host_title('_NET_WM_NAME(UTF8_STRING) = "EZ_RING_ACK_9_R1_K1opn10_1_50_0_70_10_K2oon10_2_50_90_100_01 - Chromium"')
+ need(a and a['id']==9 and a['samples'][1]['visible_us']==90,'host_title_positive')
+ need(parse_host_title('_NET_WM_NAME(UTF8_STRING) = "EZ_RING_ACK_99999_R1_K1x_K2x"') is None,'host_title_invalid')
+ need(parse_host_title('_NET_WM_NAME(UTF8_STRING) = "unknown"') is None,'host_title_nonmarker')
+ print('EZ_PRODUCT_HOST_TITLE_SELFTEST pass=1',flush=True)
 def need(v,msg):
  if not v:raise RuntimeError(msg)
 def emit(k,v):print('EZ_ORDINARY_PRODUCT_'+k+' '+json.dumps({'engine':engine,'theme':theme,**v},separators=(',',':'),sort_keys=True),flush=True)
@@ -234,6 +266,7 @@ def main():
    time.sleep(.35);v=snap();need(v['calendar']['burstCount']==old and not v['calendar']['bursts'],'off_burst')
   return wait(lambda:(lambda z:z if not z['calendar']['bursts'] else None)(snap()),2.4,'burst_cleanup')
  q=click_guard(q,beforeActive);c=q['calendar'];need(c['day']==beforeDay,'before_boundary')
+ host_watch(B)
  stage='calendar_hide';since=c['mono'];out('xdotool','windowminimize','--sync',A);activate(B)
  channel='B'
  def hidden():
@@ -248,14 +281,15 @@ def main():
   need(time.monotonic()-start<=115,'midnight_deadline');time.sleep(.25)
  need(abs((c['wall']-first['wall'])-(c['mono']-first['mono']))<=1000 and abs((c['mono']-first['mono'])-(time.monotonic()-start)*1000)<=1000,'native_elapsed')
  emit('CALENDAR_HIDDEN',{'case':case,'before':beforeDay,'after':afterDay,'trustedHidden':True,'nativeHidden':native(A),'hiddenSamples':samples,'hiddenWallMs':c['wall']-first['wall'],'hiddenMonotonicMs':c['mono']-first['mono'],'realElapsedMs':(time.monotonic()-start)*1000,'production':0})
- stage='calendar_restore';since=c['mono'];ring_id=rpc('/__driver/command',{'op':'calendar_ring','role':'B','diag':False})['id'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
+ stage='calendar_restore';since=c['mono'];host_transition=time.monotonic();ring_id=rpc('/__driver/command',{'op':'calendar_ring','role':'B','diag':False})['id'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
  start_restore=time.monotonic();restore_deadline=start_restore+3
- observed=[];ringObserved=[];arrival_order=[];focus_log=[]
+ observed=[];ringObserved=[];ringTraceObserved=None;arrival_order=[];focus_log=[]
  def collect_focus_rows():
-  nonlocal observed,ringObserved,arrival_order
+  nonlocal observed,ringObserved,ringTraceObserved,arrival_order
   rows=reports()
   ringObserved=[{k:v[k] for k in ('sample','documentSame','sameOrigin','attachmentCount','ringCount','ringFull','sampleTime','currentHidden','currentVisibility','currentFocus','events') if k in v} for v in rows if v.get('kind')=='calendar_ring' and v.get('role')=='B' and v.get('id')==ring_id]
   ringObserved.sort(key=lambda v:v['sample']);need(len(ringObserved)<=2 and len({v['sample'] for v in ringObserved})==len(ringObserved),'ring_report_order')
+  traces=[v for v in rows if v.get('kind')=='calendar_ring_trace' and v.get('id')==ring_id];need(len(traces)<=1,'ring_trace_count');ringTraceObserved=traces[0] if traces else None
   observed=[{k:v[k] for k in ('kind','seq','event','trusted','time','hidden','visibility','focus','visibleSeq','visibleTime','received') if k in v} for v in rows if v.get('kind') in ('foreground','foreground_sample') and v.get('role')=='A']
   arrival_order=[v['seq'] for v in observed];observed.sort(key=lambda v:v['seq'])
   need(len({v['seq'] for v in observed})==len(observed) and all(x['time']<=y['time'] for x,y in zip(observed,observed[1:])),'foreground_order')
@@ -293,7 +327,15 @@ def main():
    projected.append({'sample':v['sample'],'document_identity_exact':bool(identity),'ring_count':v['ringCount'],'ring_full':v['ringFull'],'hidden_anchor_in_ring':bool(local_hidden),'trusted_visible_in_ring':bool(local_visible),'trusted_visible_delta_ms':round(local_visible[0]['time']-since,3) if local_visible else None,'sample_delta_ms':sample_delta,'absent_only_through_sample':absent_through_sample,'actual_hidden':v['currentHidden'],'actual_visibility':v['currentVisibility'],'actual_focus':v['currentFocus']})
   focus_class=focus_log[0].get('class','invalid') if focus_log else 'invalid'
   need(focus_class in ('A','A_child','B','B_child','root','WM_frame','other','invalid'),'focus_class')
-  emit('CALENDAR_RING_PROJECTION',{'case':case,'primary_gate_pass':primary,'primary_hidden_event':ah,'primary_visible_event':bool(va),'primary_post_visible_focus':focus,'primary_visible_delta_ms':round(va[0]['time']-since,3) if va else None,'primary_post_reports':len(av),'native_activation_returned':True,'native_focus_class':focus_class,'elapsed_wall_ms':round((time.monotonic()-start_restore)*1000,3),'original_deadline_ms':3000,'ring_history_consistent':bool(histories),'projections':projected,'diagnostic_only':True,'product_vote':0})
+  available=[v for v in host_rows if v['row']['id']==ring_id and host_transition<=v['at']<=restore_deadline];last_host=available[-1] if available else None
+  host_samples=last_host['row']['samples'] if last_host else []
+  host_valid=[]
+  for i,v in enumerate(host_samples):
+   exact=v['sample']=='o' and v['identity']=='1' and v['full']=='0' and v['hidden_us']>0 and abs(v['hidden_us']-round(hidden_event*1000))<=2000
+   positive=exact and v['visible_us']>=math.ceil(since*1000) and v['visible_us']<=v['sample_us']
+   host_valid.append({'slot':i+1,**v,'exact_hidden_identity':exact,'trusted_visible_after_since':positive})
+  host_info={'count':len(available),'spy_alive':host_process is not None and host_process.poll() is None,'spy_error':bool(host_errors),'last_elapsed_ms':round((last_host['at']-start_restore)*1000,3) if last_host else None,'samples':host_valid}
+  emit('CALENDAR_RING_PROJECTION',{'case':case,'primary_gate_pass':primary,'primary_hidden_event':ah,'primary_visible_event':bool(va),'primary_post_visible_focus':focus,'primary_visible_delta_ms':round(va[0]['time']-since,3) if va else None,'primary_post_reports':len(av),'native_activation_returned':True,'native_focus_class':focus_class,'elapsed_wall_ms':round((time.monotonic()-start_restore)*1000,3),'original_deadline_ms':3000,'ring_history_consistent':bool(histories),'projections':projected,'host_ack':host_info,'server_trace':ringTraceObserved,'diagnostic_only':True,'product_vote':0})
  try:
   stage='calendar_foreground_ready';focus_diag('after_native_activation')
   ready=wait(foreground_ready,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
@@ -318,6 +360,7 @@ def main():
  return 0
 
 if __name__=='__main__':
+ if '--host-selftest' in sys.argv:host_selftest();sys.exit(0)
  rc=78
  try:rc=main()
  except Exception as e:emit('FAIL',{'stage':stage,'reason':str(e) if re.fullmatch(r'[a-z0-9_]{1,60}',str(e)) else type(e).__name__,'product_full_pass':0,'production':0})
