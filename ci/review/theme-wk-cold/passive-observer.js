@@ -46,6 +46,7 @@
   Object.defineProperty(window,'__ezPassiveColdReceipt',{value:(readyStart)=>{
     if(receipt)return null;const stop=performance.now();
     mo.disconnect();attrs.disconnect();for(const [kind,o] of po){collect(kind,o.takeRecords());o.disconnect()}for(const [target,type,fn] of listeners)target.removeEventListener(type,fn,true);
-    stopped=true;receipt={readyStart,stop,rows,entries,supported,mutations,overflow,visible:document.visibilityState==='visible'&&!document.hidden,focused:document.hasFocus()};return receipt;
+    stopped=true;const eventKinds=["login-route","dashboard-route","login-submit","card","card-loaded","portal","portal-active","art","art-ready-at-observation","art-load","art-error","card-start","card-end","card-cancel","wrapper-start","wrapper-end","wrapper-cancel","visibility","focus","blur"],entryKinds=["longtask","paint"];
+    receipt={readyStart,stop,rows:rows.map(([kind,t,trust])=>[eventKinds.indexOf(kind),t,trust]),entries:entries.map(([kind,t,d])=>[entryKinds.indexOf(kind),t,d]),supported,mutations,overflow,visible:document.visibilityState==='visible'&&!document.hidden,focused:document.hasFocus()};return receipt;
   },configurable:false});
 }

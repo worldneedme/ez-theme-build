@@ -5,8 +5,8 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-passive-20261229-r1'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-passive-20261229-r1.request'
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-passive-20261229-r2'
+FUTURE_MARKER='ci/ez-demo-theme-wk-cold-passive-20261229-r2.request'
 EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 prior_b9_cold_run prior_b9_cold_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-passive-20261229-r1.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-passive-20261229-r2.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -283,14 +283,19 @@ def native():
   if not line.startswith('HARK_GEOMETRY_REGRESSION '):continue
   q=json.loads(line.split(' ',1)[1]);t=q.get('diagTimeline')
   if q.get('phase')!='cold' or t is None:continue
-  req(type(t)is dict and set(t)=={'readyStart','stop','rows','supported','entries','mutations','overflow','visible','focused'} and type(t['rows'])is list and len(t['rows'])<=64 and type(t['entries'])is list and len(t['entries'])<=64)
+  def checked(stage,value):
+   if not value:
+    print('EZ_B9_PASSIVE_RECEIPT_FAIL reason='+stage+' strict_vote=0 diagnostic_vote=0',flush=True);raise RuntimeError()
+  checked('schema',type(t)is dict and set(t)=={'readyStart','stop','rows','supported','entries','mutations','overflow','visible','focused'} and type(t['rows'])is list and len(t['rows'])<=64 and type(t['entries'])is list and len(t['entries'])<=64)
   finite=lambda x:type(x) in (int,float) and 0<=x<=1000000
-  req(finite(t['readyStart']) and finite(t['stop']) and t['stop']>=t['readyStart'] and type(t['mutations'])is int and 0<=t['mutations']<=512 and all(type(t[k])is bool for k in ('overflow','visible','focused')))
-  events={'login-route','dashboard-route','login-submit','card','card-loaded','portal','portal-active','art','art-ready-at-observation','art-load','art-error','card-start','card-end','card-cancel','wrapper-start','wrapper-end','wrapper-cancel','visibility','focus','blur'}
-  req(all(type(v)is list and len(v)==3 and v[0] in events and finite(v[1]) and type(v[2])is bool for v in t['rows']))
-  req(type(t['supported'])is dict and set(t['supported'])=={'longtask','paint'} and all(type(v)is bool for v in t['supported'].values()))
-  req(all(type(v)is list and len(v)==3 and v[0] in ('longtask','paint') and finite(v[1]) and finite(v[2]) and t['supported'][v[0]] for v in t['entries']))
-  rows.append(t);print('EZ_B9_PASSIVE_TIMELINE '+json.dumps(t,separators=(',',':'),sort_keys=True),flush=True)
+  checked('time_and_caps',finite(t['readyStart']) and finite(t['stop']) and t['stop']>=t['readyStart'] and type(t['mutations'])is int and 0<=t['mutations']<=512 and all(type(t[k])is bool for k in ('overflow','visible','focused')))
+  events=["login-route","dashboard-route","login-submit","card","card-loaded","portal","portal-active","art","art-ready-at-observation","art-load","art-error","card-start","card-end","card-cancel","wrapper-start","wrapper-end","wrapper-cancel","visibility","focus","blur"];entries=["longtask","paint"]
+  checked('event_codes',all(type(v)is list and len(v)==3 and type(v[0])is int and 0<=v[0]<len(events) and finite(v[1]) and v[1]<=t['stop'] and type(v[2])is bool for v in t['rows']))
+  checked('support',type(t['supported'])is dict and set(t['supported'])=={'longtask','paint'} and all(type(v)is bool for v in t['supported'].values()))
+  checked('entry_codes',all(type(v)is list and len(v)==3 and type(v[0])is int and 0<=v[0]<len(entries) and finite(v[1]) and v[1]<=t['stop'] and finite(v[2]) and t['supported'][entries[v[0]]] for v in t['entries']))
+  decoded=dict(t,rows=[[events[k],tm,trust] for k,tm,trust in t['rows']],entries=[[entries[k],tm,duration] for k,tm,duration in t['entries']])
+  rows.append(decoded);print('EZ_B9_PASSIVE_TIMELINE '+json.dumps(decoded,separators=(',',':'),sort_keys=True),flush=True)
+ if len(rows)!=1:print('EZ_B9_PASSIVE_RECEIPT_FAIL reason='+('timeline_absent' if not rows else 'duplicate')+' strict_vote=0 diagnostic_vote=0',flush=True)
  req(len(rows)<=1)
  b.put(BASE_D/'theme-native.json',{'original_native_pass':ok,'timeline_sample':len(rows)==1})
  print('EZ_B9_PASSIVE_OUTCOME original_native_result='+('pass' if ok else 'fail')+' timeline_sample='+str(int(bool(rows)))+' strict_vote=0 diagnostic_vote=0 production=0',flush=True)
