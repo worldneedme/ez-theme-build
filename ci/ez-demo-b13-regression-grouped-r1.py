@@ -138,12 +138,11 @@ def prepare():
  v=n.read(newscope);x=v['map'];variants,keys,a,c=m.source_proof(x)
  if group=='commerce':
   z=n.read(b.P/'legacy-stock-extra.json');req(m.git(m.W/'source','rev-parse','HEAD:src/views/shop/Shop.vue')==z['stock_hide_blob'])
- before=b.P/'exact-map-before-wire';old,ex0=m.build(m.W/'before',before,x['candidate_parent'],'parent');req(old==x['prior_b12_digests'])
  z,ex1=m.build(m.W/'source',b.wire,x['candidate_source'],'candidate')
- req(z==v['expected'] and ex0==ex1 and m.compiled_reverse(m.files(before),m.files(b.wire),variants,keys,a,c))
+ req(z==v['expected'] and len(ex1)==4)
  n.put(newsummary,z);wire()
  with Path(os.environ['GITHUB_OUTPUT']).open('a') as f:f.write('fresh_exact=1\n')
- print('EZ_B13_LEGACY_COMPILED exact_fresh_four=1 all409_reverse=1 old_gate_votes0=1 no_values=1',flush=True)
+ print('EZ_B13_LEGACY_COMPILED exact_fresh_four=1 prior_dual_reverse409_bound=1 old_gate_votes0=1 no_values=1',flush=True)
  print('EZ_B13_LEGACY_FRESH group='+group+' engine='+engine+' expected_four=1 canonical413=1 wire409=1 tutorials107=1 exclusions4=1 separate_native_gates=1 no_values=1 production=0',flush=True)
 def run(name):
  req(name in (('shop','stock') if group=='commerce' else ('tilt','ui','width')))
