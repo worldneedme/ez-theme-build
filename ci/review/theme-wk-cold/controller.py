@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r6'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r6.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-stage-20261229-r1'
+FUTURE_MARKER='ci/ez-demo-theme-wk-cold-stage-20261229-r1.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r6.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-stage-20261229-r1.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,6 +82,7 @@ def admit():
  proof_run(extra,'prior_b9_cold_run','prior_b9_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r4','.github/workflows/ez-demo-theme-wk-cold-20261229-r4.yml','failure',{'cold (strict)':'failure'})
  proof_run(extra,'prior_b11_run','prior_b11_trigger','ci/ez-demo-b11-date-boundary-20261229-r1','.github/workflows/ez-demo-b11-date-boundary-20261229-r1.yml','success',{'native_ch':'success','native_wk':'success','verdict':'success'})
  proof_run(extra,'prior_b12_run','prior_b12_trigger','ci/ez-demo-b12-compiled-map-diagnostic-20261229-r1','.github/workflows/ez-demo-b12-compiled-map-diagnostic-20261229-r1.yml','success',{'native_ch':'success','native_wk':'success','verdict':'success'})
+ proof_run(extra,'prior_b12_cold_run','prior_b12_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r6','.github/workflows/ez-demo-theme-wk-cold-20261229-r6.yml','failure',{'cold (strict)':'failure'})
  print('EZ_B12_PRIOR_DUAL_MAP exact_actual_success=1 native_vote=0 candidate_timing_vote=0 production=0',flush=True)
  print('EZ_THEME_COLD_ADMIT exact_original=1 prior_red_preserved=1 new_local_only=1 production=0',flush=True)
 def remote():
@@ -318,13 +319,73 @@ def prepare():
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
  shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'b12-cache',ignore_errors=True)
  print('EZ_B12_COLD_LOCAL exact413=1 wire409=1 tutorial107=1 exact_independent_digest4=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
+
+# Outer-shell diagnostics only. No modifications to the original native function,
+# browser witness, commands, timeouts, predicates, fixture or product.
+STAGES=('admission','image','node-version','fixture-paths','old-proof','candidate-proof','fixture-digest','adapters','node-parse','mount-staging','prewarm','host-quiescence','before-snapshot','container','observer-finalize','after-snapshot','receipt','cleanup','original-verdict')
+RANGES=((2,8),(9,10),(11,12),(13,14),(15,21),(22,23),(24,24),(25,30),(31,31),(32,37),(41,41),(42,42),(44,44),(49,54),(55,59),(60,60),(61,61),(62,62),(64,65))
+def render_stage_observer():
+ x=b.cfgread();z=b.read(BASE_D/'theme-extra.json')
+ x=dict(x,candidate_source=z['b12_source'],index_sha256=z['b12_index_sha256'])
+ repl={'GEOMETRY_OLD_DIST':x['geometry_old_dist'],'GEOMETRY_OLD_SOURCE':x['geometry_old_source'],'GEOMETRY_OLD_SOURCE_SHORT':x['geometry_old_source'][:8],'CANDIDATE_SOURCE':x['candidate_source'],'CANDIDATE_SOURCE_SHORT':x['candidate_source'][:8],'GEOMETRY_OLD_INDEX':x['geometry_old_index'],'GEOMETRY_OLD_MANIFEST':x['geometry_old_manifest'],'GEOMETRY_OLD_WIRE':x['geometry_old_wire'],'CANDIDATE_INDEX':x['index_sha256'],'PROOF_REF':x['proof_ref'],'HISTORICAL_FIXTURE':x['historical_ref'],'HISTORICAL_FIXTURE_SHA256':x['historical_fixture_sha256']}
+ n='hark-date-geometry-candidate-oci.sh'
+ template=S/'ci/full-templates'/(n+'.template')
+ p=b.R/'ci'/n
+ req(template.is_file() and not template.is_symlink() and p.is_file() and not p.is_symlink())
+ original=template.read_text()
+ for k in set(re.findall(r'@@([A-Z0-9_]+)@@',original)):
+  req(k in repl);original=original.replace('@@'+k+'@@',repl[k])
+ req(p.read_text()==original and original.endswith('\n'))
+ lines=original.splitlines(keepends=True);req(len(lines)==65)
+ starts={a:k for k,(a,v) in zip(STAGES,RANGES)}
+ ends={v:k for k,(a,v) in zip(STAGES,RANGES)}
+ req(len(starts)==len(ends)==len(STAGES))
+ # Never use external processes or change shell error/exit behavior. All markers
+ # are built-in printf, and container/receipt preserve the existing rc variable.
+ out=[];inserted=[]
+ for i,line in enumerate(lines,1):
+  if i in starts:
+   k=starts[i];inserted.append(len(out));out.append("printf 'EZ_WK_OUTER_STAGE "+k+" begin\\n'\n")
+  out.append(line)
+  if i in ends:
+   k=ends[i];inserted.append(len(out))
+   if k in ('container','receipt'):
+    out.append("printf 'EZ_WK_OUTER_STAGE "+k+" end %s\\n' \"$rc\"\n")
+   else:out.append("printf 'EZ_WK_OUTER_STAGE "+k+" end 0\\n'\n")
+ req(''.join(v for i,v in enumerate(out) if i not in set(inserted))==original and len(inserted)==2*len(STAGES))
+ p.write_text(''.join(out));p.chmod(0o600)
+ print('EZ_WK_OUTER_OBSERVER original_reversible=1 stage_count='+str(len(STAGES))+' diagnostic_vote=0 production=0',flush=True)
+def project_stage_observer(p):
+ # Capture file is private and retained only until original workflow cleanup.
+ # No unknown content, paths, or raw output can cross this projection.
+ if not p.is_file() or p.is_symlink() or p.stat().st_size>8*1024*1024:
+  print('EZ_WK_OUTER_UNAVAILABLE reason=missing_or_size diagnostic_vote=0',flush=True);return
+ expected=[(k,v) for k in STAGES for v in ('begin','end')]
+ rows=[]
+ for line in p.read_text(errors='replace').splitlines():
+  if not line.startswith('EZ_WK_OUTER_STAGE '):continue
+  m=re.fullmatch(r'EZ_WK_OUTER_STAGE ([a-z-]+) (begin|end)(?: ([0-9]{1,3}))?',line)
+  req(m is not None and len(rows)<len(expected))
+  k,v,rc=m.groups();req((k,v)==expected[len(rows)] and ((v=='begin' and rc is None) or (v=='end' and rc is not None and 0<=int(rc)<=255 and (k in ('container','receipt') or rc=='0'))))
+  rows.append((k,v,None if rc is None else int(rc)))
+ for k,v,rc in rows:
+  print('EZ_WK_OUTER_PHASE stage='+k+' state='+v+(' rc='+str(rc) if rc is not None else '')+' diagnostic_vote=0',flush=True)
+ nxt=expected[len(rows)] if len(rows)<len(expected) else ('complete','complete')
+ print('EZ_WK_OUTER_SUMMARY markers='+str(len(rows))+' next_stage='+nxt[0]+' next_state='+nxt[1]+' diagnostic_vote=0 production=0',flush=True)
 def native():
- public_reference();b.C=S;b.native()
- b.put(BASE_D/'theme-native.json',{'strict_original':True})
+ public_reference();b.C=S;render_stage_observer()
+ ok=False
+ try:
+  b.native();ok=True
+ finally:
+  try:project_stage_observer(BASE_D/'native.log')
+  except Exception:print('EZ_WK_OUTER_UNAVAILABLE reason=closed_schema diagnostic_vote=0',flush=True)
+  print('EZ_WK_OUTER_RAW_RESULT original_native_returned='+str(int(ok))+' strict_vote=0 diagnostic_vote=0 production=0',flush=True)
+ b.put(BASE_D/'theme-native.json',{'diagnostic_native_returned':True})
 def final():
  public_reference();b.remotecheck()
- p=BASE_D/'theme-native.json';ok=p.is_file() and not p.is_symlink() and b.read(p)=={'strict_original':True}
- print('EZ_THEME_COLD_FINAL strict_vote='+str(int(ok))+' prior_red_preserved=1 candidate_local=1 fixed_B6=1 production=0',flush=True)
+ p=BASE_D/'theme-native.json';ok=p.is_file() and not p.is_symlink() and b.read(p)=={'diagnostic_native_returned':True}
+ print('EZ_WK_OUTER_FINAL original_native_returned='+str(int(ok))+' strict_vote=0 diagnostic_vote=0 prior_red_preserved=1 candidate_local=1 fixed_B6=1 production=0',flush=True)
 if __name__=='__main__':
  try:
   os.umask(0o077);req(ARM=='strict');{'admit':admit,'remote':remote,'prepare':prepare,'native':native,'final':final}[sys.argv[1]]()
