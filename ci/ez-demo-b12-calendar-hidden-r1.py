@@ -4,11 +4,11 @@ from pathlib import Path
 spec=importlib.util.spec_from_file_location('compiled_map',Path(__file__).with_name('ez-demo-b12-compiled-map-diagnostic-r1.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);t=m.t
 q=t.q;p=t.p;d=t.d;n=t.n;b=t.b;req=b.req
-MARKER='ci/ez-demo-b12-calendar-hidden-20261229-r3.request'
+MARKER='ci/ez-demo-b12-calendar-hidden-dual-20261229-r1.request'
 b.MARKER=n.MARKER=d.MARKER=p.MARKER=q.MARKER=t.MARKER=m.MARKER=MARKER
 scope=b.P/'b12-calendar-hidden.json'
 def admit_actual_run(x,ev):
- e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-20261229-r3';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-20261229-r3.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
+ e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-dual-20261229-r1';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-dual-20261229-r1.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
  b.req(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) and run_id>0 and trigger!=control)
  b.req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger and e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
  b.req(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_ACTOR'].lower()==owner and e['GITHUB_TRIGGERING_ACTOR'].lower()==owner)
@@ -51,7 +51,7 @@ b.admit_actual_run=admit_actual_run
 
 def admit():
  x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=b.unique)
- fields={'b12_actual_run','b12_actual_trigger','b12_canonical_sha256','b12_wire_sha256','b12_index_sha1','b12_index_sha256','prior_hidden_run','prior_hidden_trigger','prior_hidden_control','prior_hidden_job_ch','prior_hidden_job_wk'}
+ fields={'b12_actual_run','b12_actual_trigger','b12_canonical_sha256','b12_wire_sha256','b12_index_sha1','b12_index_sha256','prior_hidden_run','prior_hidden_trigger','prior_hidden_control','prior_hidden_job_ch','prior_hidden_job_wk','prior_hidden_r3_run','prior_hidden_r3_trigger','prior_hidden_r3_control','prior_hidden_r3_job_ch'}
  z={k:x.pop(k) for k in fields}
  for k,v in z.items():
   req(type(v)is str and re.fullmatch(r'[0-9]{6,20}' if k.endswith('_run') or '_job_' in k else r'[a-f0-9]{64}' if k.endswith('sha256') else r'[a-f0-9]{40}',v));print('::add-mask::'+v,flush=True)
@@ -109,6 +109,18 @@ def admit():
  oldch=joblog(z['prior_hidden_job_ch']);ch=[json.loads(v) for v in selected(oldch,'EZ_ORDINARY_PRODUCT_CALENDAR_HIDDEN ')]
  req(len(ch)==3 and {v['case'] for v in ch}==set(cases) and all(v['engine']=='chromium' and v['trustedHidden'] and v['nativeHidden']['hidden'] and v['nativeHidden']['map']!='IsViewable' and min(v['hiddenWallMs'],v['hiddenMonotonicMs'],v['realElapsedMs'])>=1700 for v in ch))
  req(selected(oldch,'EZ_FINAL_DATE_HIDDEN_RED ')==['stage=calendar_restore reason=observer_deadline']*3 and not selected(oldch,'EZ_ORDINARY_PRODUCT_CALENDAR_RESUME_PASS '))
+ rs='ez-demo-b12-calendar-hidden-20261229-r3';rt=z['prior_hidden_r3_trigger'];rr=z['prior_hidden_r3_run']
+ req(all(resource('/git/ref/heads/'+k+'/'+rs)['object']['sha']==rt for k in ('ci','trigger')))
+ cm=resource('/commits/'+rt);req([a0['sha'] for a0 in cm['parents']]==[z['prior_hidden_r3_control']] and [(v['filename'],v['status']) for v in cm['files']]==[('ci/'+rs+'.request','added')])
+ hx=get('',rr);rp='.github/workflows/'+rs+'.yml';req(hx['head_sha']==rt and hx['head_branch']=='ci/'+rs and hx['event']=='push' and hx['run_attempt']==1 and hx['status']=='completed' and hx['conclusion']=='failure' and hx['path'] in (rp,rp+'@refs/heads/ci/'+rs))
+ ar=resource('/actions/runs?head_sha='+rt+'&event=push&per_page=100');req(ar['total_count']==len(ar['workflow_runs'])==1 and str(ar['workflow_runs'][0]['id'])==rr)
+ jx=get('/jobs?filter=latest&per_page=100',rr);req(jx['total_count']==len(jx['jobs'])==2 and {v['name']:v['conclusion'] for v in jx['jobs']}=={'native_ch':'failure','verdict':'failure'})
+ row=next(v for v in jx['jobs'] if v['name']=='native_ch');req(str(row['id'])==z['prior_hidden_r3_job_ch'] and row['status']=='completed' and str(row['run_id'])==rr and any(s['name']=='Compile corrected exact private source and record local wire commitment' and s['conclusion']=='success' for s in row['steps']) and any(s['name']=='Genuine native hidden midnight and resume three cases' and s['conclusion']=='failure' for s in row['steps']))
+ logs=joblog(z['prior_hidden_r3_job_ch']);req(selected(logs,'EZ_FINAL_DATE_BYTES ')==['exact_prior4=1 fresh=1 no_votes_transferred=1 production=0'])
+ r3hidden=[json.loads(v) for v in selected(logs,'EZ_ORDINARY_PRODUCT_CALENDAR_HIDDEN ')];req(len(r3hidden)==3 and {v['case'] for v in r3hidden}==set(cases) and all(v['trustedHidden'] and v['nativeHidden']['hidden'] and v['nativeHidden']['map']!='IsViewable' and min(v['hiddenWallMs'],v['hiddenMonotonicMs'],v['realElapsedMs'])>=1700 for v in r3hidden))
+ r3=[json.loads(v) for v in selected(logs,'EZ_FINAL_DATE_RESTORE_DIAG ')];req(len(r3)==3 and {v['case'] for v in r3}==set(cases) and all(v['failedStage']=='calendar_foreground_ready' and v['trustedVisible'] is False and v['originalTotalDeadlineMs']==3000 for v in r3))
+ req(selected(logs,'EZ_FINAL_DATE_HIDDEN_RED ')==['stage=calendar_foreground_ready reason=actual_visible_restore']*3 and not selected(logs,'EZ_ORDINARY_PRODUCT_CALENDAR_RESUME_PASS '))
+ print('EZ_DATE_HIDDEN_R3_PRIOR native_hidden3=1 primary_restore_red3_retained=1 no_product_vote=1',flush=True)
  print('EZ_DATE_HIDDEN_PRIOR wk3_native_exact_retained=1 old_ch_hidden3_restore_red=1 no_wk_rerun=1 no_product_vote_transfer=1',flush=True)
  os.environ['INPUT_JSON']=b.canon(x);m.admit();n.put(scope,z)
 def exact():
@@ -134,23 +146,29 @@ def run():
  with log.open('xb') as f:
   os.fchmod(f.fileno(),0o600);rc=subprocess.run(['bash',str(shell)],env=env,stdout=f,stderr=subprocess.STDOUT,timeout=1250).returncode
  req(log.stat().st_size<=8388608)
- terminal=[];hidden=[]
+ primary=[];hidden=[];dual=[];fail=[]
  for line in log.read_text(errors='replace').splitlines():
-  if line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_RESUME_PASS '):
-   row=json.loads(line.split(' ',1)[1]);terminal.append(row);print(line,flush=True)
+  if line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_DIAGNOSTIC_PRIMARY_COMPLETE '):primary.append(json.loads(line.split(' ',1)[1]))
   elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_HIDDEN '):
    row=json.loads(line.split(' ',1)[1]);hidden.append(row);print(line,flush=True)
-  elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_RESTORE_DIAG '):
-   row=json.loads(line.split(' ',1)[1]);req(row['failedStage'] in ('calendar_foreground_ready','calendar_restored_snapshot') and type(row['foregroundReports'])is int and 0<=row['foregroundReports']<=88 and type(row['trustedVisible'])is bool and type(row['foregroundFocus'])is bool and row['originalTotalDeadlineMs']==3000)
-   print('EZ_FINAL_DATE_RESTORE_DIAG '+json.dumps({k:row[k] for k in ('case','failedStage','foregroundReports','trustedVisible','foregroundFocus','elapsedWallMs','originalTotalDeadlineMs')},sort_keys=True,separators=(',',':')),flush=True)
+  elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_DUAL_PATH '):dual.append(json.loads(line.split(' ',1)[1]))
   elif line.startswith('EZ_ORDINARY_PRODUCT_FAIL '):
-   row=json.loads(line.split(' ',1)[1]);print('EZ_FINAL_DATE_HIDDEN_RED stage='+row['stage']+' reason='+row['reason'],flush=True)
- cases={'dec_start':('2026-12-09','2026-12-10',False,True),'year_turn':('2026-12-31','2027-01-01',True,True),'jan_end':('2027-01-15','2027-01-16',True,False)}
- req(rc==0 and len(terminal)==len(hidden)==3 and {x['case'] for x in terminal}==set(cases) and {x['case'] for x in hidden}==set(cases))
- for x in terminal:
-  req(x['engine']==os.environ['HARK_DOC_ENGINE'] and (x['before'],x['after'],x['beforeActive'],x['afterActive'])==cases[x['case']] and x['trustedHidden'] and x['trustedVisible'] and x['actualX11'] and x['naturalMidnight'] and x['nativeClicks'] and 0<=x['restoreMs']<=3000)
- for x in hidden:req(x['trustedHidden'] and x['nativeHidden']['hidden'] and x['nativeHidden']['map']!='IsViewable' and min(x['hiddenWallMs'],x['hiddenMonotonicMs'],x['realElapsedMs'])>=1700 and x['hiddenSamples']>=2)
- exact();print('EZ_FINAL_DATE_HIDDEN_STRICT engine='+os.environ['HARK_DOC_ENGINE']+' cases=3 synthetic_calendar_only=1 native_X11=1 no_virtual_visibility=1 production=0',flush=True)
+   row=json.loads(line.split(' ',1)[1]);fail.append(row);print('EZ_FINAL_DATE_HIDDEN_DIAGNOSTIC_RED stage='+row['stage']+' reason='+row['reason'],flush=True)
+ req(len(hidden)==len(dual)==1 and len(primary)<=1 and len(fail)<=1)
+ h=hidden[0];u=dual[0];req(h['case']==u['case']=='jan_end' and h['engine']==u['engine']=='chromium' and h['before']=='2027-01-15' and h['after']=='2027-01-16' and h['trustedHidden'] and h['nativeHidden']['hidden'] and h['nativeHidden']['map']!='IsViewable' and min(h['hiddenWallMs'],h['hiddenMonotonicMs'],h['realElapsedMs'])>=1700 and h['hiddenSamples']>=2)
+ req(u['diagnostic_only'] is True and u['product_vote']==0 and u['native_activation_returned'] is True and u['original_deadline_ms']==3000)
+ keys=('primary_gate_pass','primary_hidden_event','passive_hidden_event','primary_visible_event','passive_visible_event','primary_post_visible_focus','passive_post_visible_focus');req(all(type(u[k])is bool for k in keys))
+ req(0<=u['primary_post_reports']<=88 and 0<=u['passive_post_reports']<=48 and u['native_focus_class'] in ('A','A_child','B','B_child','root','WM_frame','other','invalid') and 0<=u['elapsed_wall_ms']<=7000)
+ for k in ('primary_visible_delta_ms','passive_visible_delta_ms'):req(u[k] is None or isinstance(u[k],(int,float)) and 0<=u[k]<=7000)
+ if rc==0:
+  req(u['primary_gate_pass'] and len(primary)==1 and not fail and primary[0]['afterActive'] is False and primary[0]['nativeClicks'] is True and primary[0]['trustedVisible'] is True and 0<=primary[0]['restoreMs']<=3000)
+ else:req(len(fail)==1 and not primary)
+ # Do not transfer a pass or infer event absence from missing transport. No retry.
+ av,bv=u['primary_visible_event'],u['passive_visible_event'];classification=('both_actual_events' if av and bv else 'actual_visible_B_only' if bv else 'actual_visible_A_only' if av else 'neither_received_unresolved')
+ safe={k:u[k] for k in (*keys,'primary_post_reports','passive_post_reports','primary_visible_delta_ms','passive_visible_delta_ms','native_focus_class','elapsed_wall_ms','original_deadline_ms')}
+ print('EZ_DATE_HIDDEN_DUAL_PATH_DIAGNOSTIC '+json.dumps({'case':'jan_end','classification':classification,**safe,'primary_rc':rc,'diagnostic_only':1,'old_R3_red_retained':1,'product_vote':0,'production':0},sort_keys=True,separators=(',',':')),flush=True)
+ exact();print('EZ_DATE_HIDDEN_DUAL_OBSERVATION_COMPLETE cases=1 primary_original_deadline=3000 no_late_retry=1 no_synthetic_visibility=1 no_product_vote=1 production=0',flush=True)
+
 if __name__=='__main__':
  try:
   os.umask(0o077);req(len(sys.argv)==2 and sys.argv[1] in ('admit','prepare','remote','ordinary_prepare','run'));{'admit':admit,'prepare':prepare,'remote':n.remote,'ordinary_prepare':ordinary_prepare,'run':run}[sys.argv[1]]()

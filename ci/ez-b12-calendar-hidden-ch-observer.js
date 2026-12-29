@@ -49,7 +49,18 @@ function attach(){
    const row={kind:k,trusted:e.isTrusted,ptype:e.pointerType,time:A.performance.now(),x:e.clientX,y:e.clientY};
    if(k==='pointermove'){move=row;return;}if(inputs.length<100)inputs.push(row);
  },{capture:true,passive:true});
- d.addEventListener('visibilitychange',e=>{if(visibility.length<48)visibility.push({trusted:e.isTrusted,hidden:d.hidden,vis:d.visibilityState,time:A.performance.now(),phase:root()?.querySelector(S)?.getAttribute('data-snow-phase')??null});},{capture:true,passive:true});
+ let passiveSeq=0;
+ const passiveEvent=e=>{
+  // This callback was installed by B on the actual same-origin A document/window.
+  // The event and sampled properties are from A; the fetch below belongs to B.
+  if(!same()||observed!==d||!e.isTrusted||passiveSeq>=48)return;
+  if(e.type==='visibilitychange'?e.target!==d:!['focus','blur'].includes(e.type)||(e.target!==A&&e.target!==d))return;
+  const row={kind:'calendar_passive',role:'B',seq:++passiveSeq,event:e.type,trusted:e.isTrusted,hidden:d.hidden,visibility:d.visibilityState,focus:d.hasFocus(),time:A.performance.now()};
+  // Existing B-realm network path. No dispatchEvent, focus call, or state mutation.
+  send(row);
+ };
+ d.addEventListener('visibilitychange',e=>{if(visibility.length<48)visibility.push({trusted:e.isTrusted,hidden:d.hidden,vis:d.visibilityState,time:A.performance.now(),phase:root()?.querySelector(S)?.getAttribute('data-snow-phase')??null});passiveEvent(e);},{capture:true,passive:true});
+ for(const k of ['focus','blur'])A.addEventListener(k,passiveEvent,{capture:true,passive:true});
  return true;
 }
 function calendarTarget(){

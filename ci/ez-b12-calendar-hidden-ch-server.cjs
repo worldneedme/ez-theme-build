@@ -56,6 +56,11 @@ const server=http.createServer(async(req,res)=>{
    const a={start:Date.now()};let z;
    try{z=await parse(req,a);a.parsed=Date.now();}catch(e){reportParseFailures++;throw e;}
    assert(reports.length<2048);if(['ack','command'].includes(z.kind)){assert(issued.get(z.id)?.role===z.role);assert(!reports.some(r=>r.kind===z.kind&&r.id===z.id));}
+   if(z.kind==='calendar_passive'){
+    assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
+    assert(z.role==='B'&&z.trusted===true&&['visibilitychange','focus','blur'].includes(z.event)&&Number.isSafeInteger(z.seq)&&z.seq>0&&z.seq<=48&&Number.isFinite(z.time)&&z.time>=0&&typeof z.hidden==='boolean'&&typeof z.focus==='boolean'&&['hidden','visible'].includes(z.visibility));
+    assert(reports.filter(r=>r.kind==='calendar_passive').length<48&&!reports.some(r=>r.kind==='calendar_passive'&&r.seq===z.seq));
+   }
    if(z.kind==='foreground'){
     assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
     assert(Number.isSafeInteger(z.seq)&&z.seq>0&&z.seq<=88&&z.role==='A'&&['visibilitychange','focus','blur'].includes(z.event)&&z.trusted===true&&Number.isFinite(z.time)&&z.time>=0&&typeof z.hidden==='boolean'&&typeof z.focus==='boolean'&&['hidden','visible'].includes(z.visibility)&&reports.filter(r=>r.kind==='foreground').length<48);
