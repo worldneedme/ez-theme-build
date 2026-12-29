@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r1'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r1.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r2'
+FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r2.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r1.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r2.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -75,28 +75,38 @@ def admit():
  b.put(BASE_D/'theme-extra.json',extra);current_run(base)
  proof_run(extra,'prior_dual_run','prior_dual_trigger','ci/ez-demo-b6-wk-cold-dual-20261229-r1','.github/workflows/ez-demo-b6-wk-cold-dual-20261229-r1.yml','failure',{'cold (strict)':'failure','cold (ordinary)':'failure'})
  proof_run(extra,'prior_theme_run','prior_theme_trigger','ci/ez-demo-snowcap-theme-continuity-20261229-r1','.github/workflows/ez-demo-snowcap-theme-continuity-20261229-r1.yml','failure',{'native (candidate, webkit)':'failure','native (candidate, chromium)':'failure','verdict':'failure'})
+ proof_run(extra,'prior_b8_run','prior_b8_trigger','ci/ez-demo-snowcap-theme-continuity-20261229-r2','.github/workflows/ez-demo-snowcap-theme-continuity-20261229-r2.yml','failure',{'native_ch':'failure','native_wk':'failure','verdict':'failure'})
  print('EZ_THEME_COLD_ADMIT exact_original=1 prior_red_preserved=1 new_local_only=1 production=0',flush=True)
 def remote():
  public_reference();b.remotecheck()
-def prove(src,x,z):
- a=x['candidate_source'];m=z['theme_candidate_source'];k='src/assets/styles/base/reset.scss'
- b.checkrepo(src,m,'theme-candidate')
- req(b.git(src,'show','-s','--format=%P',m)==a and b.git(src,'merge-base',a,m)==a)
- req(b.git(src,'diff','--name-status','--no-renames',a,m)=='M\\t'+k and b.git(src,'diff','--numstat','--no-renames',a,m)=='8\\t0\\t'+k and b.H(b.git(src,'diff','--numstat','--no-renames',a,m).encode())==z['theme_hop_numstat_sha256'])
- req(b.git(src,'rev-parse',a+':'+k)==z['theme_old_blob'] and b.git(src,'rev-parse',m+':'+k)==z['theme_new_blob'])
- union=b.git(src,'diff','--numstat','--no-renames',x['snowbank_source'],m)
- req(len(union.splitlines())==6 and b.H(union.encode())==z['theme_union_numstat_sha256'] and b.git(src,'rev-list','--count',x['snowbank_source']+'..'+m)=='7')
- req(b.git(src,'rev-list','--count',x['previous_source']+'..'+m)=='19')
- old=subprocess.check_output(['git','-C',str(src),'show',a+':'+k],stderr=subprocess.DEVNULL);new=(src/k).read_bytes()
- insert=b"// Keep the welcome card's existing entrance identity through a theme commit.\\n// Its scoped fill mode is backwards; all other theme animation resets remain.\\n@media (prefers-reduced-motion: no-preference) {\\n  body.theme-switching .dashboard-container .welcome-card.card-animate {\\n    animation: cardFadeUp .35s ease backwards !important;\\n  }\\n}\\n\\n"
+def prove(s,x,z):
+ a=x['candidate_source'];m=z['theme_candidate_source'];v=z['reduced_candidate_source'];k='src/assets/styles/base/reset.scss'
+ b.checkrepo(s,v,'theme-candidate')
+ req(b.git(s,'rev-parse','HEAD')==v and not b.git(s,'status','--porcelain') and b.git(s,'show','-s','--format=%P',m)==a and b.git(s,'merge-base',a,m)==a)
+ req(b.git(s,'diff','--name-status','--no-renames',a,m)=='M\t'+k and b.git(s,'diff','--numstat','--no-renames',a,m)=='8\t0\t'+k and b.H(b.git(s,'diff','--numstat','--no-renames',a,m).encode())==z['theme_hop_numstat_sha256'])
+ req(b.git(s,'rev-parse',a+':'+k)==z['theme_old_blob'] and b.git(s,'rev-parse',m+':'+k)==z['theme_new_blob'])
+ union=b.git(s,'diff','--numstat','--no-renames',x['snowbank_source'],m)
+ req(len(union.splitlines())==6 and b.H(union.encode())==z['theme_union_numstat_sha256'] and b.git(s,'rev-list','--count',x['snowbank_source']+'..'+m)=='7')
+ old=subprocess.check_output(['git','-C',str(s),'show',a+':'+k],stderr=subprocess.DEVNULL);new=subprocess.check_output(['git','-C',str(s),'show',m+':'+k],stderr=subprocess.DEVNULL)
+ insert=b"// Keep the welcome card's existing entrance identity through a theme commit.\n// Its scoped fill mode is backwards; all other theme animation resets remain.\n@media (prefers-reduced-motion: no-preference) {\n  body.theme-switching .dashboard-container .welcome-card.card-animate {\n    animation: cardFadeUp .35s ease backwards !important;\n  }\n}\n\n"
  req(new.count(insert)==1 and insert not in old and new.replace(insert,b'',1)==old)
+ req(b.git(s,'show','-s','--format=%P',v)==m and b.git(s,'merge-base',m,v)==m and b.git(s,'diff','--name-status','--no-renames',m,v)=='M\t'+k and b.git(s,'diff','--numstat','--no-renames',m,v)=='7\t0\t'+k and b.H(b.git(s,'diff','--numstat','--no-renames',m,v).encode())==z['reduced_hop_numstat_sha256'])
+ req(b.git(s,'rev-parse',v+':'+k)==z['reduced_new_blob'])
+ union2=b.git(s,'diff','--numstat','--no-renames',x['snowbank_source'],v)
+ req(len(union2.splitlines())==6 and b.H(union2.encode())==z['reduced_union_numstat_sha256'] and b.git(s,'rev-list','--count',x['snowbank_source']+'..'+v)=='8')
+ final=(s/k).read_bytes();req(b.git(s,'hash-object',str(s/k))==z['reduced_new_blob'] and final!=new)
+ reduced=b"// Retain the original reduced-motion entrance identity during theme commit.\n@media (prefers-reduced-motion: reduce) {\n  body.theme-switching .dashboard-container .welcome-card.card-animate {\n    animation: cardFadeUp .01ms ease backwards !important;\n  }\n}\n\n"
+ req(final.count(reduced)==1 and reduced not in new and final.replace(reduced,b'',1)==new)
+ req(b.git(s,'rev-list','--count',x['previous_source']+'..'+v)=='20')
  import tempfile
  with tempfile.TemporaryDirectory(prefix='ez-theme-reverse-',dir=BASE_D) as tmp:
   env=dict(b.envsafe());env['GIT_INDEX_FILE']=str(Path(tmp)/'index')
   def idx(*args,payload=None):
-   r=subprocess.run(['git','-C',str(src),*args],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(r.returncode==0);return r.stdout
-  idx('read-tree',m);patch=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',a,m);idx('apply','--cached','--reverse','--check','-',payload=patch);idx('apply','--cached','--reverse','-',payload=patch);req(not idx('diff','--cached','--exit-code',a))
- print('EZ_THEME_COLD_SOURCE exact_new_hop=1 union6=1 reverse_index=1 original_B6_proved=1 no_values=1',flush=True)
+   r=subprocess.run(['git','-C',str(s),*args],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(r.returncode==0);return r.stdout
+  idx('read-tree',v)
+  for prev,next_ref in ((m,v),(a,m)):
+   patch=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',prev,next_ref);idx('apply','--cached','--reverse','--check','-',payload=patch);idx('apply','--cached','--reverse','-',payload=patch);req(not idx('diff','--cached','--exit-code',prev))
+ print('EZ_THEME_PRIVATE_CHAIN exact_new_hops=2 union6=1 reverse_index=1 original_B6_proved=1 no_values=1',flush=True)
 def compare_wire(old,new):
  a={k:v for k,v in b.maps(old).items() if k not in b.EXCLUDED};c={k:v for k,v in b.maps(new).items() if k not in b.EXCLUDED};req(len(a)==len(c)==409)
  def key(k):return re.sub(r'^(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)$',r'\1.@.\2',k)
@@ -106,15 +116,19 @@ def compare_wire(old,new):
   return g
  ga,gc=groups(a),groups(c);req(set(ga)==set(gc) and all(len(ga[k])==len(gc[k]) for k in ga))
  rule=re.compile(rb'@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*body\.theme-switching\s+\.dashboard-container\s+\.welcome-card\.card-animate\s*\{\s*animation:\s*([^{};!]+)\s*!important;?\s*\}\s*\}')
- stripped={};count=0
+ reduced_rule=re.compile(rule.pattern.replace(b'no-preference',b'reduce'))
+ stripped={};count=0;reduced_count=0
  for k,v in c.items():
   data=v.read_bytes()
   if k.startswith('static/css/') and k.endswith('.css'):
    def exact_rule(m):
     tokens=m.group(1).split();req(len(tokens) in (3,4) and tokens.count(b'cardFadeUp')==1 and tokens.count(b'backwards')==1 and sum(t in (b'.35s',b'0.35s',b'350ms') for t in tokens)==1 and all(t in (b'cardFadeUp',b'backwards',b'.35s',b'0.35s',b'350ms',b'ease') for t in tokens) and tokens.count(b'ease')==(len(tokens)-3));return b''
    data,num=rule.subn(exact_rule,data);count+=num
+   def exact_reduced(m):
+    tokens=m.group(1).split();req(len(tokens) in (3,4) and tokens.count(b'cardFadeUp')==1 and tokens.count(b'backwards')==1 and sum(t in (b'.01ms',b'0.01ms',b'.00001s',b'0.00001s',b'1e-05s',b'1e-5s') for t in tokens)==1 and all(t in (b'cardFadeUp',b'backwards',b'.01ms',b'0.01ms',b'.00001s',b'0.00001s',b'1e-05s',b'1e-5s',b'ease') for t in tokens) and tokens.count(b'ease')==(len(tokens)-3));return b''
+   data,num=reduced_rule.subn(exact_reduced,data);reduced_count+=num
   stripped[k]=data
- req(count==1)
+ req(count==1 and reduced_count==1)
  def normalize(raw,mapping):
   if not mapping:return raw
   pat=re.compile(b'|'.join(re.escape(v) for v in sorted(mapping,key=len,reverse=True)))
@@ -135,8 +149,8 @@ def compare_wire(old,new):
   else:req(k==v and data==prior)
   changed+=int(k!=v or data!=prior)
   if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k):tuts+=1;req(k==v and data==prior)
- req(tuts==107 and changed>0)
- print('EZ_THEME_BUILD_COMPARE normalized409=1 tutorials107=1 strict_css_addition=1 all_changed_explained=1 changed_files='+str(changed)+' production=0',flush=True)
+ req(tuts==107 and changed==68)
+ print('EZ_THEME_BUILD_COMPARE normalized409=1 tutorials107=1 strict_css_additions=2 all_changed_explained=1 changed_files='+str(changed)+' production=0',flush=True)
 def prepare():
  public_reference();b.C=S;b.prepare()
  x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.theme-candidate'
@@ -149,9 +163,10 @@ def prepare():
  a=b.maps(old);c=b.maps(new)
  req(len(a)==len(c)==413 and {k for k in c if b.blocked(k)}==b.EXCLUDED and all(a[k].read_bytes()==c[k].read_bytes() for k in b.EXCLUDED))
  compare_wire(old,new)
- req(b.wire(c)==z['theme_wire_sha256'])
+ rows=[[k,b.H(v.read_bytes()),v.stat().st_size] for k,v in sorted(c.items())]
+ req(b.wire(c)==z['theme_wire_sha256'] and b.H(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==z['b8_canonical_sha256'] and b.S(c['index.html'].read_bytes())==z['b8_index_sha1'] and b.H(c['index.html'].read_bytes())==z['b8_index_sha256'])
  # Exact new identity loaded by original native receipt. Remote config remains B6.
- stamp=dict(x,candidate_source=z['theme_candidate_source'],index_sha256=b.H(c['index.html'].read_bytes()))
+ stamp=dict(x,candidate_source=z['reduced_candidate_source'],index_sha256=b.H(c['index.html'].read_bytes()))
  b.render(stamp)
  req(not (BASE_D/'candidate-b6.json').exists());(BASE_D/'candidate.json').rename(BASE_D/'candidate-b6.json')
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
