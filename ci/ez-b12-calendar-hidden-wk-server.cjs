@@ -1,0 +1,70 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm'),assert=require('node:assert/strict');
+const wire='/hark-run/dist',priv='/hark-run/private-fixture',work='/hark-run/work',theme=process.env.ORDINARY_THEME;
+assert(['light','dark'].includes(theme));
+const raw=fs.readFileSync(path.join(priv,'fixture.cjs'),'utf8'),workflow=fs.readFileSync(path.join(priv,'codec.readonly'),'utf8');
+const once=(needle)=>{assert(raw.indexOf(needle)>=0&&raw.indexOf(needle)===raw.lastIndexOf(needle));return raw.indexOf(needle);};
+const cut=(a,b)=>{const i=once(a),j=raw.indexOf(b,i+a.length);assert(j>i);return raw.slice(i,j);};
+const constants=['A','B','SUB'].map(k=>{const x=raw.split('\n').filter(l=>l.startsWith('const '+k+' = '));assert.equal(x.length,1);return x[0];}).join('\n');
+const codec=workflow.match(/const EZ_KEY = Buffer\.from\('([^']+)', '([^']+)'\);/);assert(codec);
+const key=Buffer.from(codec[1],codec[2]);
+const aa=once("  await ctx.route('**/*', async route => {"),bb=raw.indexOf('\n  });',aa);assert(bb>aa);
+const routeFn=raw.slice(aa+"  await ctx.route('**/*', ".length,bb+4);assert(routeFn.startsWith('async route => {')&&routeFn.trim().endsWith('}'));
+const api=cut('function apiPath(req) {','async function serve()');
+const getLogin=(field)=>{const m=[...raw.matchAll(new RegExp("await page\\.locator\\('#"+field+"'\\)\\.fill\\(('(?:[^'\\\\]|\\\\.)*')\\);",'g'))];assert.equal(m.length,1);const val=vm.runInNewContext(m[0][1],Object.create(null),{timeout:50});assert(typeof val==='string'&&val.length>=1&&val.length<=128);return val;};
+const login={email:getLogin('email'),password:getLogin('password')};
+assert(login.email.endsWith('@example.test'));
+let base,counts={},rejected=0,fixtureErrors=0;
+const build=new Function('crypto','Buffer','key','base',constants+'\n'+api+'\nconst imports=true,fixtureEditorial=false,fixtureArticleLong=false,fixtureInline=false,errors=[];let servedNotices=0;return {apiPath,route:('+routeFn+'),errors};');
+let fixture;
+const worker=fs.readFileSync('/hark-run/control/worker.js','utf8');
+const observer=fs.readFileSync('/hark-run/control/observer.js','utf8');
+let reports=[],counter=0,stream=null;
+const max=1024*1024;
+const parse=async(req)=>{let bufs=[],n=0;for await(const c of req){n+=c.length;assert(n<=max);bufs.push(c);}return JSON.parse(Buffer.concat(bufs).toString('utf8'));};
+const send=(res,status,body,mime='application/json')=>{const b=Buffer.isBuffer(body)?body:Buffer.from(typeof body==='string'?body:JSON.stringify(body));res.writeHead(status,{'Content-Type':mime,'Content-Length':b.length,'Cache-Control':'no-store'});res.end(b);};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.ico':'image/x-icon'};
+const server=http.createServer(async(req,res)=>{
+ try{
+  assert(req.socket.remoteAddress==='127.0.0.1');
+  const u=new URL(req.url,base);
+  if(u.pathname==='/__calendar_entry'&&req.method==='GET'){const raw=fs.readFileSync(path.join(wire,'index.html'));assert.equal(crypto.createHash('sha256').update(raw).digest('hex'),process.env.DATE_INDEX_SHA256);const html=raw.toString('utf8'),tag='<head>',add='<script src="/__calendar_clock.js"></script>';assert(Buffer.from(html).equals(raw)&&html.split(tag).length===2&&!html.includes(add));const injected=html.replace(tag,tag+add);assert.equal(injected.replace(add,''),html);return send(res,200,injected,'text/html; charset=utf-8');}
+  if(u.pathname==='/__calendar_clock.js'&&req.method==='GET'){const days={dec_start:'2026-12-09',year_turn:'2026-12-31',jan_end:'2027-01-15'};const date=days[process.env.DATE_CASE];assert(date);const iso=JSON.stringify(date+'T23:58:30+08:00');const script=`(()=>{const Real=Date,offset=Real.parse(${iso})-Real.now();function CalendarDate(...args){if(!new.target)return new Real(Real.now()+offset).toString();return Reflect.construct(Real,args.length?args:[Real.now()+offset],new.target===CalendarDate?Real:new.target)}Object.setPrototypeOf(CalendarDate,Real);CalendarDate.prototype=Real.prototype;Object.defineProperty(CalendarDate,'now',{value:()=>Real.now()+offset});Date=CalendarDate;})();`;return send(res,200,script,'text/javascript; charset=utf-8');}
+  if(u.pathname==='/__observer'&&req.method==='GET')return send(res,200,'<!doctype html><meta charset=utf-8><title>EZ_ORDINARY_PRODUCT_OBSERVER</title><button id=open type=button style="position:fixed;inset:0;font-size:22px" disabled>Open local synthetic test</button><script src="/__observer.js"></script>','text/html; charset=utf-8');
+  if(u.pathname==='/__observer.js'&&req.method==='GET')return send(res,200,observer,'text/javascript; charset=utf-8');
+  if(u.pathname==='/__fixture_worker.js'&&req.method==='GET')return send(res,200,worker,'text/javascript; charset=utf-8');
+  if(u.pathname==='/__fixture_rpc'&&req.method==='POST'){
+   const z=await parse(req);
+   assert.deepEqual(Object.keys(z).sort(),['acr','iv','method','url']);
+   assert(typeof z.url==='string'&&z.url.length<=8192&&['GET','POST','OPTIONS'].includes(z.method)&&typeof z.iv==='string'&&z.iv.length<=16&&typeof z.acr==='string'&&z.acr.length<=1024);
+   const u=new URL(z.url);assert(['https:','http:'].includes(u.protocol)&&!u.username&&!u.password);
+   const request={url:()=>z.url,method:()=>z.method,headers:()=>({'x-iv':z.iv,'access-control-request-headers':z.acr}),resourceType:()=> 'fetch'};
+   let endpoint;try{endpoint=fixture.apiPath(request);}catch(e){fixtureErrors++;return send(res,403,{blocked:true});}
+   if(!endpoint){rejected++;return send(res,403,{blocked:true});}
+   assert(/^\/(?:guest|passport|user)\/[A-Za-z0-9/_-]+$/.test(endpoint)||endpoint==='/fixture-options');
+   let response=null;await fixture.route({request:()=>request,abort:()=>{fixtureErrors++;},continue:()=>{fixtureErrors++;},fulfill:q=>{response=q;}});
+   assert(response&&fixture.errors.length===0&&fixtureErrors===0&&[200,204].includes(response.status));
+   counts[endpoint]=(counts[endpoint]||0)+1;
+   return send(res,200,{status:response.status,headers:response.headers,body:response.body||''});
+  }
+  if(u.pathname==='/__event_stream'&&req.method==='GET'){
+   assert(stream===null);res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(':\n\n');stream=res;
+   res.on('close',()=>{if(stream===res)stream=null;});return;
+  }
+  if(u.pathname==='/__report'&&req.method==='POST'){const z=await parse(req);assert(reports.length<1024);reports.push({received:Date.now(),...z});return send(res,200,{ok:true});}
+  if(u.pathname==='/__driver/reports'&&req.method==='GET')return send(res,200,[...reports.filter(x=>['ready','open','fail'].includes(x.kind)),...reports.filter(x=>x.kind==='command').slice(-8)]);
+  if(u.pathname==='/__driver/login'&&req.method==='GET')return send(res,200,login);
+  if(u.pathname==='/__driver/theme'&&req.method==='GET')return send(res,200,{theme});
+  if(u.pathname==='/__driver/counts'&&req.method==='GET')return send(res,200,{login:counts['/passport/auth/login']||0,user:counts['/user/info']||0,subscribe:counts['/user/getSubscribe']||0,fixtureErrors:fixtureErrors+fixture.errors.length,rejected});
+  if(u.pathname==='/__driver/command'&&req.method==='POST'){
+   const z=await parse(req);assert(stream&&['snapshot','attach','target'].includes(z.op));const id=++counter;stream.write('data: '+JSON.stringify({id,op:z.op})+'\n\n');return send(res,200,{id});
+  }
+  if(!['GET','HEAD'].includes(req.method))return send(res,403,{blocked:true});
+  const pathname=decodeURIComponent(u.pathname).replace(/^\/$/,'/index.html');
+  const f=path.resolve(wire,'.'+pathname);
+  if(!f.startsWith(wire+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()||fs.lstatSync(f).isSymbolicLink())return send(res,404,'');
+  const bytes=fs.readFileSync(f);if(req.method==='HEAD'){res.writeHead(200,{'Content-Length':bytes.length,'Content-Type':mime[path.extname(f)]||'application/octet-stream'});return res.end();}
+  return send(res,200,bytes,mime[path.extname(f)]||'application/octet-stream');
+ }catch(e){fixtureErrors++;if(!res.headersSent)send(res,500,{error:'fixture_guard'});else res.end();}
+});
+server.listen(0,'127.0.0.1',()=>{base='http://127.0.0.1:'+server.address().port;fixture=build(crypto,Buffer,key,base);fs.writeFileSync(path.join(work,'port'),String(server.address().port),{flag:'wx',mode:0o600});});

@@ -1,0 +1,93 @@
+'use strict';
+let A=null,observed=null,mo=null,lastPhase=null,mount=null,phases=[],inputs=[],visibility=[],move=null,paperPose=null,settled=false,burstCount=0;
+const send=(row)=>fetch('/__report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(row),keepalive:true}).catch(()=>{});
+const same=()=>!!A&&!A.closed&&A.location.origin===location.origin&&A.opener===window;
+const box=n=>{if(!n)return null;const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];};
+const Q='.winter-snow-origin.is-active.is-christmas',S='.winter-paper-accumulation',exclude='a,button,input,select,textarea,header,nav,dialog,.toast,[role="banner"],[role="alert"],[role="button"],[data-winter-ignore]';
+function root(){return A.document.querySelector(Q);}
+function shape(){
+ const r=root(),e=r?.querySelector(S),card=A.document.querySelector('.dashboard-container .welcome-card'),bank=r?.querySelector('.winter-snow-ridge'),upper=e?.querySelector('.snowcap-upper'),alpha=e?.querySelector('.snowcap-alpha');
+ const ready={r:!!r,e:!!e,card:!!card,bank:!!bank,upper:!!upper,alpha:!!alpha,transform:!!upper&&A.getComputedStyle(upper).transform!=='none'};
+ if(!Object.values(ready).every(Boolean))return {missing:ready,time:A.performance.now()};
+ const thickness=new A.DOMMatrixReadOnly(A.getComputedStyle(upper).transform).m22*5.2;
+ const paths=[...e.querySelectorAll('.snowcap-alpha path')].filter(n=>!n.closest('defs,mask,clipPath')).map(n=>{const css=A.getComputedStyle(n);return {box:box(n),opacity:Number(css.opacity),fill:css.fill,d:n.getAttribute('d')||''};});
+ const board=A.document.querySelector('.main-board');
+ return {phase:e.getAttribute('data-snow-phase'),level:(thickness-1.4)/3.8,thickness,alpha:Number(A.getComputedStyle(alpha).opacity),upper:box(upper),paused:e.getAttribute('data-snow-paused'),t:A.performance.now(),card:box(card),bank:box(bank),art:[...r.querySelectorAll('img.winter-paper-art')].map(box),paths,bounds:box(e),events:A.getComputedStyle(e).pointerEvents,aria:e.getAttribute('aria-hidden'),hidden:A.document.hidden,vis:A.document.visibilityState,capVisible:box(e)[1]+box(e)[3]>0&&box(e)[1]<A.innerHeight,entrance:!!board?.classList.contains('page-transition-enter-active')||A.document.body.classList.contains('theme-switching')||[card,board].some(n=>!n||n.getAnimations().some(a=>a.playState==='running'||a.playState==='pending'))};
+}
+function phase(){
+ const e=root()?.querySelector(S),upper=e?.querySelector('.snowcap-upper');if(!e||!upper||A.getComputedStyle(upper).transform==='none')return;
+ const name=e.getAttribute('data-snow-phase'),time=A.performance.now(),level=(new A.DOMMatrixReadOnly(A.getComputedStyle(upper).transform).m22*5.2-1.4)/3.8;
+ if(!Number.isFinite(level)||!name)return;
+ if(!mount)mount={phase:name,time,level};
+ if(lastPhase!==name){lastPhase=name;if(phases.length<80)phases.push({phase:name,time,level});}
+}
+function actualGeometrySettled(){
+ const d=A.document,area=d.querySelector('.winter-snow-origin.is-active .winter-snow-scenery'),anchor=area?.closest('.winter-snow-anchor'),board=area?.closest('.main-board');
+ const card=[...d.querySelectorAll('.dashboard-container .welcome-card,.dashboard-container .header-card,.dashboard-container .alert-card')].sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top)[0];
+ const reset=()=>{paperPose=null;return false;};
+ if(!anchor||!card||area.getBoundingClientRect().width<=220||board?.classList.contains('page-transition-enter-active')||d.body.classList.contains('theme-switching')||[card,board].some(n=>!n||n.getAnimations().some(a=>a.playState==='running'||a.playState==='pending')))return reset();
+ const cb=card.getBoundingClientRect(),ab=anchor.getBoundingClientRect();
+ if(A.innerWidth>768&&(Math.abs(cb.top-ab.top)>.25||Math.abs(cb.left-ab.left)>.25))return reset();
+ const coords=[cb.left,cb.top,ab.left,ab.top,ab.width],old=paperPose,same=old?.area===area&&old.card===card&&old.coords.every((n,i)=>Math.abs(n-coords[i])<.05);
+ paperPose={area,card,coords,frames:same?old.frames+1:1,start:same?old.start:A.performance.now()};
+ return paperPose.frames>=3&&A.performance.now()-paperPose.start>=32;
+}
+function attach(){
+ if(!same())return false;
+ const d=A.document;
+ if(observed===d)return !!mo;
+ // Must attach before the real login submit and before accumulation mount; never
+ // claim a mount time observed after it has happened.
+ if(d.querySelector(S)||!d.querySelector('#email')||!d.querySelector('#password'))return false;
+ observed=d;lastPhase=null;paperPose=null;settled=false;
+ const tick=()=>{if(observed!==A.document)return;if(actualGeometrySettled())settled=true;else A.requestAnimationFrame(tick);};A.requestAnimationFrame(tick);
+ mo=new A.MutationObserver(rows=>{phase();for(const r of rows)for(const e of r.addedNodes)if(e.nodeType===1){if(e.matches('.winter-holiday-burst'))burstCount++;burstCount+=e.querySelectorAll('.winter-holiday-burst').length;}});mo.observe(d,{subtree:true,childList:true,attributes:true,attributeFilter:['data-snow-phase','data-snow-paused']});
+ for(const k of ['pointerdown','pointerup','pointercancel','pointermove'])d.addEventListener(k,e=>{
+   const row={kind:k,trusted:e.isTrusted,ptype:e.pointerType,time:A.performance.now(),x:e.clientX,y:e.clientY};
+   if(k==='pointermove'){move=row;return;}if(inputs.length<100)inputs.push(row);
+ },{capture:true,passive:true});
+ d.addEventListener('visibilitychange',e=>{if(visibility.length<48)visibility.push({trusted:e.isTrusted,hidden:d.hidden,vis:d.visibilityState,time:A.performance.now(),phase:root()?.querySelector(S)?.getAttribute('data-snow-phase')??null});},{capture:true,passive:true});
+ return true;
+}
+function calendarTarget(){
+ const d=A.document,c=d.querySelector('.dashboard-container .welcome-card');if(!c)return null;const b=c.getBoundingClientRect();
+ for(const fx of [.43,.57,.32,.67])for(const fy of [.4,.6,.25]){const x=b.left+b.width*fx,y=b.top+b.height*fy,h=d.elementFromPoint(x,y);if(h&&c.contains(h)&&!h.closest(exclude)&&x>=0&&y>=0&&x<A.innerWidth&&y<A.innerHeight)return [x,y];}return null;
+}
+function calendarState(){
+ const d=A.document,n=new A.Date(),day=[n.getFullYear(),String(n.getMonth()+1).padStart(2,'0'),String(n.getDate()).padStart(2,'0')].join('-'),r=d.querySelector('.winter-snow-origin.is-active'),art=r?.querySelector('.winter-snow-scenery'),sl=art?.querySelector('img.winter-scene-sleigh');
+ return {day,wall:A.Date.now(),mono:A.performance.now(),tz:n.getTimezoneOffset(),root:!!r,art:!!art,active:!!r?.classList.contains('is-christmas'),sleigh:!!sl,sleighReady:!!sl&&sl.complete&&sl.naturalWidth>0&&sl.getBoundingClientRect().width>0,stars:art?.querySelectorAll('.winter-paper-star-light').length||0,flakes:r?.querySelectorAll('.winter-fall-flake').length||0,cap:!!r?.querySelector(S),bursts:d.querySelectorAll('.winter-holiday-burst').length,burstCount,toast:[...d.querySelectorAll('.toast')].some(e=>Number(A.getComputedStyle(e).opacity)>.01&&e.getBoundingClientRect().height>0)};
+}
+function snapshot(){
+ if(!same())return {same:false};
+ const d=A.document;return {same:true,attached:observed===d,settled,originMatch:A.location.origin===location.origin,openerMatch:A.opener===window,controlled:!!A.navigator.serviceWorker.controller,webdriver:A.navigator.webdriver===true,route:A.location.hash.startsWith('#/dashboard')?'dashboard':A.location.hash.startsWith('#/login')?'login':'other',calendar:calendarState(),searchExact:A.location.pathname==='/__calendar_entry'&&A.location.search==='',viewport:[A.innerWidth,A.innerHeight,A.devicePixelRatio],outer:[A.screenX,A.screenY,A.outerWidth,A.outerHeight],theme:d.documentElement.classList.contains('dark-theme')?'dark':'light',preferredDark:A.matchMedia('(prefers-color-scheme: dark)').matches,reduced:A.matchMedia('(prefers-reduced-motion: reduce)').matches,focus:d.hasFocus(),actualHidden:d.hidden,actualVisibility:d.visibilityState,login:{email:box(d.querySelector('#email')),password:box(d.querySelector('#password')),submit:box(d.querySelector('button[type=submit]')),active:d.activeElement?.id||''},shape:shape(),mount,phases,inputs:inputs.slice(-16),visibility,move};
+}
+function target(){
+ const el=A.document.querySelector(S),card=A.document.querySelector('.dashboard-container .welcome-card');if(!el||!card)return null;
+ const b=card.getBoundingClientRect();
+ for(const f of [.48,.53,.42,.57,.62,.36,.68]){
+  const x=b.left+b.width*f;for(const dy of [-.7,-1.4,.3,-2.2,-3,1.2,2.2]){
+   const y=b.top+dy;if(x<0||y<0||x>=A.innerWidth||y>=A.innerHeight)continue;
+   const hit=A.document.elementFromPoint(x,y);if(!hit||hit.closest(exclude))continue;
+   const painted=[...el.querySelectorAll('.snowcap-alpha path')].filter(p=>!p.closest('defs,mask,clipPath')).some(p=>{const css=A.getComputedStyle(p);if(css.fill==='none'||Number(css.opacity)<.02||!p.getScreenCTM())return false;return p.isPointInFill(new A.DOMPoint(x,y).matrixTransform(p.getScreenCTM().inverse()));});
+   if(painted)return [x,y];
+  }
+ }return null;
+}
+(async()=>{
+ try{
+  const t=await (await fetch('/__driver/theme')).json();localStorage.setItem('theme',t.theme);
+  await navigator.serviceWorker.register('/__fixture_worker.js',{scope:'/'});
+  await navigator.serviceWorker.ready;
+  const until=Date.now()+5000;while(!navigator.serviceWorker.controller&&Date.now()<until)await new Promise(r=>setTimeout(r,50));
+  if(!navigator.serviceWorker.controller)throw Error('worker_control');
+  const probe=await fetch('https://fixture.invalid/__ordinary_probe__',{headers:{'x-fixture-probe':'1'},cache:'no-store'});if(!probe.ok||await probe.text()!=='ordinary-fixture-ok')throw Error('cross_origin_fixture_probe');
+  const stream=new EventSource('/__event_stream');
+  stream.onmessage=e=>{const q=JSON.parse(e.data);try{const v=q.op==='attach'?attach():q.op==='target'?calendarTarget():q.op==='snapshot'?snapshot():null;send({kind:'command',id:q.id,value:v});}catch(e){send({kind:'command',id:q.id,error:'observer_guard'});}};
+  stream.onopen=()=>{document.getElementById('open').disabled=false;send({kind:'ready',worker:true,controlled:true,crossOriginProbe:true,webdriver:navigator.webdriver===true});};
+  document.getElementById('open').addEventListener('click',e=>{
+   if(!e.isTrusted||A)return;
+   A=window.open('/__calendar_entry#/dashboard','ezordinaryproduct','popup,width=1440,height=900,left=50,top=40');
+   send({kind:'open',trusted:e.isTrusted,opened:!!A});
+  });
+ }catch(e){send({kind:'fail',code:['worker_control','cross_origin_fixture_probe'].includes(e.message)?e.message:'observer_start'});}
+})();
