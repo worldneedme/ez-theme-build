@@ -1,0 +1,140 @@
+name: Exact private B15 dual compiled map proof, no native product vote
+on:
+  push:
+    branches: [ci/ez-b15-exact-compiled-map-20261230-r1]
+    paths: [ci/ez-b15-exact-compiled-map-20261230-r1.request]
+permissions: {}
+jobs:
+  compile_a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: {contents: read, actions: read}
+    env:
+      MAP_LANE: compile_a
+    outputs:
+      canonical: ${{ steps.compile.outputs.canonical }}
+      wire: ${{ steps.compile.outputs.wire }}
+      index1: ${{ steps.compile.outputs.index1 }}
+      index2: ${{ steps.compile.outputs.index2 }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique run and prior compiled proof before private source
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B15_EXACT_COMPILED_MAP_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b15-exact-compiled-map-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).candidate_source }}
+          path: source
+          fetch-depth: 19
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).candidate_parent }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Exact B14 parent and fresh B15 source-inverse closed map proof
+        id: compile
+        run: python3 -I -B control/ci/ez-b15-exact-compiled-map-r1.py prepare
+      - name: Clean private source, compiled maps and raw logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$RUNNER_TEMP/exact-map-runtime" "$RUNNER_TEMP/exact-map-raw-parent" "$RUNNER_TEMP/exact-map-raw-candidate" "$RUNNER_TEMP/exact-map-before-wire" "$RUNNER_TEMP/exact-map-after-wire"
+          rm -f -- "$RUNNER_TEMP/exact-map-input.json" "$RUNNER_TEMP/exact-map-build-parent.log" "$RUNNER_TEMP/exact-map-build-candidate.log"
+          printf 'EZ_B15_MAP_CLEANUP no_values=1 production=0\n'
+  compile_b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: {contents: read, actions: read}
+    env:
+      MAP_LANE: compile_b
+    outputs:
+      canonical: ${{ steps.compile.outputs.canonical }}
+      wire: ${{ steps.compile.outputs.wire }}
+      index1: ${{ steps.compile.outputs.index1 }}
+      index2: ${{ steps.compile.outputs.index2 }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique run and prior compiled proof before private source
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B15_EXACT_COMPILED_MAP_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b15-exact-compiled-map-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).candidate_source }}
+          path: source
+          fetch-depth: 19
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B15_EXACT_COMPILED_MAP_JSON).candidate_parent }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Exact B14 parent and fresh B15 source-inverse closed map proof
+        id: compile
+        run: python3 -I -B control/ci/ez-b15-exact-compiled-map-r1.py prepare
+      - name: Clean private source, compiled maps and raw logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$RUNNER_TEMP/exact-map-runtime" "$RUNNER_TEMP/exact-map-raw-parent" "$RUNNER_TEMP/exact-map-raw-candidate" "$RUNNER_TEMP/exact-map-before-wire" "$RUNNER_TEMP/exact-map-after-wire"
+          rm -f -- "$RUNNER_TEMP/exact-map-input.json" "$RUNNER_TEMP/exact-map-build-parent.log" "$RUNNER_TEMP/exact-map-build-candidate.log"
+          printf 'EZ_B15_MAP_CLEANUP no_values=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [compile_a, compile_b]
+    env:
+      A_RESULT: ${{ needs.compile_a.result }}
+      B_RESULT: ${{ needs.compile_b.result }}
+      A_CANONICAL: ${{ needs.compile_a.outputs.canonical }}
+      B_CANONICAL: ${{ needs.compile_b.outputs.canonical }}
+      A_WIRE: ${{ needs.compile_a.outputs.wire }}
+      B_WIRE: ${{ needs.compile_b.outputs.wire }}
+      A_INDEX1: ${{ needs.compile_a.outputs.index1 }}
+      B_INDEX1: ${{ needs.compile_b.outputs.index1 }}
+      A_INDEX2: ${{ needs.compile_a.outputs.index2 }}
+      B_INDEX2: ${{ needs.compile_b.outputs.index2 }}
+    steps:
+      - run: |
+          set -euo pipefail
+          [[ "$A_RESULT" == success && "$B_RESULT" == success ]]
+          [[ "$A_CANONICAL" =~ ^[0-9a-f]{64}$ && "$A_WIRE" =~ ^[0-9a-f]{64}$ && "$A_INDEX1" =~ ^[0-9a-f]{40}$ && "$A_INDEX2" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$A_CANONICAL" == "$B_CANONICAL" && "$A_WIRE" == "$B_WIRE" && "$A_INDEX1" == "$B_INDEX1" && "$A_INDEX2" == "$B_INDEX2" ]]
+          printf 'EZ_B15_MAP_DUAL_BYTES canonical413=%s wire409=%s index1=%s index2=%s tutorials107=1 exclusions4=1 no_values=1\n' "$A_CANONICAL" "$A_WIRE" "$A_INDEX1" "$A_INDEX2"
+          printf 'EZ_B15_MAP_DUAL_EXACT parent_pinned2=1 closed409_both=1 source_inverse=1 compiled_semantic_inverse=0 native_vote=0 full_product_vote=0 production=0\n'
