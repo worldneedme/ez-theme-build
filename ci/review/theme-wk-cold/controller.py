@@ -5,8 +5,8 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r2'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r2.request'
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r3'
+FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r3.request'
 EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r2.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r3.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -153,6 +153,8 @@ def compare_wire(old,new):
  print('EZ_THEME_BUILD_COMPARE normalized409=1 tutorials107=1 strict_css_additions=2 all_changed_explained=1 changed_files='+str(changed)+' production=0',flush=True)
 def prepare():
  public_reference();b.C=S;b.prepare()
+ labels={'theme-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
+ req(len(labels)==5 and not (labels & b.PHASES));b.PHASES.update(labels)
  x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.theme-candidate'
  prove(src,x,z)
  old=BASE_P/'shop-period-after';new=BASE_P/'shop-period-theme-new'
