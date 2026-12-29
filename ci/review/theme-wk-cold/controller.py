@@ -180,64 +180,7 @@ def prove_toast(s,x,z):
 
 def compare_toast_wire(prior,new,z):
  a={k:v for k,v in b.maps(prior).items() if k not in b.EXCLUDED};c={k:v for k,v in b.maps(new).items() if k not in b.EXCLUDED};req(len(a)==len(c)==409)
- def key(k):return re.sub(r'^(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)
- public_reference();b.C=S;b.prepare()
- labels={'theme-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
- req(len(labels)==5 and not (labels & b.PHASES));b.PHASES.update(labels)
- x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.theme-candidate'
- prove(src,x,z)
- old=BASE_P/'shop-period-after';new=BASE_P/'shop-period-theme-new'
- req(not new.exists());home=BASE_D/'theme-home';home.mkdir(mode=0o700);env=b.envsafe();env['HOME']=str(home);env['npm_config_cache']=str(BASE_D/'theme-cache')
- req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
- b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'theme-npm',src,env,480)
- b.capt(['npm','run','build','--','--outDir',str(new)],'theme-build',src,env,480)
- a=b.maps(old);c=b.maps(new)
- req(len(a)==len(c)==413 and {k for k in c if b.blocked(k)}==b.EXCLUDED and all(a[k].read_bytes()==c[k].read_bytes() for k in b.EXCLUDED))
- compare_wire(old,new)
- rows=[[k,b.H(v.read_bytes()),v.stat().st_size] for k,v in sorted(c.items())]
- req(b.wire(c)==z['theme_wire_sha256'] and b.H(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==z['b8_canonical_sha256'] and b.S(c['index.html'].read_bytes())==z['b8_index_sha1'] and b.H(c['index.html'].read_bytes())==z['b8_index_sha256'])
- # Exact new identity loaded by original native receipt. Remote config remains B6.
- stamp=dict(x,candidate_source=z['reduced_candidate_source'],index_sha256=b.H(c['index.html'].read_bytes()))
- b.render(stamp)
- req(not (BASE_D/'candidate-b6.json').exists());(BASE_D/'candidate.json').rename(BASE_D/'candidate-b6.json')
- b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
- shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'theme-cache',ignore_errors=True)
- print('EZ_THEME_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
-def prepare():
- prepare_b8()
- x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.toast-candidate'
- labels={'toast-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
- req(len(labels)==5 and not (labels & b.PHASES));b.PHASES.update(labels)
- prove_toast(src,x,z)
- old=BASE_P/'shop-period-after';new=BASE_P/'shop-period-toast-new'
- req(not new.exists());home=BASE_D/'toast-home';home.mkdir(mode=0o700);env=b.envsafe();env['HOME']=str(home);env['npm_config_cache']=str(BASE_D/'toast-cache')
- req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
- b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'toast-npm',src,env,480)
- b.capt(['npm','run','build','--','--outDir',str(new)],'toast-build',src,env,480)
- a=b.maps(old);c=b.maps(new)
- req(len(a)==len(c)==413 and {k for k in c if b.blocked(k)}==b.EXCLUDED and all(a[k].read_bytes()==c[k].read_bytes() for k in b.EXCLUDED))
- compare_toast_wire(old,new,z)
- rows=[[k,b.H(v.read_bytes()),v.stat().st_size] for k,v in sorted(c.items())]
- req(b.wire(c)==z['b9_wire_sha256'] and b.H(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==z['b9_canonical_sha256'] and b.S(c['index.html'].read_bytes())==z['b9_index_sha1'] and b.H(c['index.html'].read_bytes())==z['b9_index_sha256'])
- stamp=dict(x,candidate_source=z['toast_candidate_source'],index_sha256=b.H(c['index.html'].read_bytes()))
- b.render(stamp)
- req(not (BASE_D/'candidate-b8.json').exists());(BASE_D/'candidate.json').rename(BASE_D/'candidate-b8.json')
- b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
- shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'toast-cache',ignore_errors=True)
- print('EZ_TOAST_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
-def native():
- public_reference();b.C=S;b.native()
- b.put(BASE_D/'theme-native.json',{'strict_original':True})
-def final():
- public_reference();b.remotecheck()
- p=BASE_D/'theme-native.json';ok=p.is_file() and not p.is_symlink() and b.read(p)=={'strict_original':True}
- print('EZ_THEME_COLD_FINAL strict_vote='+str(int(ok))+' prior_red_preserved=1 candidate_local=1 fixed_B6=1 production=0',flush=True)
-if __name__=='__main__':
- try:
-  os.umask(0o077);req(ARM=='strict');{'admit':admit,'remote':remote,'prepare':prepare,'native':native,'final':final}[sys.argv[1]]()
- except Exception as e:
-  print('EZ_THEME_COLD_FAIL stage='+sys.argv[1]+' class='+type(e).__name__+' strict_vote=0 production=0',flush=True);sys.exit(78)
-,r'\1.@.\2',k)
+ def key(k):return re.sub(r'^(static/(?:js|css)/.+)\.[A-Za-z0-9_-]{8}\.(js|css)$',r'\1.@.\2',k)
  def groups(x):
   g={}
   for k in x:g.setdefault(key(k),[]).append(k)
@@ -296,6 +239,28 @@ def prepare_b8():
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
  shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'theme-cache',ignore_errors=True)
  print('EZ_THEME_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
+def prepare():
+ prepare_b8()
+ x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.toast-candidate'
+ labels={'toast-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
+ req(len(labels)==5 and not (labels & b.PHASES));b.PHASES.update(labels)
+ prove_toast(src,x,z)
+ old=BASE_P/'shop-period-after';new=BASE_P/'shop-period-toast-new'
+ req(not new.exists());home=BASE_D/'toast-home';home.mkdir(mode=0o700);env=b.envsafe();env['HOME']=str(home);env['npm_config_cache']=str(BASE_D/'toast-cache')
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'toast-npm',src,env,480)
+ b.capt(['npm','run','build','--','--outDir',str(new)],'toast-build',src,env,480)
+ a=b.maps(old);c=b.maps(new)
+ req(len(a)==len(c)==413 and {k for k in c if b.blocked(k)}==b.EXCLUDED and all(a[k].read_bytes()==c[k].read_bytes() for k in b.EXCLUDED))
+ compare_toast_wire(old,new,z)
+ rows=[[k,b.H(v.read_bytes()),v.stat().st_size] for k,v in sorted(c.items())]
+ req(b.wire(c)==z['b9_wire_sha256'] and b.H(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==z['b9_canonical_sha256'] and b.S(c['index.html'].read_bytes())==z['b9_index_sha1'] and b.H(c['index.html'].read_bytes())==z['b9_index_sha256'])
+ stamp=dict(x,candidate_source=z['toast_candidate_source'],index_sha256=b.H(c['index.html'].read_bytes()))
+ b.render(stamp)
+ req(not (BASE_D/'candidate-b8.json').exists());(BASE_D/'candidate.json').rename(BASE_D/'candidate-b8.json')
+ b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
+ shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'toast-cache',ignore_errors=True)
+ print('EZ_TOAST_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
 def native():
  public_reference();b.C=S;b.native()
  b.put(BASE_D/'theme-native.json',{'strict_original':True})
