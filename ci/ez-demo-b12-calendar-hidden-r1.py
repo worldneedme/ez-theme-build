@@ -1,14 +1,14 @@
 """Independent exact B12 date rebind; no fixture result transfer."""
 import hashlib,importlib.util,json,os,re,shutil,subprocess,sys,time,urllib.error,urllib.parse,urllib.request
 from pathlib import Path
-spec=importlib.util.spec_from_file_location('toast',Path(__file__).with_name('ez-demo-toast-hidden-exit-r1.py'))
-t=importlib.util.module_from_spec(spec);spec.loader.exec_module(t)
+spec=importlib.util.spec_from_file_location('compiled_map',Path(__file__).with_name('ez-demo-b12-compiled-map-diagnostic-r1.py'))
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);t=m.t
 q=t.q;p=t.p;d=t.d;n=t.n;b=t.b;req=b.req
-MARKER='ci/ez-demo-b12-calendar-hidden-20261229-r1.request'
-b.MARKER=n.MARKER=d.MARKER=p.MARKER=q.MARKER=t.MARKER=MARKER
+MARKER='ci/ez-demo-b12-calendar-hidden-20261229-r2.request'
+b.MARKER=n.MARKER=d.MARKER=p.MARKER=q.MARKER=t.MARKER=m.MARKER=MARKER
 scope=b.P/'b12-calendar-hidden.json'
 def admit_actual_run(x,ev):
- e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-20261229-r1';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-20261229-r1.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
+ e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-20261229-r2';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-20261229-r2.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
  b.req(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) and run_id>0 and trigger!=control)
  b.req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger and e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
  b.req(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_ACTOR'].lower()==owner and e['GITHUB_TRIGGERING_ACTOR'].lower()==owner)
@@ -60,17 +60,17 @@ def admit():
   u='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+z['b12_actual_run']+s
   with op.open(urllib.request.Request(u,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'ez-final-date'},method='GET'),timeout=15) as f:
    r=f.read(2097153);req(f.status==200 and len(r)<=2097152);return json.loads(r)
- r=get('');path='.github/workflows/ez-demo-snowcap-toast-hidden-exit-20261229-r1.yml'
- req(r['head_sha']==z['b12_actual_trigger'] and r['event']=='push' and r['run_attempt']==1 and r['status']=='completed' and r['conclusion'] in ('success','failure') and r['path'] in (path,path+'@refs/heads/ci/ez-demo-snowcap-toast-hidden-exit-20261229-r1'))
- j=get('/jobs?filter=latest&per_page=100');req(j['total_count']==len(j['jobs'])==3 and set(v['name'] for v in j['jobs'])=={'native_ch','native_wk','verdict'} and all(v['status']=='completed' and v['run_id']==int(z['b12_actual_run']) for v in j['jobs']))
+ r=get('');path='.github/workflows/ez-demo-b12-compiled-map-diagnostic-20261229-r1.yml'
+ req(r['head_sha']==z['b12_actual_trigger'] and r['event']=='push' and r['run_attempt']==1 and r['status']=='completed' and r['conclusion']=='success' and r['path'] in (path,path+'@refs/heads/ci/ez-demo-b12-compiled-map-diagnostic-20261229-r1'))
+ j=get('/jobs?filter=latest&per_page=100');req(j['total_count']==len(j['jobs'])==3 and set(v['name'] for v in j['jobs'])=={'native_ch','native_wk','verdict'} and all(v['status']=='completed' and v['conclusion']=='success' and v['run_id']==int(z['b12_actual_run']) for v in j['jobs']))
  req(all(any(s['name']=='Compile corrected exact private source and record local wire commitment' and s['conclusion']=='success' for s in v['steps']) for v in j['jobs'] if v['name']!='verdict'))
- os.environ['INPUT_JSON']=b.canon(x);t.admit();n.put(scope,z)
+ os.environ['INPUT_JSON']=b.canon(x);m.admit();n.put(scope,z)
 def exact():
  z=n.read(scope);s=t.wire()
  req((s['canonical'],s['wire'],s['index1'],s['index2'])==(z['b12_canonical_sha256'],z['b12_wire_sha256'],z['b12_index_sha1'],z['b12_index_sha256']))
  return s
 def prepare():
- t.prepare();exact()
+ m.prepare();exact()
  print('EZ_FINAL_DATE_BYTES exact_prior4=1 fresh=1 no_votes_transferred=1 production=0',flush=True)
 def ordinary_prepare():
  s=exact();z=n.read(n.extra);v=n.read(b.P/'ordinary-extra.json')
