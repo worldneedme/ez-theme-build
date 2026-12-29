@@ -249,13 +249,41 @@ def main():
  need(abs((c['wall']-first['wall'])-(c['mono']-first['mono']))<=1000 and abs((c['mono']-first['mono'])-(time.monotonic()-start)*1000)<=1000,'native_elapsed')
  emit('CALENDAR_HIDDEN',{'case':case,'before':beforeDay,'after':afterDay,'trustedHidden':True,'nativeHidden':native(A),'hiddenSamples':samples,'hiddenWallMs':c['wall']-first['wall'],'hiddenMonotonicMs':c['mono']-first['mono'],'realElapsedMs':(time.monotonic()-start)*1000,'production':0})
  stage='calendar_restore';since=c['mono'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
- start_restore=time.monotonic()
- restore_deadline=start_restore+3;channel='A'
- def restoration():
-  q=snap();return q if active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] and q['focus'] and not q['actualHidden'] and q['actualVisibility']=='visible' and any(e['trusted'] and not e['hidden'] and e['vis']=='visible' and e['time']>=since for e in q['visibility']) else None
+ start_restore=time.monotonic();restore_deadline=start_restore+3
+ observed=[];arrival_order=[];focus_log=[]
+ def collect_focus_rows():
+  nonlocal observed,arrival_order
+  rows=reports()
+  observed=[{k:v[k] for k in ('kind','seq','event','trusted','time','hidden','visibility','focus','visibleSeq','visibleTime','received') if k in v} for v in rows if v.get('kind') in ('foreground','foreground_sample') and v.get('role')=='A']
+  arrival_order=[v['seq'] for v in observed];observed.sort(key=lambda v:v['seq'])
+  need(len({v['seq'] for v in observed})==len(observed) and all(x['time']<=y['time'] for x,y in zip(observed,observed[1:])),'foreground_order')
+  last=observed[-1] if observed else None
+  vis=next((v for v in reversed(observed) if v['kind']=='foreground' and v['event']=='visibilitychange' and v['trusted']),None)
+  if not(last and vis and vis['time']>=since and not vis['hidden'] and vis['visibility']=='visible'):return None
+  if [v['seq'] for v in observed if v['seq']>=vis['seq']]!=list(range(vis['seq'],last['seq']+1)):return None
+  if last['kind']=='foreground_sample':
+   linked=last['visibleSeq']==vis['seq'] and last['visibleTime']==vis['time']
+  else:
+   linked=last['trusted'] and last['event'] in ('visibilitychange','focus')
+  return last if linked and last['time']>=since and not last['hidden'] and last['visibility']=='visible' else None
+ def focus_diag(label):
+  value=classify_focus(A,B);value.update(label=label,elapsedWallMs=(time.monotonic()-start_restore)*1000);focus_log.append(value);emit('NATIVE_XFOCUS',value);return value
+ def foreground_ready():
+  last=collect_focus_rows()
+  return last if last and last['focus'] and active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] else None
  try:
-  q=wait(restoration,max(0,3-(time.monotonic()-start_restore)),'actual_visible_restore')
-  need(time.monotonic()-start_restore<=3,'actual_visible_restore')
+  stage='calendar_foreground_ready';focus_diag('after_native_activation')
+  ready=wait(foreground_ready,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
+  need(time.monotonic()<=restore_deadline,'actual_visible_restore');focus_diag('actual_foreground_ready');need(time.monotonic()<=restore_deadline,'actual_visible_restore');channel='A'
+  stage='calendar_restored_snapshot'
+  def calendar_restored():
+   q=snap();return q if active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] and q['focus'] and not q['actualHidden'] and q['actualVisibility']=='visible' and any(v['trusted'] and not v['hidden'] and v['vis']=='visible' and v['time']>=since for v in q['visibility']) else None
+  q=wait(calendar_restored,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
+  need(time.monotonic()<=restore_deadline,'actual_visible_restore')
+  emit('RESTORE_DRIVER',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'foregroundObservation':ready,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':True,'originalTotalDeadlineMs':3000})
+ except Exception:
+  emit('CALENDAR_RESTORE_DIAG',{'case':case,'failedStage':stage,'foregroundReports':len(observed),'trustedVisible':any(v['kind']=='foreground' and v.get('event')=='visibilitychange' and v.get('trusted') and not v['hidden'] for v in observed),'foregroundFocus':any(v['focus'] and not v['hidden'] for v in observed),'elapsedWallMs':(time.monotonic()-start_restore)*1000,'originalTotalDeadlineMs':3000})
+  emit('RESTORE_DRIVER_FAIL',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':False,'originalTotalDeadlineMs':3000});raise
  finally:
   restore_deadline=None
  restorems=(time.monotonic()-start_restore)*1000
