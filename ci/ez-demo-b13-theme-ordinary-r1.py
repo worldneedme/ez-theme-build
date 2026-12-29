@@ -72,13 +72,23 @@ def admit():
 def prepare():
  t.prepare();req(not (b.W/'source').exists() and not (b.W/'before').exists())
  (b.W/'b13-source').rename(b.W/'source');(b.W/'b13-before').rename(b.W/'before')
- out=Path(os.environ['GITHUB_OUTPUT']);before=out.read_bytes();g.prepare()
- added=dict(line.split('=',1) for line in out.read_bytes()[len(before):].decode().splitlines() if '=' in line);expected=n.read(extra)
- req(all(added.get(k)==expected[k] for k in ('canonical','wire','index1','index2')))
- prior=b.P/'theme-b13-old-b12-wire';req(not prior.exists());b.wire.rename(prior);(b.P/'exact-map-after-wire').rename(b.wire)
+ x=g.read();expected=n.read(extra)
+ variants,keys,old_token,new_token=g.source_proof(x)
+ # The predecessor native fixture preparation already independently built and
+ # hard-matched all four exact B12 digests. Use those same local wire bytes.
+ req(t.z.wire()=={k:x['prior_b12_digests'][k] for k in ('canonical','wire','index1','index2')})
+ dest=b.P/'exact-map-after-wire';actual,excluded=g.build(b.W/'source',dest,x['candidate_source'],'candidate')
+ req(actual==expected)
+ req({row[0] for row in excluded}==g.EXCLUDE and len(excluded)==4)
+ for k,digest,size in excluded:
+  raw=g.git(b.W/'before','show',x['candidate_parent']+':public/'+k,raw=True)
+  req(len(raw)==size and g.h(raw)==digest)
+ req(g.compiled_reverse(g.files(b.wire),g.files(dest),variants,keys,old_token,new_token))
+ prior=b.P/'theme-b13-old-b12-wire';req(not prior.exists());b.wire.rename(prior);dest.rename(b.wire)
  verify()
+ out=Path(os.environ['GITHUB_OUTPUT']);req(out.is_file() and not out.is_symlink())
  with out.open('a') as f:f.write('b13_theme_exact=1\n')
- print('EZ_B13_THEME_BYTES exact_expected4=1 canonical413=1 wire409=1 tutorials107=1 no_values=1 production=0',flush=True)
+ print('EZ_B13_THEME_BYTES exact_expected4=1 canonical413=1 wire409=1 tutorials107=1 prior_exact_B12_reused=1 reverse409=1 no_values=1 production=0',flush=True)
 def verify():
  x=n.read(extra);files=g.files(b.wire);rows=[[k,g.h(v.read_bytes()),v.stat().st_size] for k,v in sorted(files.items())];req(len(rows)==409 and g.h(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==x['wire'])
  raw=files['index.html'].read_bytes();req(hashlib.sha1(raw).hexdigest()==x['index1'] and g.h(raw)==x['index2'])
