@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-b6-wk-cold-dual-20261229-r1'
-FUTURE_MARKER='ci/ez-demo-b6-wk-cold-dual-20261229-r1.request'
-EXTRA='strict_reference_commit ordinary_reference_commit ordinary_capability_run ordinary_capability_trigger ordinary_wk_light_run ordinary_wk_light_trigger ordinary_wk_dark_run ordinary_wk_dark_trigger ordinary_background_run ordinary_background_trigger'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-b6-wk-cold-ordinary-20261229-r2'
+FUTURE_MARKER='ci/ez-demo-b6-wk-cold-ordinary-20261229-r2.request'
+EXTRA='strict_reference_commit ordinary_reference_commit ordinary_capability_run ordinary_capability_trigger ordinary_wk_light_run ordinary_wk_light_trigger ordinary_wk_dark_run ordinary_wk_dark_trigger ordinary_background_run ordinary_background_trigger prior_dual_run prior_dual_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b6-wk-cold-dual-20261229-r1.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b6-wk-cold-ordinary-20261229-r2.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,7 +63,7 @@ def proof_run(scope,run_key,trigger_key,branch,path,conclusion,jobs):
  z=get('/actions/runs/'+str(run)+'/jobs?filter=all&per_page=100')
  req(z['total_count']==len(jobs)==len(z['jobs']) and {i['name']:i['conclusion'] for i in z['jobs']}==jobs and all(i['status']=='completed' and i['run_id']==run for i in z['jobs']))
 def admit():
- public_reference();req(ARM in ('strict','ordinary') and b.LANE=='candidate' and b.MODE=='normal' and b.ENGINE=='webkit')
+ public_reference();req(ARM=='ordinary' and b.LANE=='candidate' and b.MODE=='normal' and b.ENGINE=='webkit')
  raw=os.environ['INPUT_JSON'];q=json.loads(raw,object_pairs_hook=b.uniq)
  req(set(q)==set(b.FIELDS)|set(EXTRA) and all(type(v)is str for v in q.values()))
  extra={k:q[k] for k in EXTRA};base={k:q[k] for k in b.FIELDS}
@@ -81,6 +81,7 @@ def admit():
  proof_run(extra,'ordinary_wk_light_run','ordinary_wk_light_trigger','ci/ez-demo-snowcap-ordinary-background-20261229-r1','.github/workflows/ez-demo-snowcap-ordinary-background-20261229-r1.yml','failure',{'native (candidate, webkit, dark)':'failure','native (candidate, chromium, light)':'failure','native (candidate, chromium, dark)':'failure','native (candidate, webkit, light)':'success','verdict':'failure'})
  proof_run(extra,'ordinary_wk_dark_run','ordinary_wk_dark_trigger','ci/ez-demo-snowcap-ordinary-background-20261229-r2','.github/workflows/ez-demo-snowcap-ordinary-background-20261229-r2.yml','failure',{'native (candidate, chromium, light)':'failure','native (candidate, webkit, dark)':'success','native (candidate, chromium, dark)':'failure','verdict':'failure'})
  proof_run(extra,'ordinary_background_run','ordinary_background_trigger','ci/ez-demo-snowcap-ordinary-background-20261229-r8','.github/workflows/ez-demo-snowcap-ordinary-background-20261229-r8.yml','success',{'native (candidate, chromium, light)':'success','native (candidate, chromium, dark)':'success','verdict':'success'})
+ proof_run(extra,'prior_dual_run','prior_dual_trigger','ci/ez-demo-b6-wk-cold-dual-20261229-r1','.github/workflows/ez-demo-b6-wk-cold-dual-20261229-r1.yml','failure',{'cold (strict)':'failure','cold (ordinary)':'failure'})
  req(b.git(C,'merge-base',extra['ordinary_reference_commit'],'HEAD')==extra['ordinary_reference_commit'])
  print('EZ_DUAL_COLD_ADMIT strict_original=1 ordinary_capability=1 ordinary_wk_light=1 ordinary_wk_dark=1 ordinary_ch_two_themes=1 prior_red_preserved=1 scope_exact=1 independent_runners=1 production=0',flush=True)
 def remote():
@@ -144,9 +145,9 @@ def final():
  p=BASE_D/'dual-native.json'
  q=b.read(p) if p.is_file() and not p.is_symlink() else {}
  completed=q.get('arm')==ARM and q.get('completed') is True
- print('EZ_DUAL_COLD_FINAL arm='+ARM+' measurement_complete='+str(int(completed))+' strict_vote='+str(int(ARM=='strict' and completed))+' diagnostic_vote=0 prior_red_preserved=1 production=0',flush=True)
+ print('EZ_DUAL_COLD_FINAL arm='+ARM+' measurement_complete='+str(int(completed))+' strict_vote='+str(0)+' diagnostic_vote=0 prior_red_preserved=1 production=0',flush=True)
 if __name__=='__main__':
  try:
-  os.umask(0o077);req(ARM in ('strict','ordinary'));{'admit':admit,'remote':remote,'prepare':prepare,'native':native,'final':final}[sys.argv[1]]()
+  os.umask(0o077);req(ARM=='ordinary');{'admit':admit,'remote':remote,'prepare':prepare,'native':native,'final':final}[sys.argv[1]]()
  except Exception as e:
   print('EZ_DUAL_COLD_FAIL arm='+str(ARM)+' class='+type(e).__name__+' strict_vote=0 diagnostic_vote=0 production=0',flush=True);sys.exit(78)

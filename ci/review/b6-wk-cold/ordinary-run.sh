@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 docker run --rm --read-only --network none --entrypoint /bin/cat "$tag" /opt/ez-wm-evidence/checks /opt/ez-wm-evidence/browser-tree.sha256 /opt/ez-wm-evidence/top-packages.tsv
 common=(--rm --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none
- --env HARK_DOC_ENGINE="$HARK_DOC_ENGINE" --env ORDINARY_THEME="$ORDINARY_THEME" --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GDK_BACKEND=x11
+ --env GITHUB_ACTIONS --env HARK_DOC_ENGINE="$HARK_DOC_ENGINE" --env ORDINARY_THEME="$ORDINARY_THEME" --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=UTC --env LANG=C.UTF-8 --env GDK_BACKEND=x11
  --mount "type=bind,src=$node,dst=/hark/node,readonly"
  --mount "type=bind,src=$ORDINARY_WIRE,dst=/hark-run/dist,readonly"
  --mount "type=bind,src=$ORDINARY_FIXTURE,dst=/hark-run/private-fixture,readonly"
