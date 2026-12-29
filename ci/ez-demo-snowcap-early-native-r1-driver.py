@@ -1,0 +1,212 @@
+"""Ordinary exact-product background lane: real X11 input and passive same-origin observer."""
+import os,subprocess,time,sys,pathlib,json,re,math,signal,urllib.request,urllib.error,tempfile
+engine=os.environ['HARK_DOC_ENGINE'];theme=os.environ['ORDINARY_THEME']
+assert engine=='webkit' and theme=='light'
+work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
+def need(v,msg):
+ if not v:raise RuntimeError(msg)
+def emit(k,v):print('EZ_ORDINARY_PRODUCT_'+k+' '+json.dumps({'engine':engine,'theme':theme,**v},separators=(',',':'),sort_keys=True),flush=True)
+def out(*a,input=None):
+ p=subprocess.run(a,input=input,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=5,check=True);need(len(p.stdout)<65536,'native_output');return p.stdout
+def rpc(path,data=None,timeout=5):
+ req=urllib.request.Request('http://127.0.0.1:'+str(port)+path,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json'})
+ with urllib.request.urlopen(req,timeout=timeout) as r:
+  raw=r.read(8*1024*1024+1);need(r.status==200 and len(raw)<=8*1024*1024,'rpc');return json.loads(raw)
+def reports():return rpc('/__driver/reports')
+def wait(fn,secs,msg,interval=.1):
+ end=time.monotonic()+secs
+ while time.monotonic()<end:
+  v=fn()
+  if v is not None and v is not False:
+   need(time.monotonic()<=end,msg)
+   return v
+  time.sleep(interval)
+ raise RuntimeError(msg)
+def report_kind(k):
+ r=reports();need(not any(v.get('kind')=='fail' for v in r),'worker_or_observer')
+ return next((v for v in r if v.get('kind')==k),None)
+def command(op,secs=4):
+ global transport
+ sent=rpc('/__driver/command',{'op':op,'role':channel});id=sent['id'];last={'ack':None,'report':None}
+ def row():
+  rr=reports()
+  for k,target in (('ack','ack'),('command','report')):
+   x=next((q for q in rr if q.get('kind')==k and q.get('id')==id),None)
+   if x:
+    need(x['role']==channel,'transport_role');last[target]=x
+  x=last['report']
+  if x:need('error' not in x,'observer_guard')
+  if not x or not last['ack']:return None
+  for q in (last['ack'],x):
+   need(q['vis']['visibility']=='visible' and not q['vis']['hidden'] and q['vis']['focus'],'transport_not_foreground')
+  return x
+ try:v=wait(row,secs,'observer_deadline')
+ except Exception:
+  emit('TRANSPORT_FAIL',{'stage':stage,'op':op,'role':channel,'sent':True,'ack':last['ack'] is not None,'report':last['report'] is not None,'reply_vis':{k:v['vis'] for k,v in last.items() if v is not None}});raise
+ a=transport[channel];a['commands']+=1;a['max_ack_ms']=max(a['max_ack_ms'],last['ack']['received']-sent['sent']);a['max_report_ms']=max(a['max_report_ms'],v['received']-sent['sent'])
+ return v.get('value')
+def windows():
+ r={}
+ for l in out('wmctrl','-lp').splitlines():
+  bits=l.split(None,4)
+  if len(bits)==5 and re.fullmatch(r'0x[0-9a-fA-F]+',bits[0]):r[bits[0]]=bits[4]
+ return r
+def native(i):
+ prop=out('xprop','-id',i,'_NET_WM_STATE')
+ info=out('xwininfo','-id',i)
+ state=re.search(r'Map State:\s*(IsViewable|IsUnviewable|IsUnMapped)',info)
+ need(state,'native_map')
+ return {'hidden':'_NET_WM_STATE_HIDDEN' in prop,'map':state[1]}
+def active(i):
+ x=re.search(r'window id # (0x[0-9a-fA-F]+)',out('xprop','-root','_NET_ACTIVE_WINDOW'))
+ return bool(x and int(x[1],16)==int(i,16))
+def activate(i):out('xdotool','windowactivate','--sync',i)
+def xy(i):
+ s=out('xwininfo','-id',i)
+ def get(field):
+  m=re.search(field+r':\s*(-?\d+)',s);need(m,'native_geometry');return int(m[1])
+ return tuple(get(k) for k in ('Absolute upper-left X','Absolute upper-left Y','Width','Height'))
+def click_abs(x,y):out('xdotool','mousemove','--sync',str(round(x)),str(round(y)));out('xdotool','click','1')
+def snap(allow_pending=False):
+ q=command('snapshot')
+ if allow_pending and isinstance(q,dict) and q.get('same') is False:return None
+ need(isinstance(q,dict) and q.get('same') is True and q.get('originMatch') and q.get('openerMatch') and not q.get('webdriver'),'same_origin_opener')
+ return q
+def wait_shape(fn,secs,msg):
+ def check():
+  q=snap();r=q.get('shape')
+  return q if r and not r.get('missing') and fn(q,r) else None
+ return wait(check,secs,msg)
+def center(b):need(b and b[2]>0 and b[3]>0,'visible_target');return (b[0]+b[2]/2,b[1]+b[3]/2)
+calibration=None
+def trusted_move_click(i,point,click=True):
+ global calibration
+ activate(i);q=snap();xx,yy,w,h=xy(i)
+ # Initial estimate then calibrate from real native pointermove client coordinates;
+ # no synthetic DOM event and no JS click. Avoid stale old pointer sample.
+ x=round(xx+point[0]);y=round(yy+h-q['viewport'][1]+point[1]);old=q.get('move')
+ out('xdotool','mousemove','--sync',str(x+4),str(y+4))
+ time.sleep(.05);old=snap().get('move')
+ for attempt in range(5):
+  out('xdotool','mousemove','--sync',str(x),str(y))
+  def actual():
+   z=snap().get('move');return z if z and z!=old and z['trusted'] and z['ptype']=='mouse' else None
+  m=wait(actual,2,'native_pointer_move')
+  dx=point[0]-m['x'];dy=point[1]-m['y']
+  if abs(dx)<=1 and abs(dy)<=1:
+   calibration=(x-m['x'],y-m['y'])
+   if click:out('xdotool','click','1')
+   return m
+  old=m;x+=round(dx);y+=round(dy)
+ raise RuntimeError('native_pointer_calibration')
+def paint(r):
+ need(r and math.isfinite(r['level']) and -.02<=r['level']<=1.02 and 1.35<=r['thickness']<=5.25 and .46<=r['alpha']<=.80 and r['events']=='none' and r['aria']=='true' and len(r['art'])==4,'layer_semantics')
+ need(1<=len(r['paths'])<=16 and all(math.isfinite(p['opacity']) and 0<=p['opacity']<=1 for p in r['paths']),'paint_path_set')
+ cx,cy,cw,_=r['card']
+ for p in r['paths']:
+  if p['fill']=='none' or p['opacity']<=.02:continue
+  x,y,w,h=p['box'];need(x>=cx-.25 and x+w<=cx+cw+.25 and y>=cy-6 and y+h<=cy+4,'paint_bounds')
+def layout(a,b):
+ aa=[a['card'],a['bank'],*a['art']];bb=[b['card'],b['bank'],*b['art']]
+ need(len(aa)==len(bb)==6,'layout_nodes');d=max(abs(x-y) for x0,y0 in zip(aa,bb) for x,y in zip(x0,y0));need(d<=.25,'layout_moved');return d
+def signature(r):return [(p['d'],p['box'][3]) for p in r['paths']]
+def phase(q,k):return next((p for p in q['phases'] if p['phase']==k),None)
+def start_proc(argv,log,env=None):
+ with (work/log).open('wb') as f: p=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=f,stderr=f,env=env,start_new_session=True)
+ procs.append(p);return p
+def set_view(i):
+ for _ in range(6):
+  z=snap();v=z['viewport'];need(v[2]==1,'dpr')
+  if v[:2]==[1440,900]:return z
+  x,y,w,h=xy(i);out('xdotool','windowsize','--sync',i,str(w+1440-v[0]),str(h+900-v[1]));time.sleep(.2)
+ raise RuntimeError('viewport')
+def main():
+ global port,stage,channel
+ stage='loopback_server';p=start_proc(['/hark/node','/hark-run/control/server.cjs'],'server.log')
+ def getport():
+  f=work/'port'
+  return int(f.read_text()) if f.exists() and p.poll() is None else None
+ port=wait(getport,10,'server_ready');need(1<=port<=65535,'port')
+ base='http://127.0.0.1:'+str(port);profile=pathlib.Path('/tmp/ez-b6-profile');profile.mkdir(mode=0o700)
+ env=dict(os.environ,HOME=str(profile),XDG_CONFIG_HOME=str(profile/'config'),XDG_CACHE_HOME=str(profile/'cache'),XDG_DATA_HOME=str(profile/'data'),GTK_THEME='Adwaita:dark' if theme=='dark' else 'Adwaita')
+ env.pop('WEBKIT_EXECUTABLE',None);env.pop('WK_CHECKOUT_PATH',None)
+ if engine=='chromium':
+  argv=['/ms-playwright/chromium-1194/chrome-linux/chrome','--no-sandbox','--user-data-dir='+str(profile),'--no-first-run','--no-default-browser-check','--new-window']+(['--force-dark-mode'] if theme=='dark' else [])+[base+'/__observer']
+ else:
+  argv=['/ms-playwright/webkit-2215/pw_run.sh','--user-data-dir='+str(profile)]+(['--dark-mode'] if theme=='dark' else [])+[base+'/__observer']
+ stage='ordinary_observer';baseline=set(windows());browser=start_proc(argv,'browser.log',env)
+ ready=wait(lambda:report_kind('ready'),20,'observer_ready')
+ need(ready.get('worker') and ready.get('controlled') and ready.get('crossOriginProbe') and not ready.get('webdriver'),'worker_preflight')
+ def find_b():
+  z=windows();v=[i for i,t in z.items() if i not in baseline and 'EZ_ORDINARY_PRODUCT_OBSERVER' in t];return v[0] if len(v)==1 else None
+ B=wait(find_b,10,'observer_window');activate(B);x,y,w,h=xy(B);before=set(windows());click_abs(x+w/2,y+h/2)
+ opened=wait(lambda:report_kind('open'),5,'open_real_click');need(opened['trusted'] and opened['opened'],'trusted_open')
+ def find_a():
+  z=set(windows())-before;return next(iter(z)) if len(z)==1 else None
+ A=wait(find_a,12,'product_native_window');need(A!=B,'native_two_windows');activate(B);need(active(B),'native_role_B')
+ stage='login_anatomy'
+ q=wait(lambda:(lambda z:z if z and z['route']=='login' and z['login']['email'] and z['login']['password'] and z['login']['submit'] else None)(snap(True)),20,'login_anatomy')
+ need(q['controlled'] and q['searchExact'],'product_fixture_control')
+ need(command('attach') is True,'passive_attach_before_mount');activate(A);need(active(A),'native_role_A');channel='A'
+ wait(lambda:any(v.get('kind')=='channel' and v.get('role')=='A' for v in reports()),4,'A_channel_ready');q=set_view(A);q=snap()
+ need(q['attached'] and q['mount'] is None and q['route']=='login' and q['focus'] and not q['actualHidden'] and q['actualVisibility']=='visible' and q['viewport']==[1440,900,1] and q['theme']=='light' and not q['preferredDark'] and not q['reduced'],'attach_before_mount')
+ init=rpc('/__driver/login')
+ need(init['email'].endswith('@example.test'),'synthetic_login')
+ for field in ('email','password'):
+  q=snap();trusted_move_click(A,center(q['login'][field]))
+  need(snap()['login']['active']==field,'native_focus')
+  out('xdotool','key','ctrl+a');out('xdotool','type','--clearmodifiers','--file','-',input=init[field])
+ del init
+ q=snap();trusted_move_click(A,center(q['login']['submit']))
+ stage='early_first'
+ need(calibration is not None and active(A) and native(A)['map']=='IsViewable','native_initial')
+ host=time.monotonic();row=rpc('/__driver/early-target',timeout=22);arrival=time.monotonic();target=row.get('target')
+ if target is None:
+  try:diag=command('early_status');emit('EARLY_DIAGNOSTIC',{'reason':'no_eligible_window','diagnostic':diag.get('diagnostic'),'rejected':diag.get('rejected')})
+  except Exception:emit('EARLY_DIAGNOSTIC',{'reason':'observer_unavailable'})
+  raise RuntimeError('early_driver_unavailable')
+ need(set(target)=={'age','card','id','notify','start','t','x','y'} and all(type(target[k]) in (float,int) and math.isfinite(target[k]) for k in target) and 0<=target['age']<350 and 0<=target['x']<1440 and 0<=target['y']<900 and target['start']>=0 and target['notify']>=target['t'],'early_target_payload')
+ need(active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'],'native_target_focus')
+ xx,yy,w,h=xy(A);x=round(calibration[0]+target['x']);y=round(calibration[1]+target['y'])
+ need(xx<=x<xx+w and yy<=y<yy+h,'native_target_rectangle')
+ dispatch=time.monotonic();click_abs(x,y);resolved=time.monotonic()
+ emit('EARLY_NATIVE_CLICK',{'target':target,'beforeWaitHostMs':host*1000,'arrivalHostMs':arrival*1000,'dispatchHostMs':dispatch*1000,'resolvedHostMs':resolved*1000,'oneRealX11Click':True,'ordinaryWK':True,'focusBefore':True})
+ stage='early_commit'
+ first=wait(lambda:rpc('/__driver/early-first').get('first'),7,'early_commit_deadline',.04)
+ need(first['payload']==target and (first['source'] in ('attach','raf','animationstart','animationready')) and first['visible'] and first['focus'] and first['actualDark'] and first['actualSwitching'] is False and first['actualDataset'] and first['actualAria'],'actual_theme_commit')
+ emit('EARLY_FIRST',{'pass':first['pass'],'code':first['code'],'paint':first['paint'],'source':first['source'],'before':first['before'],'after':first['after'],'inputs':first['inputs'],'actualTheme':True,'viewport':[1440,900,1]})
+ st=command('early_status');emit('EARLY_DIAGNOSTIC',{'reason':'completed_attempt','diagnostic':st['diagnostic'],'rejected':st['rejected']})
+ need(first['pass'] and first['paint'] and not first['code'] and not st['rejected'],'first_original_strict')
+ ins=first['inputs'];need(len(ins)==3 and [z['kind'] for z in ins]==['pointerdown','pointerup','click'] and all(z['trusted'] and z['target'] and z['card']==target['card'] and z['id']==target['id'] and z['button']==0 and z['focus'] and z['visible'] and abs(z['x']-target['x'])<=1 and abs(z['y']-target['y'])<=1 and z['state']=='running' and target['age']<=z['current']<350 for z in ins),'early_trusted_native')
+ def active_status():
+  z=command('early_status');need(z['same'] and z['focus'] and z['visible'] and z['viewport']==[1440,900,1] and active(A),'actual_foreground');return z
+ stage='entry_end'
+ finished=wait(lambda:(lambda z:z if z['firstEnded'] else None)(active_status()),5,'early_events_deadline')
+ count=rpc('/__driver/counts');need(count['login']>0 and count['user']>0 and count['subscribe']>0 and count['fixtureErrors']==0,'exact_fixture_login')
+ emit('EARLY_FIXTURE_ADMIT',{'login':count['login'],'user':count['user'],'subscribe':count['subscribe'],'fixtureErrors':0,'sameOrigin':True,'actualTrustedLogin':True,'viewport':[1440,900,1]})
+ stage='route_reentry';need(command('early_docs') is True,'route_docs')
+ wait(lambda:(lambda z:z if z['route']=='docs' and z['cardMissing'] else None)(active_status()),8,'docs_detachment')
+ need(command('early_dashboard') is True,'route_dashboard')
+ wait(lambda:(lambda z:z if z['route']=='dashboard' and z['cardVisible'] else None)(active_status()),10,'dashboard_visibility')
+ r=wait(lambda:(lambda z:z if z['route']=='dashboard' and z['cardVisible'] and z['reentry'] else None)(active_status()),7,'route_real350')
+ need(r['entry']['sample']['card']!=target['card'] and r['entry']['sample']['a']['id']!=target['id'] and r['firstEnded'],'real_new_entry')
+ emit('EARLY_REENTRY',{'before':finished['entry'],'after':r['entry'],'differentCard':True,'differentAnimation':True,'real350':True})
+ emit('EARLY_STRICT_PASS',{'actualTrusted3':True,'nativeOne':True,'actualOriginal350':True,'firstPaint':True,'sameIdentity':True,'routeNewEntry':True,'ordinaryWK':True,'product_full_pass':0,'production':0})
+ return 0
+if __name__=='__main__':
+ rc=78
+ try:rc=main()
+ except Exception as e:emit('FAIL',{'stage':stage,'reason':str(e) if re.fullmatch(r'[a-z0-9_]{1,60}',str(e)) else type(e).__name__,'product_full_pass':0,'production':0})
+ finally:
+  for p in reversed(procs):
+   try:os.killpg(p.pid,signal.SIGTERM)
+   except ProcessLookupError:pass
+  for p in reversed(procs):
+   try:p.wait(timeout=5)
+   except subprocess.TimeoutExpired:
+    try:os.killpg(p.pid,signal.SIGKILL)
+    except ProcessLookupError:pass
+    p.wait(timeout=5)
+  emit('TRANSPORT_AGGREGATE',transport)
+  emit('CLEANUP',{'all_processes_ended':all(p.poll() is not None for p in procs),'production':0})
+ sys.exit(rc)
