@@ -1,0 +1,63 @@
+name: Ordinary Chromium independent and linked popup capability comparison
+on:
+  push:
+    branches: [ci/ez-native-wm-ch-popup-20261229-r1]
+    paths: [ci/ez-native-wm-ch-popup-20261229-r1.request]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix: {mode: [independent, popup, normal_opener]}
+    env:
+      CAP_WINDOW_MODE: ${{ matrix.mode }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Admit exact owner single direct inert marker advancement
+        working-directory: control
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_TRIGGERING_ACTOR" == "$GITHUB_REPOSITORY_OWNER" ]]
+          [[ "$GITHUB_REF" == refs/heads/ci/ez-native-wm-ch-popup-20261229-r1 ]]
+          [[ "$GITHUB_SHA" == "$(git rev-parse HEAD)" ]]
+          python3 -I -B - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          e=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          t=os.environ['GITHUB_SHA'];c=e['before'];marker='ci/ez-native-wm-ch-popup-20261229-r1.request'
+          assert e['after']==t and e['ref']==os.environ['GITHUB_REF'] and not any(e[k] for k in ('created','forced','deleted'))
+          assert e['sender']['login'].lower()==os.environ['GITHUB_REPOSITORY_OWNER'].lower() and len(e['commits'])==1 and e['commits'][0]['id']==t
+          assert subprocess.check_output(['git','show','-s','--format=%P','HEAD'],text=True).strip()==c
+          assert subprocess.check_output(['git','diff','--name-status',c,t],text=True).strip()=='A\t'+marker and Path(marker).read_bytes()==b'operation=one-shot-demo-preview\n'
+          print('EZ_HEADFUL_ADMIT pass owner=1 single_marker=1 no_secrets=1')
+          PY
+      - name: Pull exact previously pinned browser OCI image only
+        run: |
+          set -euo pipefail
+          image=mcr.microsoft.com/playwright@sha256:42f02d323c310069b4d54c94bd91a608966a486c3492c48ae0b1cea747ec5ca2
+          timeout 360 docker pull --platform linux/amd64 "$image" >/dev/null 2>&1
+          [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == 'sha256:4967572bb0de50a2eab9cbfd8dbc573933f9eea87fa1ca11eeb746322225aed5 linux/amd64' ]]
+          printf 'EZ_ORDINARY_WM_BASE exact=1\n'
+      - name: Compare genuine independent and linked ordinary Chromium windows, no site or credentials
+        working-directory: control
+        run: bash ci/ez-native-wm-ch-popup-r1.sh
+      - name: Explicit no product vote
+        if: always()
+        run: |
+          printf 'EZ_HEADFUL_CLEANUP product_pass=0 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [probe]
+    env: {RESULT: '${{ needs.probe.result }}'}
+    steps:
+      - run: |
+          [[ "$RESULT" == success ]]
+          printf 'EZ_CH_POPUP_CAP_MATRIX all3=1 capability_only=1 product_pass=0 production=0\n'
