@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 docker run --rm --read-only --network none --entrypoint /bin/cat "$tag" /opt/ez-wm-evidence/checks /opt/ez-wm-evidence/browser-tree.sha256 /opt/ez-wm-evidence/top-packages.tsv
 variant=ch; [[ "$HARK_DOC_ENGINE" != webkit ]] || variant=wk
-common=(--rm --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none
+common=(--rm --platform linux/amd64 --pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --ipc private --shm-size 2g --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=1g --network none
  --env DATE_INDEX_SHA256="$DATE_INDEX_SHA256" --env HARK_DOC_ENGINE="$HARK_DOC_ENGINE" --env ORDINARY_THEME="$ORDINARY_THEME" --env HOME=/tmp --env PATH=/hark:/usr/bin:/bin --env TZ=Asia/Singapore --env LANG=C.UTF-8 --env GDK_BACKEND=x11
  --mount "type=bind,src=$node,dst=/hark/node,readonly"
  --mount "type=bind,src=$ORDINARY_WIRE,dst=/hark-run/dist,readonly"
@@ -47,6 +47,12 @@ for datecase in dec_start year_turn jan_end; do
  docker run "${common[@]}" --env DATE_CASE="$datecase" --mount "type=bind,src=$ORDINARY_WORK/$datecase,dst=/hark-run/work" --entrypoint /bin/bash "$tag" -c '
  set -euo pipefail
  for k in Xvfb xvfb-run xauth openbox xdotool wmctrl xprop xwininfo python3;do command -v "$k" >/dev/null;done
+ case "$DATE_CASE" in dec_start|year_turn|jan_end) ;; *) exit 78;; esac
+ read -r shm_block shm_blocks <<< "$(stat -f --format="%S %b" -- /dev/shm)"
+ [[ "$shm_block" =~ ^[0-9]{1,12}$ && "$shm_blocks" =~ ^[0-9]{1,12}$ ]]
+ shm_bytes=$((10#$shm_block*10#$shm_blocks))
+ [[ "$shm_bytes" == 2147483648 ]]
+ printf "EZ_ORDINARY_SHM_CAPACITY engine=%s case=%s bytes=%s\n" "$HARK_DOC_ENGINE" "$DATE_CASE" "$shm_bytes"
  exec /usr/bin/timeout --signal=KILL 190s xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" /bin/bash -c '"'"'
  set -euo pipefail
  openbox >/tmp/ez-wm.log 2>&1 & wm=$!
