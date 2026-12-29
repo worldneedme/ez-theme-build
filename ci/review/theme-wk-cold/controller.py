@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r5'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r5.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger prior_b12_ch_passed prior_b12_wk_passed prior_b12_verdict_passed b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-geometry-three-20261229-r1'
+FUTURE_MARKER='ci/ez-demo-theme-geometry-three-20261229-r1.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger prior_b12_ch_passed prior_b12_wk_passed prior_b12_verdict_passed b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_old_geometry_run prior_old_geometry_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r5.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-geometry-three-20261229-r1.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,7 +63,7 @@ def proof_run(scope,run_key,trigger_key,branch,path,conclusion,jobs):
  z=get('/actions/runs/'+str(run)+'/jobs?filter=all&per_page=100')
  req(z['total_count']==len(jobs)==len(z['jobs']) and {i['name']:i['conclusion'] for i in z['jobs']}==jobs and all(i['status']=='completed' and i['run_id']==run for i in z['jobs']))
 def admit():
- public_reference();req(ARM=='strict' and b.LANE=='candidate' and b.MODE=='normal' and b.ENGINE=='webkit')
+ public_reference();req(ARM=='strict' and b.LANE=='candidate' and (b.ENGINE,b.MODE) in (('chromium','normal'),('chromium','cold-reduced'),('webkit','cold-reduced')))
  raw=os.environ['INPUT_JSON'];q=json.loads(raw,object_pairs_hook=b.uniq)
  req(set(q)==set(b.FIELDS)|set(EXTRA) and all(type(v)is str for v in q.values()))
  extra={k:q[k] for k in EXTRA};base={k:q[k] for k in b.FIELDS}
@@ -84,6 +84,8 @@ def admit():
  verdict=extra['prior_b12_verdict_passed'];req(verdict=='0' or extra['prior_b12_ch_passed']==extra['prior_b12_wk_passed']=='1')
  outcomes={k:'success' if extra[f]=='1' else 'failure' for k,f in [('native_ch','prior_b12_ch_passed'),('native_wk','prior_b12_wk_passed'),('verdict','prior_b12_verdict_passed')]}
  proof_run(extra,'prior_b12_run','prior_b12_trigger','ci/ez-demo-snowcap-toast-hidden-exit-20261229-r1','.github/workflows/ez-demo-snowcap-toast-hidden-exit-20261229-r1.yml',outcomes['verdict'],outcomes)
+ proof_run(extra,'prior_old_geometry_run','prior_old_geometry_trigger','ci/ez-demo-direct-geometry-snowbank-a-20261229-r2','.github/workflows/ez-demo-direct-geometry-snowbank-a-r2.yml','failure',{"candidate_chromium_normal / arm":"success","old_chromium_normal / arm":"success","candidate_webkit_normal / arm":"success","old_webkit_cold_reduced / arm":"success","old_chromium_cold_reduced / arm":"success","candidate_webkit_cold_reduced / arm":"failure","candidate_chromium_cold_reduced / arm":"success","old_webkit_normal / arm":"success","verdict":"failure"})
+ print('EZ_THEME_GEOMETRY_OLD4 historical_exact_negative_controls=1 prior_candidate_red_preserved=1 vote_for_new_candidate=0',flush=True)
  print('EZ_THEME_COLD_ADMIT exact_original=1 prior_red_preserved=1 new_local_only=1 production=0',flush=True)
 def remote():
  public_reference();b.remotecheck()
