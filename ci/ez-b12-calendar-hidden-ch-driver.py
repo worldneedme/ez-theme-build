@@ -187,7 +187,7 @@ def main():
   argv=['/ms-playwright/chromium-1194/chrome-linux/chrome','--no-sandbox','--user-data-dir='+str(profile),'--no-first-run','--no-default-browser-check','--new-window']+(['--force-dark-mode'] if theme=='dark' else [])+[base+'/__observer']
  else:
   argv=['/ms-playwright/webkit-2215/pw_run.sh','--user-data-dir='+str(profile)]+(['--dark-mode'] if theme=='dark' else [])+[base+'/__observer']
- stage='ordinary_observer';baseline=set(windows());browser=start_proc(argv,'browser.log',env);host_handles['browser']=browser
+ stage='ordinary_observer';baseline=set(windows());host_handles['resource_before']=resource_snapshot();browser=start_proc(argv,'browser.log',env);host_handles['browser']=browser
  ready=wait(lambda:report_kind('ready'),20,'observer_ready')
  need(ready.get('worker') and ready.get('controlled') and ready.get('crossOriginProbe') and not ready.get('webdriver'),'worker_preflight')
  def find_b():
@@ -299,6 +299,78 @@ def main():
  emit('CALENDAR_RESUME_PASS',{'case':case,'before':beforeDay,'after':afterDay,'beforeActive':beforeActive,'afterActive':afterActive,'trustedHidden':True,'trustedVisible':True,'actualX11':True,'naturalMidnight':True,'restoreMs':restorems,'nativeClicks':True,'syntheticCalendarOnly':True,'full_product_vote':0,'production':0})
  return 0
 
+def resource_snapshot():
+ # Container-local read-only counters. Never expose cgroup path or process identifiers.
+ out={'memory_events':None,'memory_current':None,'memory_max':None,'pids_current':None,'pids_max':None,'pressure_us':None,'shm_total':None,'shm_available':None}
+ def scalar(p):
+  v=p.read_text().strip()
+  if v=='max':return None
+  need(re.fullmatch(r'[0-9]{1,19}',v) and int(v)<2**63,'counter');return int(v)
+ try:
+  lines=pathlib.Path('/proc/self/cgroup').read_text().splitlines();row=next(v for v in lines if v.startswith('0::/'));rel=row[4:]
+  need(not any(x in ('.','..') for x in rel.split('/')),'cgroup_path')
+  root=pathlib.Path('/sys/fs/cgroup')/rel
+  events={}
+  for line in (root/'memory.events').read_text().splitlines():
+   k,v=line.split()
+   if k in ('low','high','max','oom','oom_kill','oom_group_kill'):
+    need(re.fullmatch(r'[0-9]{1,19}',v) and int(v)<2**63,'counter');events[k]=int(v)
+  need({'low','high','max','oom','oom_kill'}<=set(events),'memory_events');out['memory_events']=events
+  for k,p in [('memory_current','memory.current'),('memory_max','memory.max'),('pids_current','pids.current'),('pids_max','pids.max')]:
+   try:out[k]=scalar(root/p)
+   except Exception:pass
+  try:
+   pressure={}
+   for line in (root/'memory.pressure').read_text().splitlines():
+    m=re.fullmatch(r'(some|full) avg10=[0-9.]+ avg60=[0-9.]+ avg300=[0-9.]+ total=([0-9]{1,19})',line)
+    need(m and int(m[2])<2**63,'pressure');pressure[m[1]]=int(m[2])
+   need(set(pressure)=={'some','full'},'pressure');out['pressure_us']=pressure
+  except Exception:pass
+ except Exception:pass
+ try:
+  x=os.statvfs('/dev/shm');out['shm_total']=x.f_frsize*x.f_blocks;out['shm_available']=x.f_frsize*x.f_bavail
+ except Exception:pass
+ return out
+def fatal_summary(raw,pid):
+ # Closed signature classes from bounded existing Chromium stderr, no text/paths/PIDs returned.
+ kinds=('fatal','check','dcheck','signal','other_crash')
+ categories=('focus_visibility','x11_window','gpu_viz','network','mojo_ipc','renderer_blink','sequence_thread','shared_memory','memory','sandbox_zygote','unknown')
+ roles=('browser_pid','other_pid','unknown_pid')
+ counts={k:0 for k in kinds};cats={k:0 for k in categories};procs={k:0 for k in roles};first=None
+ lines=raw[:1024*1024].decode('utf8','replace').splitlines();truncated=len(raw)>1024*1024 or len(lines)>4096
+ for line in lines[:4096]:
+  z=line.lower();m=re.search(r'\[(\d{1,10}):\d{1,10}:',line)
+  if 'dcheck failed' in z:kind='dcheck'
+  elif 'check failed' in z:kind='check'
+  elif re.search(r'\bfatal(?:[: _-]| error)',z):kind='fatal'
+  elif re.search(r'\bsigtrap\b|trace/breakpoint trap|fatal signal|received signal|segmentation fault',z):kind='signal'
+  elif re.search(r'renderer.*crash|render process gone|crashpad.*crash',z):kind='other_crash'
+  else:continue
+  cat='unknown'
+  for k,pat in [('focus_visibility',r'focus|visibility|activation'),('x11_window',r'x11|wayland|window_tree|\bxcb\b|window_manager'),('gpu_viz',r'\bgpu\b|\bviz\b|compositor'),('network',r'network_service|net::|network process|socket'),('mojo_ipc',r'mojo|\bipc\b'),('renderer_blink',r'renderer|blink|render_process'),('sequence_thread',r'sequence_checker|thread_checker|task_runner|message_loop|thread'),('shared_memory',r'shared.memory|/dev/shm|shmem'),('memory',r'out of memory|allocation|oom'),('sandbox_zygote',r'sandbox|zygote')]:
+   if re.search(pat,z):cat=k;break
+  role='unknown_pid' if m is None else 'browser_pid' if int(m[1])==pid else 'other_pid'
+  counts[kind]+=1;cats[cat]+=1;procs[role]+=1
+  if first is None:first={'kind':kind,'category':cat,'process':role}
+ return {'kinds':counts,'categories':cats,'processes':procs,'first':first,'truncated':truncated}
+def crash_post():
+ before=host_handles.get('resource_before');after=resource_snapshot();delta={}
+ for k in ('memory_events','pressure_us'):
+  a=before.get(k) if before else None;b=after.get(k)
+  delta[k]={v:b[v]-a[v] for v in sorted(a)} if isinstance(a,dict) and isinstance(b,dict) and set(a)==set(b) and all(b[v]>=a[v] for v in a) else None
+ raw=b'';available=False
+ try:
+  path=work/'browser.log';need(path.is_file() and not path.is_symlink(),'host_log')
+  with path.open('rb') as fd:raw=fd.read(1024*1024+1)
+  available=True
+ except Exception:pass
+ p=host_handles.get('browser');fatal=fatal_summary(raw,p.pid if p else -1);rc=p.poll() if p else None
+ emit('CH_CRASH_CLASS_POST',{'case':os.environ['DATE_CASE'],'browser_exit':rc if rc is None or -255<=rc<=255 else None,'stderr_available':available,'fatal':fatal,'resource_before':before,'resource_after':after,'counter_delta':delta,'post_original_gate':True,'pre_sigterm':True,'diagnostic_only':True,'product_vote':0})
+def crash_selftest():
+ x=fatal_summary(b'[123:7:1212:FATAL:private] Check failed: focus\n[456:8:1212:FATAL:private] GPU issue\nTrace/breakpoint trap\nunrelated\n',123)
+ need(x['kinds']['check']==1 and x['kinds']['fatal']==1 and x['kinds']['signal']==1 and x['processes']['browser_pid']==1 and x['processes']['other_pid']==1 and x['processes']['unknown_pid']==1 and x['categories']['focus_visibility']==1 and x['categories']['gpu_viz']==1 and x['first']=={'kind':'check','category':'focus_visibility','process':'browser_pid'},'fatal_selftest')
+ print('EZ_CH_CRASH_CLASS_SELFTEST closed_sig=1 no_raw=1')
+
 def lifecycle_sample():
  # Called once after the original browser result, before any explicit process termination.
  def proc(p):
@@ -334,6 +406,7 @@ def lifecycle_sample():
  emit('HOST_LIFECYCLE_POST',{'case':os.environ['DATE_CASE'],'browser':proc(host_handles.get('browser')),'server':proc(host_handles.get('server')),'xvfb_count':host_count('Xvfb'),'openbox_count':host_count('openbox'),'A':state(host_handles.get('A')),'B':state(host_handles.get('B')),'browser_log_counts':counts,'browser_log_available':available,'browser_log_truncated':truncated,'post_original_gate':True,'pre_sigterm':True,'diagnostic_only':True,'product_vote':0})
 
 if __name__=='__main__':
+ if '--crash-selftest' in sys.argv:crash_selftest();sys.exit(0)
  rc=78
  try:rc=main()
  except Exception as e:emit('FAIL',{'stage':stage,'reason':str(e) if re.fullmatch(r'[a-z0-9_]{1,60}',str(e)) else type(e).__name__,'product_full_pass':0,'production':0})
@@ -345,6 +418,8 @@ if __name__=='__main__':
     v=rpc('/__driver/receipt-window?start='+str(start)+'&end='+str(end));emit('CH_RECEIPT_WINDOW',{'case':os.environ['DATE_CASE'],'window_ms':3000,'counts':v,'diagnostic_only':True,'product_vote':0})
    except Exception:emit('CH_RECEIPT_WINDOW_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'diagnostic_only':True,'product_vote':0})
   if receipt_window is not None:
+   try:crash_post()
+   except Exception:emit('CH_CRASH_CLASS_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'diagnostic_only':True,'product_vote':0})
    try:lifecycle_sample()
    except Exception:emit('HOST_LIFECYCLE_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'post_original_gate':True,'pre_sigterm':True,'diagnostic_only':True,'product_vote':0})
   for p in reversed(procs):
