@@ -78,7 +78,7 @@ def admit():
   req(set(z)=={'canonical','wire','index1','index2','canonical_count','wire_count'} and all(dig(z[a],40 if a=='index1' else 64) for a in ('canonical','wire','index1','index2')))
   req(type(z['canonical_count'])is int and type(z['wire_count'])is int and z['canonical_count']-z['wire_count']==4)
   req((z['canonical_count'],z['wire_count']) in (((413,409),) if k=='candidate_digests' else ((412,408),(413,409))))
- req(x['before_guide']==x['before_topbar_doc'] or x['before_guide_digests'] is not None)
+ req(x['before_guide']==x['before_topbar_doc'] and x['before_guide_digests']==x['before_topbar_doc_digests'])
  def mask(z):
   if isinstance(z,str):print('::add-mask::'+z,flush=True)
   elif isinstance(z,list):
@@ -155,7 +155,7 @@ def prepare():
  req(codec.is_file() and not codec.is_symlink() and h(codec.read_bytes())=='c779d66fb800c835063a2cf46446da5746fe0113cf55f20ffdbb1e1dedfc5e4d')
  f=P/'notice-deploy-workflow.yml';req(not f.exists());shutil.copyfile(fixture,f);f.chmod(0o600)
  build(src,P/'shop-period-after',x['candidate_digests'],True,x['candidate_source'])
- old_result=build(old,P/'shop-period-before',x[key+'_digests'],False,before,413 if LANE=='guide' and before!=x['before_topbar_doc'] else 412)
+ old_result=build(old,P/'shop-period-before',x[key+'_digests'],False,before,412)
  put(P/'legacy-visual-old-proof.json',old_result)
  with Path(os.environ['GITHUB_OUTPUT']).open('a') as f:f.write('old_commitment='+h(json.dumps(old_result,sort_keys=True,separators=(',',':')).encode())+'\n')
  for p in (src,old,hist,proof):shutil.rmtree(p)

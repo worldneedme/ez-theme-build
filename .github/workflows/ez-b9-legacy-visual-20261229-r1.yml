@@ -389,8 +389,9 @@ jobs:
       OLD_TOPBAR: ${{ needs.topbar.outputs.old_commitment }}
       OLD_DOC_CH: ${{ needs.doc_chromium.outputs.old_commitment }}
       OLD_DOC_WK: ${{ needs.doc_webkit.outputs.old_commitment }}
+      OLD_GUIDE: ${{ needs.guide.outputs.old_commitment }}
     steps:
       - run: |
-          [[ "$OLD_TOPBAR" =~ ^[0-9a-f]{64}$ && "$OLD_TOPBAR" == "$OLD_DOC_CH" && "$OLD_TOPBAR" == "$OLD_DOC_WK" ]]
+          [[ "$OLD_TOPBAR" =~ ^[0-9a-f]{64}$ && "$OLD_TOPBAR" == "$OLD_DOC_CH" && "$OLD_TOPBAR" == "$OLD_DOC_WK" && "$OLD_TOPBAR" == "$OLD_GUIDE" ]]
           [[ "$TOPBAR" == success && "$DOC_CH" == success && "$DOC_WK" == success && "$GUIDE" == success ]]
-          printf 'EZ_B9_LEGACY_VISUAL_VERDICT pass lanes=4 historical_rebuild_exact3=1 topbar40=1 doc8=1 guide8=1 original_thresholds=1 production=0\n'
+          printf 'EZ_B9_LEGACY_VISUAL_VERDICT pass lanes=4 historical_rebuild_exact4=1 topbar40=1 doc8=1 guide8=1 original_thresholds=1 production=0\n'
