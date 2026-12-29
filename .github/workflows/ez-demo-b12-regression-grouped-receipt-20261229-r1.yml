@@ -1,0 +1,21 @@
+name: Same-run original grouped evidence receipt only
+on:
+  push:
+    branches: [ci/ez-demo-b12-regression-grouped-receipt-20261229-r1]
+    paths: [ci/ez-demo-b12-regression-grouped-receipt-20261229-r1.request]
+permissions: {}
+jobs:
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Verify same-run original native gate evidence without masked values
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_B12_GROUPED_RECEIPT_R1_JSON }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-b12-grouped-receipt-r1.py
