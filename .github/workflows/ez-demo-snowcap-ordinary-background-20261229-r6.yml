@@ -1,0 +1,98 @@
+name: Strict ordinary browser real background independent proof
+on:
+  push:
+    branches: [ci/ez-demo-snowcap-ordinary-background-20261229-r6]
+    paths: [ci/ez-demo-snowcap-ordinary-background-20261229-r6.request]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: candidate, engine: chromium, theme: light}
+          - {lane: candidate, engine: chromium, theme: dark}
+    env:
+      SEASON_LANE: ${{ matrix.lane }}
+      SEASON_ENGINE: ${{ matrix.engine }}
+      HARK_DOC_ENGINE: ${{ matrix.engine }}
+      ORDINARY_THEME: ${{ matrix.theme }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-ordinary-background-r6.py admit
+      - name: Read exact protected candidate, immutable old baseline and authorized fixed map
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-ordinary-background-r6.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).source_repository }}
+          ref: ${{ matrix.lane == 'old' && fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).previous_source || fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).candidate_source }}
+          path: source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_SNOWCAP_ORDINARY_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile corrected exact private source and record local wire commitment
+        run: python3 -I -B control/ci/ez-demo-snowcap-ordinary-background-r6.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Ordinary exact candidate real background only
+        run: python3 -I -B control/ci/ez-demo-snowcap-ordinary-background-r6.py run
+      - name: Verify same authorized B6 fixed alias and protected map after native gate
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-snowcap-ordinary-background-r6.py remote
+      - name: Cleanup private input and logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/historic" "$RUNNER_TEMP/ez-direct-private"
+          printf 'EZ_ORDINARY_PRODUCT_PRIVATE_CLEANUP private_only=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [native]
+    env: {RESULT: '${{ needs.native.result }}'}
+    steps:
+      - run: |
+          [[ "$RESULT" == success ]]
+          printf 'EZ_ORDINARY_PRODUCT_BACKGROUND_MATRIX strict_remaining2=1 prior_wk_both_associated=1 full_product_pass=0 production=0\n'
