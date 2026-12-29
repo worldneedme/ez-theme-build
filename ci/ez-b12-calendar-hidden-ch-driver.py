@@ -248,14 +248,14 @@ def main():
   need(time.monotonic()-start<=115,'midnight_deadline');time.sleep(.25)
  need(abs((c['wall']-first['wall'])-(c['mono']-first['mono']))<=1000 and abs((c['mono']-first['mono'])-(time.monotonic()-start)*1000)<=1000,'native_elapsed')
  emit('CALENDAR_HIDDEN',{'case':case,'before':beforeDay,'after':afterDay,'trustedHidden':True,'nativeHidden':native(A),'hiddenSamples':samples,'hiddenWallMs':c['wall']-first['wall'],'hiddenMonotonicMs':c['mono']-first['mono'],'realElapsedMs':(time.monotonic()-start)*1000,'production':0})
- stage='calendar_restore';since=c['mono'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
+ stage='calendar_restore';since=c['mono'];ring_id=rpc('/__driver/command',{'op':'calendar_ring','role':'B','diag':False})['id'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
  start_restore=time.monotonic();restore_deadline=start_restore+3
- observed=[];passiveObserved=[];arrival_order=[];focus_log=[]
+ observed=[];ringObserved=[];arrival_order=[];focus_log=[]
  def collect_focus_rows():
-  nonlocal observed,passiveObserved,arrival_order
+  nonlocal observed,ringObserved,arrival_order
   rows=reports()
-  passiveObserved=[{k:v[k] for k in ('seq','event','time','trusted','hidden','visibility','focus') if k in v} for v in rows if v.get('kind')=='calendar_passive' and v.get('role')=='B']
-  passiveObserved.sort(key=lambda v:v['seq']);need(len(passiveObserved)<=48 and len({v['seq'] for v in passiveObserved})==len(passiveObserved) and all(x['time']<=y['time'] for x,y in zip(passiveObserved,passiveObserved[1:])),'passive_report_order')
+  ringObserved=[{k:v[k] for k in ('sample','documentSame','sameOrigin','attachmentCount','ringCount','ringFull','sampleTime','currentHidden','currentVisibility','currentFocus','events') if k in v} for v in rows if v.get('kind')=='calendar_ring' and v.get('role')=='B' and v.get('id')==ring_id]
+  ringObserved.sort(key=lambda v:v['sample']);need(len(ringObserved)<=2 and len({v['sample'] for v in ringObserved})==len(ringObserved),'ring_report_order')
   observed=[{k:v[k] for k in ('kind','seq','event','trusted','time','hidden','visibility','focus','visibleSeq','visibleTime','received') if k in v} for v in rows if v.get('kind') in ('foreground','foreground_sample') and v.get('role')=='A']
   arrival_order=[v['seq'] for v in observed];observed.sort(key=lambda v:v['seq'])
   need(len({v['seq'] for v in observed})==len(observed) and all(x['time']<=y['time'] for x,y in zip(observed,observed[1:])),'foreground_order')
@@ -273,19 +273,27 @@ def main():
  def foreground_ready():
   last=collect_focus_rows()
   return last if last and last['focus'] and active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] else None
- def dual_result(primary):
-  # Only records last collected before the unchanged restore deadline. No late poll.
-  av=[v for v in observed if v.get('time',-1)>=since and v.get('kind')=='foreground']
-  bv=[v for v in passiveObserved if v['time']>=since]
-  ah=[v for v in observed if hidden_event-2<=v.get('time',-1)<=since and v.get('kind')=='foreground' and v.get('event')=='visibilitychange' and v.get('trusted') and v.get('hidden') and v.get('visibility')=='hidden']
-  bh=[v for v in passiveObserved if hidden_event-2<=v['time']<=since and v['event']=='visibilitychange' and v['trusted'] and v['hidden'] and v['visibility']=='hidden']
-  def visible(rows):return [v for v in rows if v.get('event')=='visibilitychange' and v.get('trusted') and not v['hidden'] and v['visibility']=='visible']
-  def focus(rows):return any(v.get('trusted') and v['focus'] and not v['hidden'] and v['visibility']=='visible' for v in rows)
-  va,vb=visible(av),visible(bv)
-  def dt(rows):return round(rows[0]['time']-since,3) if rows else None
+ def ring_result(primary):
+  # Only fixed projections received by existing primary collection before deadline.
+  av=[v for v in observed if v.get('kind')=='foreground' and v.get('time',-1)>=since]
+  ah=any(v.get('event')=='visibilitychange' and v.get('trusted') and v.get('hidden') and hidden_event-2<=v.get('time',-1)<=since for v in observed)
+  va=[v for v in av if v.get('event')=='visibilitychange' and v.get('trusted') and not v['hidden'] and v['visibility']=='visible']
+  focus=any(v.get('trusted') and v['focus'] and not v['hidden'] and v['visibility']=='visible' for v in av)
+  histories=True
+  if len(ringObserved)==2:
+   x,y=ringObserved
+   histories=x['documentSame'] and y['documentSame'] and x['sampleTime']<=y['sampleTime'] and x['ringCount']<=y['ringCount'] and y['events'][:x['ringCount']]==x['events']
+  projected=[]
+  for v in ringObserved:
+   events=v['events'];identity=histories and v['documentSame'] and v['sameOrigin'] and v['attachmentCount']==1 and v['ringCount']==len(events) and all(e['seq']==i+1 and e['time']<=v['sampleTime'] for i,e in enumerate(events)) and all(a['time']<=b['time'] for a,b in zip(events,events[1:]))
+   local_hidden=identity and any(e['trusted'] and e['hidden'] and e['visibility']=='hidden' and abs(e['time']-hidden_event)<2 for e in events)
+   local_visible=[e for e in events if identity and local_hidden and e['trusted'] and not e['hidden'] and e['visibility']=='visible' and e['time']>=since]
+   sample_delta=round(v['sampleTime']-since,3) if identity and v['sampleTime'] is not None else None
+   absent_through_sample=bool(identity and local_hidden and not v['ringFull'] and sample_delta is not None and sample_delta>=0 and not local_visible)
+   projected.append({'sample':v['sample'],'document_identity_exact':bool(identity),'ring_count':v['ringCount'],'ring_full':v['ringFull'],'hidden_anchor_in_ring':bool(local_hidden),'trusted_visible_in_ring':bool(local_visible),'trusted_visible_delta_ms':round(local_visible[0]['time']-since,3) if local_visible else None,'sample_delta_ms':sample_delta,'absent_only_through_sample':absent_through_sample,'actual_hidden':v['currentHidden'],'actual_visibility':v['currentVisibility'],'actual_focus':v['currentFocus']})
   focus_class=focus_log[0].get('class','invalid') if focus_log else 'invalid'
   need(focus_class in ('A','A_child','B','B_child','root','WM_frame','other','invalid'),'focus_class')
-  emit('CALENDAR_DUAL_PATH',{'case':case,'primary_gate_pass':primary,'primary_hidden_event':bool(ah),'passive_hidden_event':bool(bh),'primary_visible_event':bool(va),'passive_visible_event':bool(vb),'primary_post_visible_focus':focus(av),'passive_post_visible_focus':focus(bv),'primary_visible_delta_ms':dt(va),'passive_visible_delta_ms':dt(vb),'primary_post_reports':len(av),'passive_post_reports':len(bv),'native_activation_returned':True,'native_focus_class':focus_class,'elapsed_wall_ms':round((time.monotonic()-start_restore)*1000,3),'original_deadline_ms':3000,'diagnostic_only':True,'product_vote':0})
+  emit('CALENDAR_RING_PROJECTION',{'case':case,'primary_gate_pass':primary,'primary_hidden_event':ah,'primary_visible_event':bool(va),'primary_post_visible_focus':focus,'primary_visible_delta_ms':round(va[0]['time']-since,3) if va else None,'primary_post_reports':len(av),'native_activation_returned':True,'native_focus_class':focus_class,'elapsed_wall_ms':round((time.monotonic()-start_restore)*1000,3),'original_deadline_ms':3000,'ring_history_consistent':bool(histories),'projections':projected,'diagnostic_only':True,'product_vote':0})
  try:
   stage='calendar_foreground_ready';focus_diag('after_native_activation')
   ready=wait(foreground_ready,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
@@ -295,10 +303,10 @@ def main():
    q=snap();return q if active(A) and native(A)['map']=='IsViewable' and not native(A)['hidden'] and q['focus'] and not q['actualHidden'] and q['actualVisibility']=='visible' and any(v['trusted'] and not v['hidden'] and v['vis']=='visible' and v['time']>=since for v in q['visibility']) else None
   q=wait(calendar_restored,max(0,restore_deadline-time.monotonic()),'actual_visible_restore')
   need(time.monotonic()<=restore_deadline,'actual_visible_restore')
-  dual_result(True)
+  ring_result(True)
   emit('RESTORE_DRIVER',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'foregroundObservation':ready,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':True,'originalTotalDeadlineMs':3000})
  except Exception:
-  dual_result(False)
+  ring_result(False)
   emit('CALENDAR_RESTORE_DIAG',{'case':case,'failedStage':stage,'foregroundReports':len(observed),'trustedVisible':any(v['kind']=='foreground' and v.get('event')=='visibilitychange' and v.get('trusted') and not v['hidden'] for v in observed),'foregroundFocus':any(v['focus'] and not v['hidden'] for v in observed),'elapsedWallMs':(time.monotonic()-start_restore)*1000,'originalTotalDeadlineMs':3000})
   emit('RESTORE_DRIVER_FAIL',{'sincePageMs':since,'elapsedWallMs':(time.monotonic()-start_restore)*1000,'arrivalOrder':arrival_order,'intermediate':observed,'nativeFocusAction':False,'nativeFocus':focus_log,'actualSample':False,'originalTotalDeadlineMs':3000});raise
  finally:

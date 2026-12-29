@@ -3,7 +3,7 @@ let A=null,passive=null;
 const send=(row)=>fetch('/__report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(row),keepalive:true}).catch(()=>{});
 const same=()=>!!A&&!A.closed&&A.location.origin===location.origin&&A.opener===window;
 function makePassive(A,B){
-let observed=null,mo=null,lastPhase=null,mount=null,phases=[],inputs=[],visibility=[],move=null,paperPose=null,settled=false,burstCount=0;
+let observed=null,mo=null,lastPhase=null,mount=null,phases=[],inputs=[],visibility=[],move=null,paperPose=null,settled=false,burstCount=0,attachmentCount=0;
 const same=()=>!!A&&!A.closed&&A.location.origin===B.location.origin&&A.opener===B;
 const box=n=>{if(!n)return null;const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];};
 const Q='.winter-snow-origin.is-active.is-christmas',S='.winter-paper-accumulation',exclude='a,button,input,select,textarea,header,nav,dialog,.toast,[role="banner"],[role="alert"],[role="button"],[data-winter-ignore]';
@@ -42,26 +42,20 @@ function attach(){
  // Must attach before the real login submit and before accumulation mount; never
  // claim a mount time observed after it has happened.
  if(d.querySelector(S)||!d.querySelector('#email')||!d.querySelector('#password'))return false;
- observed=d;lastPhase=null;paperPose=null;settled=false;
+ observed=d;attachmentCount++;lastPhase=null;paperPose=null;settled=false;
  const tick=()=>{if(observed!==A.document)return;if(actualGeometrySettled())settled=true;else A.requestAnimationFrame(tick);};A.requestAnimationFrame(tick);
  mo=new A.MutationObserver(rows=>{phase();for(const r of rows)for(const e of r.addedNodes)if(e.nodeType===1){if(e.matches('.winter-holiday-burst'))burstCount++;burstCount+=e.querySelectorAll('.winter-holiday-burst').length;}});mo.observe(d,{subtree:true,childList:true,attributes:true,attributeFilter:['data-snow-phase','data-snow-paused']});
  for(const k of ['pointerdown','pointerup','pointercancel','pointermove'])d.addEventListener(k,e=>{
    const row={kind:k,trusted:e.isTrusted,ptype:e.pointerType,time:A.performance.now(),x:e.clientX,y:e.clientY};
    if(k==='pointermove'){move=row;return;}if(inputs.length<100)inputs.push(row);
  },{capture:true,passive:true});
- let passiveSeq=0;
- const passiveEvent=e=>{
-  // This callback was installed by B on the actual same-origin A document/window.
-  // The event and sampled properties are from A; the fetch below belongs to B.
-  if(!same()||observed!==d||!e.isTrusted||passiveSeq>=48)return;
-  if(e.type==='visibilitychange'?e.target!==d:!['focus','blur'].includes(e.type)||(e.target!==A&&e.target!==d))return;
-  const row={kind:'calendar_passive',role:'B',seq:++passiveSeq,event:e.type,trusted:e.isTrusted,hidden:d.hidden,visibility:d.visibilityState,focus:d.hasFocus(),time:A.performance.now()};
-  // Existing B-realm network path. No dispatchEvent, focus call, or state mutation.
-  send(row);
- };
- d.addEventListener('visibilitychange',e=>{if(visibility.length<48)visibility.push({trusted:e.isTrusted,hidden:d.hidden,vis:d.visibilityState,time:A.performance.now(),phase:root()?.querySelector(S)?.getAttribute('data-snow-phase')??null});passiveEvent(e);},{capture:true,passive:true});
- for(const k of ['focus','blur'])A.addEventListener(k,passiveEvent,{capture:true,passive:true});
+ d.addEventListener('visibilitychange',e=>{if(visibility.length<48)visibility.push({trusted:e.isTrusted,hidden:d.hidden,vis:d.visibilityState,time:A.performance.now(),phase:root()?.querySelector(S)?.getAttribute('data-snow-phase')??null});},{capture:true,passive:true});
  return true;
+}
+function ringProjection(){
+ // Read the already-installed actual A document event ring; no new listener.
+ const connected=same(),d=connected?A.document:null,identity=!!d&&observed===d&&attachmentCount===1;
+ return {documentSame:identity,sameOrigin:connected,attachmentCount,ringCount:visibility.length,ringFull:visibility.length===48,sampleTime:connected?A.performance.now():null,currentHidden:d?d.hidden:null,currentVisibility:d?d.visibilityState:null,currentFocus:d?d.hasFocus():null,events:visibility.map((v,i)=>({seq:i+1,trusted:v.trusted,hidden:v.hidden,visibility:v.vis,time:v.time}))};
 }
 function calendarTarget(){
  const d=A.document,c=d.querySelector('.dashboard-container .welcome-card');if(!c)return null;const b=c.getBoundingClientRect();
@@ -88,7 +82,7 @@ function target(){
  }return null;
 }
 
- return {attach,snapshot,target:calendarTarget};
+ return {attach,snapshot,target:calendarTarget,ringProjection};
 }
 function bindChannel(role,api,realm){
  const stream=new realm.EventSource('/__event_stream?role='+role);
@@ -98,6 +92,11 @@ function bindChannel(role,api,realm){
  const cls=e=>['TypeError','AbortError','NetworkError','QuotaExceededError','SyntaxError','RangeError','SecurityError'].includes(e?.name)?e.name:'OtherError';
  stream.onmessage=e=>{
   const q=JSON.parse(e.data),vis={hidden:realm.document.hidden,visibility:realm.document.visibilityState,focus:realm.document.hasFocus()};
+  if(q.role===role&&role==='B'&&q.op==='calendar_ring'){
+   // One fixed diagnostic request: two lightweight observations, no layout snapshot or gate retry.
+   const sample=n=>{const v=api.ring();if(v)report({kind:'calendar_ring',role:'B',id:q.id,sample:n,...v});};
+   sample(1);realm.setTimeout(()=>sample(2),1800);return;
+  }
   if(q.role!==role||!['attach','target','snapshot'].includes(q.op))return;
   report({kind:'ack',role,id:q.id,vis});
   if(!q.diag){try{const v=api[q.op]();report({kind:'command',role,id:q.id,value:v,vis});}catch(e){report({kind:'command',role,id:q.id,error:'observer_guard',vis});}return;}
@@ -177,7 +176,7 @@ function snapshot(){return passive?passive.snapshot():{same:same(),attached:fals
   const until=Date.now()+5000;while(!navigator.serviceWorker.controller&&Date.now()<until)await new Promise(r=>setTimeout(r,50));
   if(!navigator.serviceWorker.controller)throw Error('worker_control');
   const probe=await fetch('https://fixture.invalid/__ordinary_probe__',{headers:{'x-fixture-probe':'1'},cache:'no-store'});if(!probe.ok||await probe.text()!=='ordinary-fixture-ok')throw Error('cross_origin_fixture_probe');
-  const stream=bindChannel('B',{attach,snapshot,target:()=>passive?.target()},window);
+  const stream=bindChannel('B',{attach,snapshot,target:()=>passive?.target(),ring:()=>passive?.ringProjection()},window);
   stream.addEventListener('open',()=>{document.getElementById('open').disabled=false;send({kind:'ready',worker:true,controlled:true,crossOriginProbe:true,webdriver:navigator.webdriver===true});});
   document.getElementById('open').addEventListener('click',e=>{
    if(!e.isTrusted||A||e.button!==0||!e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return;

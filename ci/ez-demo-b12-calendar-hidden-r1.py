@@ -4,11 +4,11 @@ from pathlib import Path
 spec=importlib.util.spec_from_file_location('compiled_map',Path(__file__).with_name('ez-demo-b12-compiled-map-diagnostic-r1.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);t=m.t
 q=t.q;p=t.p;d=t.d;n=t.n;b=t.b;req=b.req
-MARKER='ci/ez-demo-b12-calendar-hidden-dual-20261229-r1.request'
+MARKER='ci/ez-demo-b12-calendar-hidden-dual-20261229-r2.request'
 b.MARKER=n.MARKER=d.MARKER=p.MARKER=q.MARKER=t.MARKER=m.MARKER=MARKER
 scope=b.P/'b12-calendar-hidden.json'
 def admit_actual_run(x,ev):
- e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-dual-20261229-r1';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-dual-20261229-r1.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
+ e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-demo-b12-calendar-hidden-dual-20261229-r2';ref='refs/heads/'+branch;path='.github/workflows/ez-demo-b12-calendar-hidden-dual-20261229-r2.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
  b.req(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) and run_id>0 and trigger!=control)
  b.req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger and e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
  b.req(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_ACTOR'].lower()==owner and e['GITHUB_TRIGGERING_ACTOR'].lower()==owner)
@@ -151,23 +151,37 @@ def run():
   if line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_DIAGNOSTIC_PRIMARY_COMPLETE '):primary.append(json.loads(line.split(' ',1)[1]))
   elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_HIDDEN '):
    row=json.loads(line.split(' ',1)[1]);hidden.append(row);print(line,flush=True)
-  elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_DUAL_PATH '):dual.append(json.loads(line.split(' ',1)[1]))
+  elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_RING_PROJECTION '):dual.append(json.loads(line.split(' ',1)[1]))
   elif line.startswith('EZ_ORDINARY_PRODUCT_FAIL '):
    row=json.loads(line.split(' ',1)[1]);fail.append(row);print('EZ_FINAL_DATE_HIDDEN_DIAGNOSTIC_RED stage='+row['stage']+' reason='+row['reason'],flush=True)
  req(len(hidden)==len(dual)==1 and len(primary)<=1 and len(fail)<=1)
  h=hidden[0];u=dual[0];req(h['case']==u['case']=='jan_end' and h['engine']==u['engine']=='chromium' and h['before']=='2027-01-15' and h['after']=='2027-01-16' and h['trustedHidden'] and h['nativeHidden']['hidden'] and h['nativeHidden']['map']!='IsViewable' and min(h['hiddenWallMs'],h['hiddenMonotonicMs'],h['realElapsedMs'])>=1700 and h['hiddenSamples']>=2)
  req(u['diagnostic_only'] is True and u['product_vote']==0 and u['native_activation_returned'] is True and u['original_deadline_ms']==3000)
- keys=('primary_gate_pass','primary_hidden_event','passive_hidden_event','primary_visible_event','passive_visible_event','primary_post_visible_focus','passive_post_visible_focus');req(all(type(u[k])is bool for k in keys))
- req(0<=u['primary_post_reports']<=88 and 0<=u['passive_post_reports']<=48 and u['native_focus_class'] in ('A','A_child','B','B_child','root','WM_frame','other','invalid') and 0<=u['elapsed_wall_ms']<=7000)
- for k in ('primary_visible_delta_ms','passive_visible_delta_ms'):req(u[k] is None or isinstance(u[k],(int,float)) and 0<=u[k]<=7000)
+ keys=('primary_gate_pass','primary_hidden_event','primary_visible_event','primary_post_visible_focus','ring_history_consistent');req(all(type(u[k])is bool for k in keys))
+ req(0<=u['primary_post_reports']<=88 and u['native_focus_class'] in ('A','A_child','B','B_child','root','WM_frame','other','invalid') and 0<=u['elapsed_wall_ms']<=7000)
+ req(u['primary_visible_delta_ms'] is None or isinstance(u['primary_visible_delta_ms'],(int,float)) and 0<=u['primary_visible_delta_ms']<=7000)
+ ps=u['projections'];req(type(ps)is list and len(ps)<=2 and len({v['sample'] for v in ps})==len(ps))
+ pkeys={'sample','document_identity_exact','ring_count','ring_full','hidden_anchor_in_ring','trusted_visible_in_ring','trusted_visible_delta_ms','sample_delta_ms','absent_only_through_sample','actual_hidden','actual_visibility','actual_focus'}
+ for v in ps:
+  req(set(v)==pkeys and v['sample'] in (1,2) and type(v['ring_count'])is int and 0<=v['ring_count']<=48 and v['ring_full']==(v['ring_count']==48))
+  req(all(type(v[k])is bool for k in ('document_identity_exact','ring_full','hidden_anchor_in_ring','trusted_visible_in_ring','absent_only_through_sample')))
+  req(not v['trusted_visible_in_ring'] or v['document_identity_exact'] and v['hidden_anchor_in_ring'] and isinstance(v['trusted_visible_delta_ms'],(int,float)) and 0<=v['trusted_visible_delta_ms']<=7000)
+  req(not v['absent_only_through_sample'] or v['document_identity_exact'] and v['hidden_anchor_in_ring'] and not v['ring_full'] and not v['trusted_visible_in_ring'] and isinstance(v['sample_delta_ms'],(int,float)) and 0<=v['sample_delta_ms']<=7000)
+  req(v['sample_delta_ms'] is None or isinstance(v['sample_delta_ms'],(int,float)) and -1000<=v['sample_delta_ms']<=7000)
+  req(v['actual_visibility'] in ('hidden','visible',None) and (v['actual_hidden'] is None or type(v['actual_hidden'])is bool) and (v['actual_focus'] is None or type(v['actual_focus'])is bool))
  if rc==0:
   req(u['primary_gate_pass'] and len(primary)==1 and not fail and primary[0]['afterActive'] is False and primary[0]['nativeClicks'] is True and primary[0]['trustedVisible'] is True and 0<=primary[0]['restoreMs']<=3000)
  else:req(len(fail)==1 and not primary)
- # Do not transfer a pass or infer event absence from missing transport. No retry.
- av,bv=u['primary_visible_event'],u['passive_visible_event'];classification=('both_actual_events' if av and bv else 'actual_visible_B_only' if bv else 'actual_visible_A_only' if av else 'neither_received_unresolved')
- safe={k:u[k] for k in (*keys,'primary_post_reports','passive_post_reports','primary_visible_delta_ms','passive_visible_delta_ms','native_focus_class','elapsed_wall_ms','original_deadline_ms')}
- print('EZ_DATE_HIDDEN_DUAL_PATH_DIAGNOSTIC '+json.dumps({'case':'jan_end','classification':classification,**safe,'primary_rc':rc,'diagnostic_only':1,'old_R3_red_retained':1,'product_vote':0,'production':0},sort_keys=True,separators=(',',':')),flush=True)
- exact();print('EZ_DATE_HIDDEN_DUAL_OBSERVATION_COMPLETE cases=1 primary_original_deadline=3000 no_late_retry=1 no_synthetic_visibility=1 no_product_vote=1 production=0',flush=True)
+ # Both deterministic projections reported, never select a late sample or substitute for strict gate.
+ av=u['primary_visible_event'];bv=any(v['trusted_visible_in_ring'] for v in ps)
+ usable=any(v['document_identity_exact'] and v['hidden_anchor_in_ring'] for v in ps)
+ absent=any(v['absent_only_through_sample'] for v in ps)
+ classification=('both_actual_events' if av and bv else 'actual_visible_ring_only' if bv else 'actual_visible_A_only' if av else 'no_visible_in_ring_through_sample_only' if absent else 'ring_unresolved')
+ safe={k:u[k] for k in (*keys,'primary_post_reports','primary_visible_delta_ms','native_focus_class','elapsed_wall_ms','original_deadline_ms')}
+ print('EZ_DATE_HIDDEN_RING_DIAGNOSTIC '+json.dumps({'case':'jan_end','classification':classification,**safe,'projections':ps,'primary_rc':rc,'diagnostic_only':1,'old_R3_red_retained':1,'product_vote':0,'production':0},sort_keys=True,separators=(',',':')),flush=True)
+ req(usable)
+
+ exact();print('EZ_DATE_HIDDEN_RING_OBSERVATION_COMPLETE cases=1 existing_ring_only=1 primary_original_deadline=3000 no_late_retry=1 no_synthetic_visibility=1 no_product_vote=1 production=0',flush=True)
 
 if __name__=='__main__':
  try:

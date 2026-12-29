@@ -56,10 +56,15 @@ const server=http.createServer(async(req,res)=>{
    const a={start:Date.now()};let z;
    try{z=await parse(req,a);a.parsed=Date.now();}catch(e){reportParseFailures++;throw e;}
    assert(reports.length<2048);if(['ack','command'].includes(z.kind)){assert(issued.get(z.id)?.role===z.role);assert(!reports.some(r=>r.kind===z.kind&&r.id===z.id));}
-   if(z.kind==='calendar_passive'){
-    assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
-    assert(z.role==='B'&&z.trusted===true&&['visibilitychange','focus','blur'].includes(z.event)&&Number.isSafeInteger(z.seq)&&z.seq>0&&z.seq<=48&&Number.isFinite(z.time)&&z.time>=0&&typeof z.hidden==='boolean'&&typeof z.focus==='boolean'&&['hidden','visible'].includes(z.visibility));
-    assert(reports.filter(r=>r.kind==='calendar_passive').length<48&&!reports.some(r=>r.kind==='calendar_passive'&&r.seq===z.seq));
+   if(z.kind==='calendar_ring'){
+    assert.deepEqual(Object.keys(z).sort(),['attachmentCount','currentFocus','currentHidden','currentVisibility','documentSame','events','id','kind','ringCount','ringFull','role','sameOrigin','sample','sampleTime'].sort());
+    assert(z.role==='B'&&issued.get(z.id)?.role==='B'&&issued.get(z.id)?.op==='calendar_ring'&&[1,2].includes(z.sample)&&!reports.some(r=>r.kind==='calendar_ring'&&r.id===z.id&&r.sample===z.sample)&&reports.filter(r=>r.kind==='calendar_ring').length<2);
+    assert(typeof z.documentSame==='boolean'&&typeof z.sameOrigin==='boolean'&&Number.isSafeInteger(z.attachmentCount)&&z.attachmentCount>=0&&Number.isSafeInteger(z.ringCount)&&z.ringCount>=0&&z.ringCount<=48&&z.ringFull===(z.ringCount===48)&&Array.isArray(z.events)&&z.events.length===z.ringCount);
+    assert(!z.documentSame||(z.sameOrigin&&z.attachmentCount===1));
+    if(z.sameOrigin)assert(Number.isFinite(z.sampleTime)&&z.sampleTime>=0&&typeof z.currentHidden==='boolean'&&typeof z.currentFocus==='boolean'&&['hidden','visible'].includes(z.currentVisibility)&&z.currentHidden===(z.currentVisibility==='hidden'));
+    else assert(z.sampleTime===null&&z.currentHidden===null&&z.currentFocus===null&&z.currentVisibility===null);
+    for(const [i,v] of z.events.entries()){assert.deepEqual(Object.keys(v).sort(),['hidden','seq','time','trusted','visibility'].sort());assert(v.seq===i+1&&typeof v.trusted==='boolean'&&typeof v.hidden==='boolean'&&['hidden','visible'].includes(v.visibility)&&v.hidden===(v.visibility==='hidden')&&Number.isFinite(v.time)&&v.time>=0&&(i===0||v.time>=z.events[i-1].time));}
+    if(z.documentSame&&z.events.length)assert(z.events[z.events.length-1].time<=z.sampleTime);
    }
    if(z.kind==='foreground'){
     assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
@@ -102,7 +107,7 @@ const server=http.createServer(async(req,res)=>{
   if(u.pathname==='/__driver/theme'&&req.method==='GET')return send(res,200,{theme});
   if(u.pathname==='/__driver/counts'&&req.method==='GET')return send(res,200,{login:counts['/passport/auth/login']||0,user:counts['/user/info']||0,subscribe:counts['/user/getSubscribe']||0,fixtureErrors:fixtureErrors+fixture.errors.length,rejected,diagnostic:fixtureDiag});
   if(u.pathname==='/__driver/command'&&req.method==='POST'){
-   const z=await parse(req);const stream=streams.get(z.role);assert(stream&&['snapshot','attach','target'].includes(z.op));assert(typeof z.diag==='boolean'&&(!z.diag||z.op==='snapshot'));const diag=z.diag;if(diag)assert([...issued.values()].filter(q=>q.diag).length<192);const id=++counter,sent=Date.now();issued.set(id,{role:z.role,sent,diag});stream.write('data: '+JSON.stringify({id,role:z.role,op:z.op,diag})+'\n\n');return send(res,200,{id,sent});
+   const z=await parse(req);const stream=streams.get(z.role);assert(stream&&(['snapshot','attach','target'].includes(z.op)||(z.role==='B'&&z.op==='calendar_ring'&&!z.diag)));assert(typeof z.diag==='boolean'&&(!z.diag||z.op==='snapshot'));if(z.op==='calendar_ring')assert(![...issued.values()].some(q=>q.op==='calendar_ring'));const diag=z.diag;if(diag)assert([...issued.values()].filter(q=>q.diag).length<192);const id=++counter,sent=Date.now();issued.set(id,{role:z.role,sent,diag,op:z.op});stream.write('data: '+JSON.stringify({id,role:z.role,op:z.op,diag})+'\n\n');return send(res,200,{id,sent});
   }
   if(!['GET','HEAD'].includes(req.method))return send(res,403,{blocked:true});
   const pathname=decodeURIComponent(u.pathname).replace(/^\/$/,'/index.html');
