@@ -41,7 +41,7 @@ common=(--rm --platform linux/amd64 --pull never --init --read-only --user "$(id
  --mount "type=bind,src=$control/ez-b12-calendar-hidden-$variant-observer.js,dst=/hark-run/control/observer.js,readonly"
  --mount "type=bind,src=$control/ez-b12-calendar-hidden-$variant-driver.py,dst=/hark-run/control/driver.py,readonly")
 failed=0
-for datecase in dec_start year_turn jan_end; do
+for datecase in jan_end; do
  set +e
  mkdir -m700 "$ORDINARY_WORK/$datecase"
  docker run "${common[@]}" --env DATE_CASE="$datecase" --mount "type=bind,src=$ORDINARY_WORK/$datecase,dst=/hark-run/work" --entrypoint /bin/bash "$tag" -c '

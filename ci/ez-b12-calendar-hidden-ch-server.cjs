@@ -1,5 +1,22 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm'),assert=require('node:assert/strict');
+const receiptTrace=[];let traceOverflow=false;
+function traceWindow(rows,start,end){
+ assert(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&end-start===3000);
+ const out={entered:0,parse_ok:0,parse_reject:0,schema_reject:0,accepted:0,pending:0,a_foreground:0,a_sample:0,other:0,unknown:0,pre_enter_completed:0,pre_enter_accepted_a:0};
+ for(const a of rows){
+  if(a.enter<start){if(a.done!==null&&a.done>=start&&a.done<=end){out.pre_enter_completed++;if(a.result==='accepted'&&['a_foreground','a_sample'].includes(a.kind))out.pre_enter_accepted_a++;}continue;}if(a.enter>end)continue;
+  out.entered++;
+  if(a.parsed!==null&&a.parsed<=end)out.parse_ok++;
+  if(a.done!==null&&a.done<=end){out[a.result]++;if(a.result==='accepted')out[a.kind]++;}
+  else out.pending++;
+ }
+ return out;
+}
+if(process.argv.includes('--receipt-selftest')){
+ const x=traceWindow([{enter:100,parsed:101,done:102,result:'accepted',kind:'a_foreground'},{enter:200,parsed:null,done:201,result:'parse_reject',kind:'unknown'},{enter:300,parsed:301,done:302,result:'schema_reject',kind:'a_sample'},{enter:2000,parsed:2001,done:4000,result:'accepted',kind:'a_sample'},{enter:3101,parsed:3102,done:3103,result:'accepted',kind:'other'}],100,3100);
+ assert.deepEqual(x,{entered:4,parse_ok:3,parse_reject:1,schema_reject:1,accepted:1,pending:1,a_foreground:1,a_sample:0,other:0,unknown:0,pre_enter_completed:0,pre_enter_accepted_a:0});console.log('EZ_CH_RECEIPT_SELFTEST pass=1 window_only=1 closed_counts=1');process.exit(0);
+}
 const wire='/hark-run/dist',priv='/hark-run/private-fixture',work='/hark-run/work',theme=process.env.ORDINARY_THEME;
 assert(['light','dark'].includes(theme));
 const raw=fs.readFileSync(path.join(priv,'fixture.cjs'),'utf8'),workflow=fs.readFileSync(path.join(priv,'codec.readonly'),'utf8');
@@ -54,7 +71,10 @@ const server=http.createServer(async(req,res)=>{
   }
   if(u.pathname==='/__report'&&req.method==='POST'){
    const a={start:Date.now()};let z;
-   try{z=await parse(req,a);a.parsed=Date.now();}catch(e){reportParseFailures++;throw e;}
+   const tr={enter:a.start,parsed:null,done:null,result:null,kind:'unknown'};if(receiptTrace.length<2048)receiptTrace.push(tr);else traceOverflow=true;
+   try{z=await parse(req,a);a.parsed=Date.now();tr.parsed=a.parsed;}catch(e){tr.done=Date.now();tr.result='parse_reject';reportParseFailures++;throw e;}
+   tr.kind=z?.role==='A'&&z?.kind==='foreground'?'a_foreground':z?.role==='A'&&z?.kind==='foreground_sample'?'a_sample':'other';
+   try{
    assert(reports.length<2048);if(['ack','command'].includes(z.kind)){assert(issued.get(z.id)?.role===z.role);assert(!reports.some(r=>r.kind===z.kind&&r.id===z.id));}
    if(z.kind==='foreground'){
     assert.deepEqual(Object.keys(z).sort(),['event','focus','hidden','kind','role','seq','time','trusted','visibility'].sort());
@@ -65,9 +85,10 @@ const server=http.createServer(async(req,res)=>{
     assert(z.role==='A'&&Number.isSafeInteger(z.seq)&&z.seq>0&&z.seq<=88&&Number.isSafeInteger(z.visibleSeq)&&z.visibleSeq>0&&z.visibleSeq<z.seq&&Number.isFinite(z.time)&&Number.isFinite(z.visibleTime)&&z.visibleTime>=0&&z.time>=z.visibleTime&&typeof z.hidden==='boolean'&&typeof z.focus==='boolean'&&['visible','hidden'].includes(z.visibility)&&reports.filter(r=>r.kind==='foreground_sample').length<40);
    }
    if(['foreground','foreground_sample'].includes(z.kind))assert(!reports.some(r=>['foreground','foreground_sample'].includes(r.kind)&&r.seq===z.seq));
-   reports.push({received:Date.now(),...z});
+   reports.push({received:Date.now(),...z});tr.done=Date.now();tr.result='accepted';
    if(z.kind==='command'&&issued.get(z.id)?.diag){assert(!reportAudit.has(z.id));a.status=200;a.responseStart=Date.now();reportAudit.set(z.id,a);res.on('finish',()=>{a.finish=Date.now();});}
    return send(res,200,{ok:true});
+   }catch(e){if(tr.result!=='accepted'){tr.done=Date.now();tr.result='schema_reject';}throw e;}
   }
   if(u.pathname==='/__diag'&&req.method==='POST'){
    try{
@@ -92,6 +113,7 @@ const server=http.createServer(async(req,res)=>{
    const ids=[...issued].filter(([,q])=>q.diag).map(([id])=>id);const values=ids.map(id=>diagStore.get(id)||{});const complete=values.filter(d=>['snapshot_enter','snapshot_return','serialize','fetch_begin'].every(k=>Object.hasOwn(d,k))&&Boolean(d.fetch_resolve)!==Boolean(d.fetch_reject)).length;
    return send(res,200,{total:ids.length,complete,maxBytes:Math.max(0,...values.map(d=>d.serialize?.bytes||0)),maxSnapshotMs:Math.max(0,...values.map(d=>d.snapshot_return?.elapsed||0)),maxSerializeMs:Math.max(0,...values.map(d=>d.serialize?.elapsed||0)),resolved:values.filter(d=>d.fetch_resolve).length,rejected:values.filter(d=>d.fetch_reject).length,serverReports:ids.filter(id=>reportAudit.has(id)).length,reportParseFailures,diagFailures});
   }
+  if(u.pathname==='/__driver/receipt-window'&&req.method==='GET'){const start=Number(u.searchParams.get('start')),end=Number(u.searchParams.get('end'));assert(Date.now()>=end&&Date.now()-end<120000);return send(res,200,{...traceWindow(receiptTrace,start,end),overflow:traceOverflow});}
   if(u.pathname==='/__driver/reports'&&req.method==='GET')return send(res,200,[...reports.filter(x=>['ready','open','fail','channel'].includes(x.kind)),...reports.filter(x=>['foreground','foreground_sample'].includes(x.kind)).slice(-88),...reports.filter(x=>['ack','command'].includes(x.kind)).slice(-16)]);
   if(u.pathname==='/__driver/login'&&req.method==='GET')return send(res,200,login);
   if(u.pathname==='/__driver/theme'&&req.method==='GET')return send(res,200,{theme});

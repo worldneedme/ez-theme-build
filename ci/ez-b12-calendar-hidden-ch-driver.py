@@ -2,7 +2,7 @@
 import os,subprocess,time,sys,pathlib,json,re,math,signal,urllib.request,urllib.error,tempfile
 engine=os.environ['HARK_DOC_ENGINE'];theme=os.environ['ORDINARY_THEME']
 assert engine in ('chromium','webkit') and theme in ('light','dark')
-work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
+work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;receipt_window=None;transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
 def need(v,msg):
  if not v:raise RuntimeError(msg)
 def emit(k,v):print('EZ_ORDINARY_PRODUCT_'+k+' '+json.dumps({'engine':engine,'theme':theme,**v},separators=(',',':'),sort_keys=True),flush=True)
@@ -174,7 +174,7 @@ def set_view(i):
   x,y,w,h=xy(i);out('xdotool','windowsize','--sync',i,str(w+1440-v[0]),str(h+900-v[1]));time.sleep(.2)
  raise RuntimeError('viewport')
 def main():
- global port,stage,channel,restore_deadline
+ global port,stage,channel,restore_deadline,receipt_window
  stage='loopback_server';p=start_proc(['/hark/node','/hark-run/control/server.cjs'],'server.log')
  def getport():
   f=work/'port'
@@ -250,6 +250,7 @@ def main():
  emit('CALENDAR_HIDDEN',{'case':case,'before':beforeDay,'after':afterDay,'trustedHidden':True,'nativeHidden':native(A),'hiddenSamples':samples,'hiddenWallMs':c['wall']-first['wall'],'hiddenMonotonicMs':c['mono']-first['mono'],'realElapsedMs':(time.monotonic()-start)*1000,'production':0})
  stage='calendar_restore';since=c['mono'];out('xdotool','windowmap','--sync',A);activate(A);need(active(A),'native_role_A')
  start_restore=time.monotonic();restore_deadline=start_restore+3
+ receipt_start_epoch_ms=time.time_ns()//1000000;receipt_window=(receipt_start_epoch_ms,receipt_start_epoch_ms+3000)
  observed=[];arrival_order=[];focus_log=[]
  def collect_focus_rows():
   nonlocal observed,arrival_order
@@ -297,6 +298,12 @@ if __name__=='__main__':
  try:rc=main()
  except Exception as e:emit('FAIL',{'stage':stage,'reason':str(e) if re.fullmatch(r'[a-z0-9_]{1,60}',str(e)) else type(e).__name__,'product_full_pass':0,'production':0})
  finally:
+  if receipt_window is not None:
+   try:
+    start,end=receipt_window;delay=(end-time.time_ns()//1000000)/1000
+    if delay>0:time.sleep(min(3,delay+.002))
+    v=rpc('/__driver/receipt-window?start='+str(start)+'&end='+str(end));emit('CH_RECEIPT_WINDOW',{'case':os.environ['DATE_CASE'],'window_ms':3000,'counts':v,'diagnostic_only':True,'product_vote':0})
+   except Exception:emit('CH_RECEIPT_WINDOW_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'diagnostic_only':True,'product_vote':0})
   for p in reversed(procs):
    try:os.killpg(p.pid,signal.SIGTERM)
    except ProcessLookupError:pass
