@@ -1,0 +1,21 @@
+name: Exact same-run B12 date native receipt aggregation (read-only)
+on:
+  push:
+    branches: [ci/ez-demo-b12-date-aggregate-20261229-r1]
+    paths: [ci/ez-demo-b12-date-aggregate-20261229-r1.request]
+permissions: {}
+jobs:
+  aggregate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 2, persist-credentials: false}
+      - name: Exact read-only same-run native receipt proof
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_B12_DATE_AGGREGATE_R1_JSON }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-b12-date-aggregate-r1.py
