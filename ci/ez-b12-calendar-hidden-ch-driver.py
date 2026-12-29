@@ -2,7 +2,7 @@
 import os,subprocess,time,sys,pathlib,json,re,math,signal,urllib.request,urllib.error,tempfile
 engine=os.environ['HARK_DOC_ENGINE'];theme=os.environ['ORDINARY_THEME']
 assert engine in ('chromium','webkit') and theme in ('light','dark')
-work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;receipt_window=None;transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
+work=pathlib.Path('/hark-run/work');port=None;procs=[];stage='admit';channel='B';restore_deadline=None;receipt_window=None;host_handles={};transport={'A':{'commands':0,'max_ack_ms':0,'max_report_ms':0},'B':{'commands':0,'max_ack_ms':0,'max_report_ms':0}}
 def need(v,msg):
  if not v:raise RuntimeError(msg)
 def emit(k,v):print('EZ_ORDINARY_PRODUCT_'+k+' '+json.dumps({'engine':engine,'theme':theme,**v},separators=(',',':'),sort_keys=True),flush=True)
@@ -175,7 +175,7 @@ def set_view(i):
  raise RuntimeError('viewport')
 def main():
  global port,stage,channel,restore_deadline,receipt_window
- stage='loopback_server';p=start_proc(['/hark/node','/hark-run/control/server.cjs'],'server.log')
+ stage='loopback_server';p=start_proc(['/hark/node','/hark-run/control/server.cjs'],'server.log');host_handles['server']=p
  def getport():
   f=work/'port'
   return int(f.read_text()) if f.exists() and p.poll() is None else None
@@ -187,7 +187,7 @@ def main():
   argv=['/ms-playwright/chromium-1194/chrome-linux/chrome','--no-sandbox','--user-data-dir='+str(profile),'--no-first-run','--no-default-browser-check','--new-window']+(['--force-dark-mode'] if theme=='dark' else [])+[base+'/__observer']
  else:
   argv=['/ms-playwright/webkit-2215/pw_run.sh','--user-data-dir='+str(profile)]+(['--dark-mode'] if theme=='dark' else [])+[base+'/__observer']
- stage='ordinary_observer';baseline=set(windows());browser=start_proc(argv,'browser.log',env)
+ stage='ordinary_observer';baseline=set(windows());browser=start_proc(argv,'browser.log',env);host_handles['browser']=browser
  ready=wait(lambda:report_kind('ready'),20,'observer_ready')
  need(ready.get('worker') and ready.get('controlled') and ready.get('crossOriginProbe') and not ready.get('webdriver'),'worker_preflight')
  def find_b():
@@ -196,7 +196,7 @@ def main():
  opened=wait(lambda:report_kind('open'),5,'open_real_click');need(opened['trusted'] and opened['opened'] and opened['shift'] is True and opened['normalOpener'] is True,'trusted_normal_opener')
  def find_a():
   z=set(windows())-before;return next(iter(z)) if len(z)==1 else None
- A=wait(find_a,12,'product_native_window');need(A!=B and B in windows() and set(windows())-before=={A},'native_two_windows');activate(B);need(active(B),'native_role_B')
+ A=wait(find_a,12,'product_native_window');host_handles.update(A=A,B=B);need(A!=B and B in windows() and set(windows())-before=={A},'native_two_windows');activate(B);need(active(B),'native_role_B')
  stage='login_anatomy'
  q=wait(lambda:(lambda z:z if z and z['route']=='login' and z['login']['email'] and z['login']['password'] and z['login']['submit'] else None)(snap(True)),20,'login_anatomy')
  need(q['controlled'] and q['searchExact'],'product_fixture_control')
@@ -299,6 +299,40 @@ def main():
  emit('CALENDAR_RESUME_PASS',{'case':case,'before':beforeDay,'after':afterDay,'beforeActive':beforeActive,'afterActive':afterActive,'trustedHidden':True,'trustedVisible':True,'actualX11':True,'naturalMidnight':True,'restoreMs':restorems,'nativeClicks':True,'syntheticCalendarOnly':True,'full_product_vote':0,'production':0})
  return 0
 
+def lifecycle_sample():
+ # Called once after the original browser result, before any explicit process termination.
+ def proc(p):
+  if p is None:return {'state':'unknown','exit':None}
+  rc=p.poll();return {'state':'running' if rc is None else 'exited','exit':rc if rc is None or -255<=rc<=255 else None}
+ def host_count(name):
+  try:
+   v=subprocess.run(['pgrep','-x',name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=2)
+   if v.returncode==1:return 0
+   if v.returncode!=0 or len(v.stdout)>1024:return None
+   ids=v.stdout.splitlines();return len(ids) if len(ids)<=32 and all(re.fullmatch(r'[0-9]{1,10}',x) for x in ids) else None
+  except Exception:return None
+ def state(i):
+  if not i:return {'exists':None,'map':None,'hidden':None,'active':None}
+  try:
+   probe=subprocess.run(['xwininfo','-id',i],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=2)
+   if probe.returncode!=0:
+    missing=bool(re.search(r'BadWindow|No such window',probe.stderr,re.I));return {'exists':False if missing else None,'map':None,'hidden':None,'active':None}
+   need(len(probe.stdout)<65536,'host_xid_bound');n=native(i);return {'exists':True,'map':n['map'],'hidden':n['hidden'],'active':active(i)}
+  except Exception:return {'exists':None,'map':None,'hidden':None,'active':None}
+ counts={'crash':0,'oom':0,'x_disconnect':0,'unknown_lines':0};available=False;truncated=False
+ try:
+  path=work/'browser.log';need(path.is_file() and not path.is_symlink(),'host_log')
+  with path.open('rb') as fd:raw=fd.read(1024*1024+1)
+  truncated=len(raw)>1024*1024;available=True
+  lines=raw[:1024*1024].decode('utf8','replace').splitlines();truncated=truncated or len(lines)>4096
+  for line in lines[:4096]:
+   if re.search(r'(?i)out of memory|oom.kill|oom killer|memory allocation failed',line):counts['oom']+=1
+   elif re.search(r'(?i)x connection (?:lost|broken)|x server (?:lost|disconnected)|fatal io error.*x server',line):counts['x_disconnect']+=1
+   elif re.search(r'(?i)renderer.*crash|render process gone|segmentation fault|fatal signal|crashpad.*crash',line):counts['crash']+=1
+   elif line.strip():counts['unknown_lines']+=1
+ except Exception:pass
+ emit('HOST_LIFECYCLE_POST',{'case':os.environ['DATE_CASE'],'browser':proc(host_handles.get('browser')),'server':proc(host_handles.get('server')),'xvfb_count':host_count('Xvfb'),'openbox_count':host_count('openbox'),'A':state(host_handles.get('A')),'B':state(host_handles.get('B')),'browser_log_counts':counts,'browser_log_available':available,'browser_log_truncated':truncated,'post_original_gate':True,'pre_sigterm':True,'diagnostic_only':True,'product_vote':0})
+
 if __name__=='__main__':
  rc=78
  try:rc=main()
@@ -310,6 +344,9 @@ if __name__=='__main__':
     if delay>0:time.sleep(min(3,delay+.002))
     v=rpc('/__driver/receipt-window?start='+str(start)+'&end='+str(end));emit('CH_RECEIPT_WINDOW',{'case':os.environ['DATE_CASE'],'window_ms':3000,'counts':v,'diagnostic_only':True,'product_vote':0})
    except Exception:emit('CH_RECEIPT_WINDOW_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'diagnostic_only':True,'product_vote':0})
+  if receipt_window is not None:
+   try:lifecycle_sample()
+   except Exception:emit('HOST_LIFECYCLE_UNAVAILABLE',{'case':os.environ['DATE_CASE'],'post_original_gate':True,'pre_sigterm':True,'diagnostic_only':True,'product_vote':0})
   for p in reversed(procs):
    try:os.killpg(p.pid,signal.SIGTERM)
    except ProcessLookupError:pass

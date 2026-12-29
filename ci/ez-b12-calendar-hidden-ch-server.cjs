@@ -1,8 +1,9 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm'),assert=require('node:assert/strict');
 const receiptTrace=[],streamTrace=[];let traceOverflow=false,streamOverflow=false;
-function streamMark(role,kind){if(streamTrace.length<64)streamTrace.push({role,kind,time:Date.now()});else streamOverflow=true;}
+function streamMark(role,kind,flags=null){if(streamTrace.length<64)streamTrace.push({role,kind,time:Date.now(),flags});else streamOverflow=true;}
 function streamWindow(start,end){const out={A_open:0,A_close:0,B_open:0,B_close:0};for(const a of streamTrace)if(a.time>=start&&a.time<=end)out[a.role+'_'+a.kind]++;return out;}
+function closureWindow(start,end){return streamTrace.filter(a=>a.kind==='close'&&a.time>=start&&a.time<=end).map((a,i)=>({role:a.role,order:i+1,relative_ms:a.time-start,flags:a.flags}));}
 function traceWindow(rows,start,end){
  assert(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&end-start===3000);
  const out={entered:0,parse_ok:0,parse_reject:0,schema_reject:0,accepted:0,pending:0,a_foreground:0,a_sample:0,other:0,unknown:0,pre_enter_completed:0,pre_enter_accepted_a:0};
@@ -17,7 +18,7 @@ function traceWindow(rows,start,end){
 }
 if(process.argv.includes('--receipt-selftest')){
  const x=traceWindow([{enter:100,parsed:101,done:102,result:'accepted',kind:'a_foreground'},{enter:200,parsed:null,done:201,result:'parse_reject',kind:'unknown'},{enter:300,parsed:301,done:302,result:'schema_reject',kind:'a_sample'},{enter:2000,parsed:2001,done:4000,result:'accepted',kind:'a_sample'},{enter:3101,parsed:3102,done:3103,result:'accepted',kind:'other'}],100,3100);
- assert.deepEqual(x,{entered:4,parse_ok:3,parse_reject:1,schema_reject:1,accepted:1,pending:1,a_foreground:1,a_sample:0,other:0,unknown:0,pre_enter_completed:0,pre_enter_accepted_a:0});streamTrace.push({role:'A',kind:'close',time:102},{role:'B',kind:'open',time:3101});assert.deepEqual(streamWindow(100,3100),{A_open:0,A_close:1,B_open:0,B_close:0});console.log('EZ_CH_RECEIPT_SELFTEST pass=1 window_only=1 closed_counts=1');process.exit(0);
+ assert.deepEqual(x,{entered:4,parse_ok:3,parse_reject:1,schema_reject:1,accepted:1,pending:1,a_foreground:1,a_sample:0,other:0,unknown:0,pre_enter_completed:0,pre_enter_accepted_a:0});streamTrace.push({role:'A',kind:'close',time:102},{role:'B',kind:'open',time:3101});assert.deepEqual(streamWindow(100,3100),{A_open:0,A_close:1,B_open:0,B_close:0});assert.deepEqual(closureWindow(100,3100),[{role:'A',order:1,relative_ms:2,flags:undefined}]);console.log('EZ_CH_RECEIPT_SELFTEST pass=1 window_only=1 closed_counts=1 closure_order=1');process.exit(0);
 }
 const wire='/hark-run/dist',priv='/hark-run/private-fixture',work='/hark-run/work',theme=process.env.ORDINARY_THEME;
 assert(['light','dark'].includes(theme));
@@ -69,7 +70,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(u.pathname==='/__event_stream'&&req.method==='GET'){
    const role=u.searchParams.get('role');assert(['A','B'].includes(role)&&!streams.has(role));res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(':\n\n');streams.set(role,res);streamMark(role,'open');
-   res.on('close',()=>{streamMark(role,'close');if(streams.get(role)===res)streams.delete(role);});return;
+   res.on('close',()=>{streamMark(role,'close',{writable_ended:res.writableEnded,request_aborted:req.aborted,response_destroyed:res.destroyed,socket_destroyed:req.socket?req.socket.destroyed:null});if(streams.get(role)===res)streams.delete(role);});return;
   }
   if(u.pathname==='/__report'&&req.method==='POST'){
    const a={start:Date.now()};let z;
@@ -115,7 +116,7 @@ const server=http.createServer(async(req,res)=>{
    const ids=[...issued].filter(([,q])=>q.diag).map(([id])=>id);const values=ids.map(id=>diagStore.get(id)||{});const complete=values.filter(d=>['snapshot_enter','snapshot_return','serialize','fetch_begin'].every(k=>Object.hasOwn(d,k))&&Boolean(d.fetch_resolve)!==Boolean(d.fetch_reject)).length;
    return send(res,200,{total:ids.length,complete,maxBytes:Math.max(0,...values.map(d=>d.serialize?.bytes||0)),maxSnapshotMs:Math.max(0,...values.map(d=>d.snapshot_return?.elapsed||0)),maxSerializeMs:Math.max(0,...values.map(d=>d.serialize?.elapsed||0)),resolved:values.filter(d=>d.fetch_resolve).length,rejected:values.filter(d=>d.fetch_reject).length,serverReports:ids.filter(id=>reportAudit.has(id)).length,reportParseFailures,diagFailures});
   }
-  if(u.pathname==='/__driver/receipt-window'&&req.method==='GET'){const start=Number(u.searchParams.get('start')),end=Number(u.searchParams.get('end'));assert(Date.now()>=end&&Date.now()-end<120000);return send(res,200,{...traceWindow(receiptTrace,start,end),...streamWindow(start,end),overflow:traceOverflow||streamOverflow});}
+  if(u.pathname==='/__driver/receipt-window'&&req.method==='GET'){const start=Number(u.searchParams.get('start')),end=Number(u.searchParams.get('end'));assert(Date.now()>=end&&Date.now()-end<120000);return send(res,200,{...traceWindow(receiptTrace,start,end),...streamWindow(start,end),close_records:closureWindow(start,end),overflow:traceOverflow||streamOverflow});}
   if(u.pathname==='/__driver/reports'&&req.method==='GET')return send(res,200,[...reports.filter(x=>['ready','open','fail','channel'].includes(x.kind)),...reports.filter(x=>['foreground','foreground_sample'].includes(x.kind)).slice(-88),...reports.filter(x=>['ack','command'].includes(x.kind)).slice(-16)]);
   if(u.pathname==='/__driver/login'&&req.method==='GET')return send(res,200,login);
   if(u.pathname==='/__driver/theme'&&req.method==='GET')return send(res,200,{theme});
