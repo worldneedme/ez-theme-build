@@ -1,0 +1,199 @@
+name: Exact B12 private notification hidden exit and original native strict control review
+on:
+  push:
+    branches: [ci/ez-demo-b13-toast-two-arm-diagnostic-20261230-r1]
+    paths: [ci/ez-demo-b13-toast-two-arm-diagnostic-20261230-r1.request]
+permissions: {}
+jobs:
+  native_wk:
+    outputs:
+      exact_expected: ${{ steps.compile.outputs.exact_expected }}
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read}
+    env:
+      SEASON_LANE: candidate
+      SEASON_ENGINE: webkit
+      POST_THEME: light
+      HARK_DOC_ENGINE: webkit
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py admit
+      - name: Read exact protected candidate, immutable old baseline and authorized fixed map
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).candidate_source }}
+          path: source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact private two-hop candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).reduced_candidate_source }}
+          path: theme-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact private toast candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).toast_candidate_source }}
+          path: toast-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact fresh private B13 candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).b13_source }}
+          path: b13-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact private notification progress candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).b10_candidate_source }}
+          path: progress-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact private date candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).b11_source }}
+          path: date-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Checkout exact private hidden exit candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).b12_source }}
+          path: exit-source
+          fetch-depth: 16
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Read immutable previous strict private screenshot evidence
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B13_TOAST_TWO_ARM_DIAG_JSON).before_evidence_wk }}
+          path: before-evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Compile corrected exact private source and record local wire commitment
+        id: compile
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Prepare only the approved candidate witness deltas
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py witness
+      - name: Setup pinned native environment
+        working-directory: control
+        run: bash ci/hark-doc-carousel-oci-r4.sh setup
+      - name: Original two WK arms with passive route and language stage witness
+        id: candidate
+        continue-on-error: true
+        env: {TOAST_LANE: candidate}
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py run
+      - name: Preserve independent old and new notification outcomes
+        if: always()
+        env:
+          CANDIDATE: ${{ steps.candidate.outcome }}
+        run: |
+          printf 'EZ_TOAST_PROGRESS_ARM candidate=%s\n' "$CANDIDATE"
+          [[ "$CANDIDATE" == success ]]
+      - name: Verify same authorized B6 fixed alias and protected map after native gate
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-demo-b13-toast-two-arm-diagnostic-r1.py remote
+      - name: Cleanup private input and logs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/b13-source" "$GITHUB_WORKSPACE/theme-source" "$GITHUB_WORKSPACE/toast-source" "$GITHUB_WORKSPACE/progress-source" "$GITHUB_WORKSPACE/date-source" "$GITHUB_WORKSPACE/exit-source" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/evidence" "$GITHUB_WORKSPACE/before-evidence" "$RUNNER_TEMP/ez-direct-private" "$RUNNER_TEMP/ez-direct-wire" "$RUNNER_TEMP/b13-toast-wire" "$RUNNER_TEMP/exact-map-raw-toast-native" "$RUNNER_TEMP/theme-continuity-old-wire" "$RUNNER_TEMP/theme-b8-baseline-wire" "$RUNNER_TEMP/theme-b9-baseline-wire" "$RUNNER_TEMP/b11-b10-wire" "$RUNNER_TEMP/b12-b11-wire" "$RUNNER_TEMP/ez-season-io-warm-light" "$RUNNER_TEMP/ez-season-io-warm-dark" "$RUNNER_TEMP/ez-season-io-early-light" "$RUNNER_TEMP/ez-season-native-proof" "$RUNNER_TEMP/ez-toast-io-baseline" "$RUNNER_TEMP/ez-toast-io-candidate" "$RUNNER_TEMP/ez-season-io" "$RUNNER_TEMP/ez-faq-playwright"
+          rm -f -- "$RUNNER_TEMP/ordinary-extra.json" "$RUNNER_TEMP/theme-continuity-extra.json" "$RUNNER_TEMP/b11-date-extra.json" "$RUNNER_TEMP/b11-date-summary.json" "$RUNNER_TEMP/b12-toast-extra.json" "$RUNNER_TEMP/b12-toast-summary.json" "$RUNNER_TEMP/b12-map-diagnostic-extra.json" "$RUNNER_TEMP/b12-map-scope-private.json" "$RUNNER_TEMP/b12-toast-r2-extra.json" "$RUNNER_TEMP/b13-toast-extra.json" "$RUNNER_TEMP/exact-map-build-toast-native.log" "$RUNNER_TEMP/ez-snowcap-native-warm-light.log" "$RUNNER_TEMP/ez-snowcap-native-warm-dark.log" "$RUNNER_TEMP/ez-snowcap-native-early-light.log" "$RUNNER_TEMP/ez-direct-input.json" "$RUNNER_TEMP/ez-season-native-input.json" "$RUNNER_TEMP/ez-season-native-remote.json" "$RUNNER_TEMP/ez-season-native.log" "$RUNNER_TEMP/ez-snowcap-native.log" "$RUNNER_TEMP/ez-toast-baseline.log" "$RUNNER_TEMP/ez-toast-candidate.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          for p in "$RUNNER_TEMP"/ez-a2-diagnostic-*.log; do [[ ! -e "$p" && ! -L "$p" ]] || rm -f -- "$p"; done
+          printf 'EZ_SEASON_CLEANUP no_values=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [native_wk]
+    env:
+      RESULT: ${{ needs.native_wk.result }}
+      EXACT: ${{ needs.native_wk.outputs.exact_expected }}
+    steps:
+      - run: |
+          [[ "$RESULT" == success && "$EXACT" == 1 ]]
+          printf 'EZ_B13_TOAST_DIAGNOSTIC_RECEIPT two_wk_arms=1 prior_red_retained=1 native_vote=0 full_product_vote=0 production=0\n'
