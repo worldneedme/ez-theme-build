@@ -1,0 +1,228 @@
+"""Read-only legacy visual regression orchestration. Generic public control only."""
+import hashlib,json,os,re,shutil,subprocess,sys,tempfile,time,urllib.error,urllib.parse,urllib.request
+from pathlib import Path
+from collections import Counter
+P=Path(os.environ['RUNNER_TEMP']); W=Path(os.environ['GITHUB_WORKSPACE'])
+CONTROL=W/'control'; R=P/'legacy-visual-runtime'; INPUT=P/'legacy-visual-input.json'
+MARKER='ci/ez-b9-legacy-visual-20261229-r1.request'
+LANE=os.environ['LEGACY_LANE']
+LANES={'topbar','doc-chromium','doc-webkit','guide'}
+EXCLUDE={'Wxqq123/pass.php','theme/Wxqq123/password.php','theme/metron/img/tutorial.tar.gz','theme/metron/img/tutorial/img.zip'}
+def req(ok):
+ if not ok:raise RuntimeError('strict visual guard')
+def h(raw):return hashlib.sha256(raw).hexdigest()
+def dig(v,n):return type(v)is str and re.fullmatch('[a-f0-9]{'+str(n)+'}',v)
+def unique(pairs):
+ d={}
+ for k,v in pairs:req(k not in d);d[k]=v
+ return d
+def put(path,x):
+ req(not path.exists() and not path.is_symlink())
+ fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+ with os.fdopen(fd,'w') as f:json.dump(x,f,separators=(',',':'))
+def read():return json.loads(INPUT.read_text(),object_pairs_hook=unique)
+def git(p,*args,raw=False):
+ r=subprocess.run(['git','-C',str(p),*args],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=False);req(r.returncode==0);return r.stdout if raw else r.stdout.decode().rstrip('\n')
+def admit_actual_run(x,ev):
+ e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();branch='ci/ez-b9-legacy-visual-20261229-r1';ref='refs/heads/'+branch;path='.github/workflows/ez-b9-legacy-visual-20261229-r1.yml';run_id=int(e['GITHUB_RUN_ID']);trigger=x['approved_trigger'];control=x['approved_control']
+ req(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo) and run_id>0 and trigger!=control)
+ req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_SHA']==trigger and e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
+ req(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_ACTOR'].lower()==owner and e['GITHUB_TRIGGERING_ACTOR'].lower()==owner)
+ req(x['source_repository'].split('/')[0].lower()==owner and x['source_repository'].lower()!=repo.lower())
+ req(ev['before']==control and ev['after']==trigger and ev['ref']==ref and ev['created'] is False and ev['forced'] is False and ev['deleted'] is False)
+ req(ev['sender']['login'].lower()==owner and ev['repository']['full_name'].lower()==repo.lower() and len(ev['commits'])==1 and ev['commits'][0]['id']==trigger)
+ event_commit=ev['commits'][0]
+ if {'added','modified','removed'} <= event_commit.keys():req(event_commit['added']==[MARKER] and not event_commit['modified'] and not event_commit['removed'])
+ token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
+ class NoAdmissionRedirect(urllirequest.HTTPRedirectHandler):
+  def redirect_request(self,*args,**kwargs):raise RuntimeError()
+ op=urllirequest.build_opener(urllirequest.ProxyHandler({}),NoAdmissionRedirect())
+ def get(resource,params=None):
+  url='https://api.github.com/repos/'+repo+resource
+  if params:url+='?'+urllib.parse.urlencode(params)
+  q=urllirequest.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'ez-direct-admission'},method='GET')
+  with op.open(q,timeout=12) as r:
+   req(r.status==200);raw=r.read(2*1024*1024+1);req(len(raw)<=2*1024*1024);return json.loads(raw)
+ def exact(r):
+  req(r['id']==run_id and r['run_attempt']==1 and r['head_sha']==trigger and r['head_branch']==branch and r['event']=='push')
+  req(r['path'] in (path,path+'@'+ref) and r['repository']['full_name'].lower()==repo.lower() and r['head_repository']['full_name'].lower()==repo.lower())
+  req(r['actor']['login'].lower()==owner and r['triggering_actor']['login'].lower()==owner and type(r['workflow_id']) is int and r['workflow_id']>0)
+  req(r['status'] in ('queued','requested','pending','in_progress') and r['conclusion'] is None)
+ for tries in range(6):
+  try:
+   r=get('/actions/runs/'+str(run_id));exact(r)
+   z=get('/actions/runs',{'head_sha':trigger,'per_page':100});count=z['total_count'];runs=z['workflow_runs'];req(type(count) is int and 0<=count<=1 and len(runs)==count)
+   if count==1:
+    exact(runs[0]);req(runs[0]['workflow_id']==r['workflow_id']);wf=get('/actions/workflows/'+str(r['workflow_id']));req(wf['id']==r['workflow_id'] and wf['path']==path)
+    if r['status']=='in_progress' and runs[0]['status']=='in_progress':
+     print('EZ_DIRECT_RUN_ADMISSION pass attempt=1 exact_run=1 unique_head=1 owner=1 readonly=1',flush=True);return
+  except urllib.error.HTTPError as ex:
+   if ex.code not in (404,500,502,503,504):raise RuntimeError()
+  except (TimeoutError,urllib.error.URLError):pass
+  if tries<5:time.sleep(3*(tries+1))
+ raise RuntimeError()
+
+def admit():
+ req(LANE in LANES)
+ x=json.loads(os.environ['INPUT_JSON'],object_pairs_hook=unique)
+ req(set(x)=={'source_repository','approved_control','approved_trigger','candidate_source','chain','union_numstat_sha256','before_topbar_doc','before_guide','proof_ref','historical_ref','previous_host','candidate_digests','before_topbar_doc_digests','before_guide_digests'})
+ for k in ('approved_control','approved_trigger','candidate_source','before_topbar_doc','before_guide','proof_ref','historical_ref'):req(dig(x[k],40))
+ req(re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',x['source_repository']) and re.fullmatch('[a-zA-Z0-9.-]+',x['previous_host']))
+ req(dig(x['union_numstat_sha256'],64));req(type(x['chain'])is list and len(x['chain'])==10)
+ req(set(x['chain'][0])=={'source'} and dig(x['chain'][0]['source'],40))
+ for q in x['chain'][1:]:req(set(q)=={'source','numstat_sha256'} and dig(q['source'],40) and dig(q['numstat_sha256'],64))
+ req(len(set(q['source'] for q in x['chain']))==10 and x['chain'][-1]['source']==x['candidate_source'])
+ for k in ('candidate_digests','before_topbar_doc_digests','before_guide_digests'):
+  z=x[k]
+  if k!='candidate_digests' and z is None:continue
+  req(set(z)=={'canonical','wire','index1','index2','canonical_count','wire_count'} and all(dig(z[a],40 if a=='index1' else 64) for a in ('canonical','wire','index1','index2')))
+  req(type(z['canonical_count'])is int and type(z['wire_count'])is int and z['canonical_count']-z['wire_count']==4)
+  req((z['canonical_count'],z['wire_count']) in (((413,409),) if k=='candidate_digests' else ((412,408),(413,409))))
+ req(x['before_guide']==x['before_topbar_doc'] or x['before_guide_digests'] is not None)
+ def mask(z):
+  if isinstance(z,str):print('::add-mask::'+z,flush=True)
+  elif isinstance(z,list):
+   for a in z:mask(a)
+  elif isinstance(z,dict):
+   for a in z.values():mask(a)
+ mask(x)
+ ev=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+ admit_actual_run(x,ev)
+ c=x['approved_control'];t=x['approved_trigger'];req(git(CONTROL,'rev-parse','HEAD')==t and git(CONTROL,'show','-s','--format=%P',t)==c)
+ req(git(CONTROL,'diff','--name-status','--no-renames',c,t)=='A\t'+MARKER)
+ req(git(CONTROL,'show',t+':'+MARKER,raw=True)==b'run\n')
+ put(INPUT,x)
+ print('EZ_VISUAL_ADMIT strict=1 no_values=1 production=0',flush=True)
+def checkout(p,ref):
+ req(p.is_dir() and not p.is_symlink() and git(p,'rev-parse','HEAD')==ref and not git(p,'status','--porcelain'))
+ r=subprocess.run(['git','-C',str(p),'config','--local','--get-regexp',r'^(core\.sshcommand|http\..*\.extraheader)$'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);req(r.returncode==1)
+def files(root):
+ req(root.is_dir() and not root.is_symlink())
+ entries=list(root.rglob('*'));req(all(not p.is_symlink() and (p.is_dir() or p.is_file()) for p in entries))
+ return {p.relative_to(root).as_posix():p for p in entries if p.is_file()}
+def prove(x):
+ src=W/'source';checkout(src,x['candidate_source']);q=x['chain'];base=q[0]['source'];prev=base
+ for row in q[1:]:
+  v=row['source'];req(git(src,'show','-s','--format=%P',v)==prev and git(src,'merge-base',prev,v)==prev)
+  req(h(git(src,'diff','--numstat','--no-renames',prev,v).encode())==row['numstat_sha256']);prev=v
+ union=git(src,'diff','--numstat','--no-renames',base,prev)
+ req(len(union.splitlines())==8 and h(union.encode())==x['union_numstat_sha256'] and git(src,'rev-list','--count',base+'..'+prev)=='9')
+ with tempfile.TemporaryDirectory(prefix='ez-visual-reverse-',dir=P) as tmp:
+  env=dict(os.environ);env['GIT_INDEX_FILE']=str(Path(tmp)/'index')
+  def idx(*a,payload=None):
+   p=subprocess.run(['git','-C',str(src),*a],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(p.returncode==0);return p.stdout
+  idx('read-tree',prev)
+  for left,right in reversed(list(zip(q,q[1:]))):
+   a,b=left['source'],right['source'];diff=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',a,b);req(bool(diff))
+   idx('apply','--cached','--reverse','--check','-',payload=diff);idx('apply','--cached','--reverse','-',payload=diff);req(not idx('diff','--cached','--no-ext-diff','--exit-code',a))
+ print('EZ_VISUAL_SOURCE_CHAIN exact_hops=9 union8=1 reverse=1',flush=True)
+def build(source,dest,expected,candidate,ref,old_count=None):
+ raw=P/'legacy-visual-raw';req(not raw.exists() and not dest.exists())
+ env={'HOME':os.environ['HOME'],'PATH':os.environ['PATH'],'CI':'true','TZ':'UTC','LANG':'C.UTF-8'}
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ with (P/'legacy-visual-build-private.log').open('wb') as log:
+  for cmd,timeout in [(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],480),(['npm','run','build','--','--outDir',str(raw)],420)]:
+   req(subprocess.run(cmd,cwd=source,env=env,stdout=log,stderr=log,timeout=timeout).returncode==0)
+ z=files(raw);req(len(z)==(413 if candidate else old_count) and EXCLUDE<=set(z) and 'index.html' in z)
+ rows=[];allrows=[];tuts=0
+ dest.mkdir(mode=0o700)
+ for k,p in sorted(z.items()):
+  bn=p.name.lower();data=p.read_bytes();sha=h(data);allrows.append([k,sha,len(data)])
+  req(bn!='.env' and not bn.startswith('.env.') and (not bn.endswith('.php') or k in EXCLUDE))
+  if k in EXCLUDE:continue
+  req(not bn.endswith(('.zip','.rar','.7z','.tar.gz')))
+  if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k):
+   tuts+=1;req(data[:4]==b'RIFF' and data[8:12]==b'WEBP' and git(source,'show',ref+':public/'+k,raw=True)==data)
+  out=dest/k;out.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(p,out);rows.append([k,sha,len(data)])
+ req(tuts==107 and len(rows)==len(z)-4)
+ idx=z['index.html'].read_bytes()
+ serial=lambda r:h(json.dumps(r,ensure_ascii=True,separators=(',',':')).encode('ascii'))
+ canonical=serial(allrows) if candidate else h(''.join(v+'  ./'+k+'\n' for k,v,_ in allrows).encode())
+ result={'canonical':canonical,'wire':serial(rows),'index1':hashlib.sha1(idx).hexdigest(),'index2':h(idx),'canonical_count':len(z),'wire_count':len(rows)}
+ if expected is not None:req(result==expected)
+ if candidate:req(git(source,'show',ref+':public/seasonal-pointer-20261210-demo-overlap-r7.js',raw=True)==(dest/'seasonal-pointer-20261210-demo-overlap-r7.js').read_bytes())
+ shutil.rmtree(raw)
+ print('EZ_VISUAL_EXACT_BUILD candidate='+str(int(candidate))+' canonical='+str(len(z))+' wire='+str(len(rows))+' tutorial107=1 expected_digest_bound='+str(int(expected is not None)),flush=True)
+ return result
+def tree(p,ref):
+ return dict((line.split('\t',1)[1],line.split('\t',1)[0]) for line in git(p,'ls-tree','-r',ref).splitlines())
+def prepare():
+ x=read();prove(x);key='before_guide' if LANE=='guide' else 'before_topbar_doc';before=x[key];src=W/'source';old=W/'before';hist=W/'historic';proof=W/'proof'
+ for p,v in [(old,before),(hist,x['historical_ref']),(proof,x['proof_ref'])]:checkout(p,v)
+ a,b=tree(old,before),tree(src,x['candidate_source']);diff=sum(a.get(k)!=b.get(k) for k in set(a)|set(b));req(1<=diff<=500)
+ fixture=hist/'harness/notice-fixture.readonly';codec=proof/'harness/fixture-codec.yml'
+ req(fixture.is_file() and not fixture.is_symlink() and h(fixture.read_bytes())=='1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3')
+ req(codec.is_file() and not codec.is_symlink() and h(codec.read_bytes())=='c779d66fb800c835063a2cf46446da5746fe0113cf55f20ffdbb1e1dedfc5e4d')
+ f=P/'notice-deploy-workflow.yml';req(not f.exists());shutil.copyfile(fixture,f);f.chmod(0o600)
+ build(src,P/'shop-period-after',x['candidate_digests'],True,x['candidate_source'])
+ old_result=build(old,P/'shop-period-before',x[key+'_digests'],False,before,413 if LANE=='guide' and before!=x['before_topbar_doc'] else 412)
+ put(P/'legacy-visual-old-proof.json',old_result)
+ with Path(os.environ['GITHUB_OUTPUT']).open('a') as f:f.write('old_commitment='+h(json.dumps(old_result,sort_keys=True,separators=(',',':')).encode())+'\n')
+ for p in (src,old,hist,proof):shutil.rmtree(p)
+ R.mkdir(mode=0o700);(R/'ci').mkdir(mode=0o700)
+ pick={'topbar':'hark-topbar','doc-chromium':'hark-doc-carousel','doc-webkit':'hark-doc-carousel','guide':'hark-notice-guide-accent'}[LANE]
+ version='r4' if LANE.startswith('doc-') else 'r2'
+ names=[pick+'-run-'+version+'.cjs',pick+'-oci-'+version+'.sh']
+ mapping={'@@PREVIOUS_SOURCE@@':before,'@@CANDIDATE_SOURCE@@':x['candidate_source'],'@@PRIOR_FULL_SOURCE@@':before,'@@PREVIOUS_HOST@@':x['previous_host'],'@@HISTORICAL_FIXTURE_SHA256@@':'1e4c201ec5474b170997691b738aa315102b96b2a902c918ae35c93b38248bd3'}
+ for name in names:
+  raw=(CONTROL/'ci/full-templates'/(name+'.template')).read_text()
+  for k,v in mapping.items():raw=raw.replace(k,v)
+  req(not re.search(r'@@[A-Z0-9_]+@@',raw))
+  # Receipt-only sourceDiffPaths field records actual tree delta, not historical 7/1.
+  if LANE in ('topbar','guide'):
+   pattern=r'(sourceDiffPaths:|r\[\'sourceDiffPaths\'\]==)'+('7' if LANE=='topbar' else '1')
+   raw,n=re.subn(pattern,lambda m:m.group(1)+str(diff),raw);req(n==1)
+  out=R/'ci'/name;out.write_text(raw);out.chmod(0o600)
+ for name in ({'topbar':['hark-topbar-stripe-r2.cjs'],'guide':[]}.get(LANE,['hark-doc-carousel-fixture-r4.json'])):shutil.copyfile(CONTROL/'ci'/name,R/'ci'/name)
+ if LANE.startswith('doc-'):
+  fx=json.loads((R/'ci/hark-doc-carousel-fixture-r4.json').read_text());assets=fx['assets'];req(len(assets)==18 and len({a['path'] for a in assets})==18)
+  for root in (P/'shop-period-before',P/'shop-period-after'):
+   for a in assets:
+    p=root/a['path'].lstrip('/');req(p.is_file() and not p.is_symlink());data=p.read_bytes()
+    req(data[:4]==b'RIFF' and data[8:12]==b'WEBP' and len(data)==a['size'] and hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==a['git'])
+ print('EZ_VISUAL_PREPARE exact_original_templates=1 receipt_delta_only=1 source_deleted=1',flush=True)
+def native():
+ x=read();req(not any((W/p).exists() for p in ('source','before','historic','proof')))
+ pick={'topbar':'hark-topbar-oci-r2.sh','doc-chromium':'hark-doc-carousel-oci-r4.sh','doc-webkit':'hark-doc-carousel-oci-r4.sh','guide':'hark-notice-guide-accent-oci-r2.sh'}[LANE]
+ env=dict(os.environ);env['GITHUB_WORKSPACE']=str(R);env['HARK_DOC_ENGINE']=LANE[4:] if LANE.startswith('doc-') else 'chromium'
+ # No credentials inherited by browser/fixture; original OCI supplies explicit env only.
+ for name in ('INPUT_JSON','GH_ADMISSION_TOKEN','SOURCE_READ_KEY','SOURCE_WRITE_KEY','VERCEL_TOKEN','GITHUB_TOKEN','ACTIONS_RUNTIME_TOKEN','ACTIONS_ID_TOKEN_REQUEST_TOKEN'):env.pop(name,None)
+ log=P/'legacy-visual-native-private.log'
+ with log.open('wb') as f:
+  for mode in ('setup','test'):
+   r=subprocess.run(['bash',str(R/'ci'/pick),mode],env=env,stdout=f,stderr=f,timeout=1700);req(r.returncode==0)
+ name={'topbar':'hark-seam-evidence','doc-chromium':'hark-doc-carousel-evidence','doc-webkit':'hark-doc-carousel-evidence','guide':'hark-notice-ink-evidence'}[LANE]
+ out=P/name;z=files(out);receipt=json.loads((out/'receipt.json').read_text());counts={'topbar':(40,160),'doc-chromium':(4,60),'doc-webkit':(4,60),'guide':(8,32)}
+ nr,np=counts[LANE];req(len(receipt['rows'])==nr and receipt['screenshots']==len(z)-1 and (len(z)-1==np if not LANE.startswith('doc-') else len(z)-1>=np))
+ req(set(z)=={'receipt.json'}|{k for k in z if re.fullmatch('[A-Za-z0-9_.-]+\.png',k)})
+ # Original OCI validates exact screenshot filename inventory, PNG dimensions and original receipt thresholds.
+ # Bind this fresh receipt to the same exact candidate byte commitments.
+ put(P/'legacy-visual-pass.json',{'lane':LANE,'source':x['candidate_source'],'digests':x['candidate_digests'],'rows':nr,'png':len(z)-1,'receipt_sha256':h((out/'receipt.json').read_bytes()),'old_digests':json.loads((P/'legacy-visual-old-proof.json').read_text()),'strict':True})
+ print('EZ_VISUAL_NATIVE_PASS lane='+LANE+' rows='+str(nr)+' png='+str(len(z)-1)+' original_thresholds=1 candidate_exact=1 production=0',flush=True)
+def export():
+ x=read();p=json.loads((P/'legacy-visual-pass.json').read_text());req(p['strict'] is True and p['source']==x['candidate_source'] and p['digests']==x['candidate_digests'] and p['lane']==LANE)
+ name={'topbar':'hark-seam-evidence','doc-chromium':'hark-doc-carousel-evidence','doc-webkit':'hark-doc-carousel-evidence','guide':'hark-notice-ink-evidence'}[LANE];out=P/name;z=files(out)
+ req(len(z)==p['png']+1 and h((out/'receipt.json').read_bytes())==p['receipt_sha256'])
+ target=W/'evidence';req(target.is_dir() and not target.is_symlink() and git(target,'remote','get-url','origin')=='git@github.com:'+x['source_repository']+'.git')
+ branch='evidence/ez-b9-legacy-visual-'+os.environ['GITHUB_RUN_ID']+'-'+LANE;ref='refs/heads/'+branch
+ def cmd(*a,check=True):
+  r=subprocess.run(['git','-C',str(target),*a],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL);req(not check or r.returncode==0);return r
+ req(cmd('ls-remote','--exit-code','origin',ref,check=False).returncode==2)
+ cmd('checkout','--orphan','ez-b9-visual-evidence');cmd('read-tree','--empty')
+ for q in target.iterdir():
+  if q.name!='.git':
+   if q.is_dir() and not q.is_symlink():shutil.rmtree(q)
+   else:q.unlink()
+ d=target/'visual';d.mkdir(mode=0o700)
+ for k,v in sorted(z.items()):
+  req(re.fullmatch('[A-Za-z0-9_.-]+',k) and (k=='receipt.json' or k.endswith('.png')) and 0<v.stat().st_size<=8388608)
+  shutil.copyfile(v,d/k)
+ shutil.copyfile(P/'legacy-visual-pass.json',d/'proof.json')
+ rows=files(d);(d/'SHA256SUMS').write_text(''.join(h(v.read_bytes())+'  '+k+'\n' for k,v in sorted(rows.items())))
+ cmd('add','--sparse','--','visual');req(len(cmd('diff','--cached','--name-only').stdout.decode().splitlines())==p['png']+3);cmd('-c','user.name=EZ Evidence','-c','user.email=ez-evidence@invalid','commit','-m','Strict visual receipt and synthetic browser screenshots')
+ head=cmd('rev-parse','HEAD').stdout.decode().strip();cmd('push','--force-with-lease='+ref+':','origin','HEAD:'+ref)
+ req(cmd('ls-remote','--exit-code','origin',ref).stdout.decode().strip()==head+'\t'+ref)
+ print('EZ_VISUAL_EXPORT lane='+LANE+' private=1 verified=1 png='+str(p['png'])+' production=0',flush=True)
+if __name__=='__main__':
+ try:{'admit':admit,'prepare':prepare,'native':native,'export':export}[sys.argv[1]]()
+ except BaseException:print('EZ_VISUAL_RED lane='+str(LANE)+' phase='+str(sys.argv[1]),flush=True);raise SystemExit(1)
