@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r4'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r4.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r5'
+FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r5.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger prior_b12_ch_passed prior_b12_wk_passed prior_b12_verdict_passed b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r4.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r5.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -67,9 +67,9 @@ def admit():
  raw=os.environ['INPUT_JSON'];q=json.loads(raw,object_pairs_hook=b.uniq)
  req(set(q)==set(b.FIELDS)|set(EXTRA) and all(type(v)is str for v in q.values()))
  extra={k:q[k] for k in EXTRA};base={k:q[k] for k in b.FIELDS}
- for k,v in extra.items():req(re.fullmatch('[A-Za-z][A-Za-z0-9-]{5,48}' if k.startswith('toast_compiled_token') else '[1-9][0-9]{0,18}' if k.endswith('_run') else '[a-f0-9]{64}' if k.endswith('_sha256') else '[a-f0-9]{40}',v))
+ for k,v in extra.items():req(re.fullmatch('[01]' if k.endswith('_passed') else '[A-Za-z][A-Za-z0-9-]{5,48}' if k.startswith('toast_compiled_token') else '[1-9][0-9]{0,18}' if k.endswith('_run') else '[a-f0-9]{64}' if k.endswith('_sha256') else '[a-f0-9]{40}',v))
  req(extra['theme_candidate_source']!=base['candidate_source'] and extra['theme_wire_sha256']!=base['stage_wire_sha256'])
- b.masked(extra);b.MARKER=FUTURE_MARKER;b.BRANCH=FUTURE_BRANCH;b.C=C
+ b.masked({k:v for k,v in extra.items() if not k.endswith('_passed')});b.MARKER=FUTURE_MARKER;b.BRANCH=FUTURE_BRANCH;b.C=C
  try:os.environ['INPUT_JSON']=json.dumps(base,separators=(',',':'));b.admit()
  finally:os.environ['INPUT_JSON']=raw
  b.put(BASE_D/'theme-extra.json',extra);current_run(base)
@@ -79,6 +79,11 @@ def admit():
  proof_run(extra,'prior_b8_cold_run','prior_b8_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r3','.github/workflows/ez-demo-theme-wk-cold-20261229-r3.yml','failure',{'cold (strict)':'failure'})
  proof_run(extra,'prior_b9_run','prior_b9_trigger','ci/ez-demo-snowcap-theme-toast-continuity-20261229-r1','.github/workflows/ez-demo-snowcap-theme-toast-continuity-20261229-r1.yml','failure',{'native_ch':'success','native_wk':'failure','verdict':'failure'})
  req(extra['toast_compiled_token1']!=extra['toast_compiled_token2'])
+ proof_run(extra,'prior_b9_cold_run','prior_b9_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r4','.github/workflows/ez-demo-theme-wk-cold-20261229-r4.yml','failure',{'cold (strict)':'failure'})
+ proof_run(extra,'prior_b11_run','prior_b11_trigger','ci/ez-demo-b11-date-boundary-20261229-r1','.github/workflows/ez-demo-b11-date-boundary-20261229-r1.yml','success',{'native_ch':'success','native_wk':'success','verdict':'success'})
+ verdict=extra['prior_b12_verdict_passed'];req(verdict=='0' or extra['prior_b12_ch_passed']==extra['prior_b12_wk_passed']=='1')
+ outcomes={k:'success' if extra[f]=='1' else 'failure' for k,f in [('native_ch','prior_b12_ch_passed'),('native_wk','prior_b12_wk_passed'),('verdict','prior_b12_verdict_passed')]}
+ proof_run(extra,'prior_b12_run','prior_b12_trigger','ci/ez-demo-snowcap-toast-hidden-exit-20261229-r1','.github/workflows/ez-demo-snowcap-toast-hidden-exit-20261229-r1.yml',outcomes['verdict'],outcomes)
  print('EZ_THEME_COLD_ADMIT exact_original=1 prior_red_preserved=1 new_local_only=1 production=0',flush=True)
 def remote():
  public_reference();b.remotecheck()
@@ -239,7 +244,7 @@ def prepare_b8():
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
  shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'theme-cache',ignore_errors=True)
  print('EZ_THEME_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
-def prepare():
+def prepare_b9():
  prepare_b8()
  x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.toast-candidate'
  labels={'toast-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
@@ -261,6 +266,59 @@ def prepare():
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
  shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'toast-cache',ignore_errors=True)
  print('EZ_TOAST_COLD_LOCAL exact413=1 normalized409=1 tutorial107=1 wire_bound=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
+def prove_b12(src,x,z):
+ labels={'b12-candidate-'+suffix for suffix in ('path','head','clean','ssh','headers')}
+ req(len(labels)==5 and not(labels & b.PHASES));b.PHASES.update(labels)
+ b.checkrepo(src,z['b12_source'],'b12-candidate')
+ def raw(ref,path):return subprocess.check_output(['git','-C',str(src),'show',ref+':'+path],stderr=subprocess.DEVNULL)
+ def exact(a,v,paths,hop,union,count):
+  req(b.git(src,'show','-s','--format=%P',v)==a and b.git(src,'merge-base',a,v)==a)
+  req(b.git(src,'diff','--name-status','--no-renames',a,v).splitlines()==['M\t'+k for k in sorted(paths)])
+  stats=b.git(src,'diff','--numstat','--no-renames',a,v);req(stats.splitlines()==['\t'.join((p[0],p[1],k)) for k,p in sorted(paths.items())] and b.H(stats.encode())==z[hop])
+  u=b.git(src,'diff','--numstat','--no-renames',x['snowbank_source'],v)
+  req(b.H(u.encode())==z[union] and b.git(src,'rev-list','--count',x['snowbank_source']+'..'+v)==str(count))
+  for k,p in paths.items():
+   req(b.git(src,'rev-parse',a+':'+k)==z[p[2]] and b.git(src,'rev-parse',v+':'+k)==z[p[3]] and z[p[2]]!=z[p[3]])
+  import tempfile
+  with tempfile.TemporaryDirectory(prefix='b12-reverse-',dir=BASE_D) as tmp:
+   env=dict(b.envsafe());env['GIT_INDEX_FILE']=str(Path(tmp)/'index')
+   def idx(*args,payload=None):
+    r=subprocess.run(['git','-C',str(src),*args],input=payload,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env);req(r.returncode==0);return r.stdout
+   idx('read-tree',v);patch=idx('diff','--binary','--full-index','--no-ext-diff','--no-renames',a,v);req(bool(patch));idx('apply','--cached','--reverse','--check','-',payload=patch);idx('apply','--cached','--reverse','-',payload=patch);req(not idx('diff','--cached','--exit-code',a))
+ b9=z['toast_candidate_source'];b10=z['b10_candidate_source'];b11=z['b11_source'];b12=z['b12_source']
+ exact(b9,b10,{'src/assets/styles/base/reset.scss':('5','0','b10_old_blob','b10_new_blob')},'b10_hop_numstat_sha256','b10_union_numstat_sha256',10)
+ date={'index.html':('1','1','index'),'public/landing01.html':('1','1','landing'),'public/seasonal-pointer-20261210-demo-overlap-r7.js':('5','1','pointer'),'scripts/smoke-hark-christmas-boundary.cjs':('40','15','fixture'),'src/components/common/WinterCardSnow.vue':('7','3','scene')}
+ exact(b10,b11,{k:(a,c,'b11_old_'+n+'_blob','b11_new_'+n+'_blob') for k,(a,c,n) in date.items()},'b11_hop_numstat_sha256','b11_union_numstat_sha256',11)
+ for k in ('index.html','public/landing01.html'):
+  orig=raw(b10,k);cur=raw(b11,k);a=b'seasonal-pointer-20261210-demo-overlap-r7.js?v=20261230';v=a.replace(b'20261230',b'20270115');req(orig.count(a)==1 and cur.count(v)==1 and orig.replace(a,v,1)==cur)
+ path='src/components/common/Toast.vue'
+ exact(b11,b12,{path:('4','0','b12_old_toast_blob','b12_new_toast_blob')},'b12_hop_numstat_sha256','b12_union_numstat_sha256',12)
+ original=raw(b11,path);actual=raw(b12,path);anchor=b'\r\r\n.toast-list-enter-from {';insert=b'\r\r\n.toast-list-leave-active:not(.toast-show) {\r\r\n  transition: none;\r\r\n}\r\r\n\r\r\n.toast-list-enter-from {'
+ req(original.count(anchor)==1 and actual.count(insert)==1 and original.replace(anchor,insert,1)==actual and actual.replace(insert,anchor,1)==original and original.startswith(bytes([239,187,191])) and actual.startswith(bytes([239,187,191])))
+ req(b.git(src,'rev-list','--count',x['previous_source']+'..'+b12)=='24')
+ print('EZ_B12_COLD_SOURCE exact_three_hops=1 reverse_index=1 date_20270115=1 toast_inverse=1 original_B9_proved=1 production=0',flush=True)
+def prepare():
+ prepare_b9()
+ x=b.cfgread();z=b.read(BASE_D/'theme-extra.json');src=b.R/'.b12-candidate'
+ prove_b12(src,x,z)
+ old=BASE_P/'shop-period-after';new=BASE_P/'shop-period-b12-new'
+ req(not new.exists());home=BASE_D/'b12-home';home.mkdir(mode=0o700);env=b.envsafe();env['HOME']=str(home);env['npm_config_cache']=str(BASE_D/'b12-cache')
+ req(subprocess.check_output(['node','--version'],text=True).strip()=='v20.20.2' and subprocess.check_output(['npm','--version'],text=True).strip()=='10.8.2')
+ b.capt(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],'b12-npm',src,env,480)
+ for i,tz in enumerate(('Asia/Singapore','Asia/Shanghai','UTC')):
+  log,rc=b.capt(['node','scripts/smoke-hark-christmas-boundary.cjs'],'b12-date-'+str(i),src,{**env,'TZ':tz},60)
+  req(rc==0 and log.stat().st_size<=65536 and log.read_text().strip()=='PASS 94 boundary assertions; TZ='+tz+'; seasonal-pointer-20261210-demo-overlap-r7.js')
+ b.capt(['npm','run','build','--','--outDir',str(new)],'b12-build',src,env,480)
+ a=b.maps(old);c=b.maps(new)
+ req(len(a)==len(c)==413 and {k for k in c if b.blocked(k)}==b.EXCLUDED and all(a[k].read_bytes()==c[k].read_bytes() for k in b.EXCLUDED))
+ tuts=[k for k in c if re.fullmatch(r'theme/metron/img/tutorial/[^/]+\.webp',k)];req(len(tuts)==107 and all(k in a and a[k].read_bytes()==c[k].read_bytes()==(src/'public'/k).read_bytes() for k in tuts))
+ rows=[[k,b.H(v.read_bytes()),v.stat().st_size] for k,v in sorted(c.items())]
+ req(b.wire(c)==z['b12_wire_sha256'] and b.H(json.dumps(rows,ensure_ascii=True,separators=(',',':')).encode('ascii'))==z['b12_canonical_sha256'] and b.S(c['index.html'].read_bytes())==z['b12_index_sha1'] and b.H(c['index.html'].read_bytes())==z['b12_index_sha256'])
+ stamp=dict(x,candidate_source=z['b12_source'],index_sha256=b.H(c['index.html'].read_bytes()))
+ b.render(stamp);req(not (BASE_D/'candidate-b9.json').exists());(BASE_D/'candidate.json').rename(BASE_D/'candidate-b9.json')
+ b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
+ shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'b12-cache',ignore_errors=True)
+ print('EZ_B12_COLD_LOCAL exact413=1 wire409=1 tutorial107=1 exact_independent_digest4=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
 def native():
  public_reference();b.C=S;b.native()
  b.put(BASE_D/'theme-native.json',{'strict_original':True})
