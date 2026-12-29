@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-theme-wk-cold-20261229-r6'
-FUTURE_MARKER='ci/ez-demo-theme-wk-cold-20261229-r6.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-b12-wk-cold-host-projection-20261229-r1'
+FUTURE_MARKER='ci/ez-demo-b12-wk-cold-host-projection-20261229-r1.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger prior_stage_run prior_stage_trigger prior_passive_run prior_passive_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-theme-wk-cold-20261229-r6.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b12-wk-cold-host-projection-20261229-r1.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,6 +82,9 @@ def admit():
  proof_run(extra,'prior_b9_cold_run','prior_b9_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r4','.github/workflows/ez-demo-theme-wk-cold-20261229-r4.yml','failure',{'cold (strict)':'failure'})
  proof_run(extra,'prior_b11_run','prior_b11_trigger','ci/ez-demo-b11-date-boundary-20261229-r1','.github/workflows/ez-demo-b11-date-boundary-20261229-r1.yml','success',{'native_ch':'success','native_wk':'success','verdict':'success'})
  proof_run(extra,'prior_b12_run','prior_b12_trigger','ci/ez-demo-b12-compiled-map-diagnostic-20261229-r1','.github/workflows/ez-demo-b12-compiled-map-diagnostic-20261229-r1.yml','success',{'native_ch':'success','native_wk':'success','verdict':'success'})
+ proof_run(extra,'prior_b12_cold_run','prior_b12_cold_trigger','ci/ez-demo-theme-wk-cold-20261229-r6','.github/workflows/ez-demo-theme-wk-cold-20261229-r6.yml','failure',{'cold (strict)':'failure'})
+ proof_run(extra,'prior_stage_run','prior_stage_trigger','ci/ez-demo-theme-wk-cold-stage-20261229-r1','.github/workflows/ez-demo-theme-wk-cold-stage-20261229-r1.yml','failure',{'cold (strict)':'failure'})
+ proof_run(extra,'prior_passive_run','prior_passive_trigger','ci/ez-demo-b12-wk-passive-mount-20261229-r1','.github/workflows/ez-demo-b12-wk-passive-mount-20261229-r1.yml','failure',{'cold (strict)':'failure'})
  print('EZ_B12_PRIOR_DUAL_MAP exact_actual_success=1 native_vote=0 candidate_timing_vote=0 production=0',flush=True)
  print('EZ_THEME_COLD_ADMIT exact_original=1 prior_red_preserved=1 new_local_only=1 production=0',flush=True)
 def remote():
@@ -318,8 +321,93 @@ def prepare():
  b.put(BASE_D/'candidate.json',{'manifest':b.canonical(c),'index':stamp['index_sha256'],'wire':b.wire(c)})
  shutil.rmtree(old);new.rename(old);shutil.rmtree(src);shutil.rmtree(home);shutil.rmtree(BASE_D/'b12-cache',ignore_errors=True)
  print('EZ_B12_COLD_LOCAL exact413=1 wire409=1 tutorial107=1 exact_independent_digest4=1 old_fixed_unchanged=1 deployment=0 production=0',flush=True)
+
+# Read already-produced host diagnostics only after native measurement terminates.
+# No new scheduler calls, browser hooks, product warmup or witness changes.
+def project_existing_host(p):
+ import math
+ if not p.is_file() or p.is_symlink() or p.stat().st_size>8*1024*1024:
+  print('EZ_WK_HOST_PROJECTION_UNAVAILABLE reason=missing_or_size observational_only=1',flush=True);return
+ lines=p.read_text(errors='replace').splitlines()
+ def emit(kind,v):print('EZ_WK_HOST_'+kind+' '+json.dumps(dict(v,observational_only=True,strict_gate_vote=False),separators=(',',':'),sort_keys=True,allow_nan=False),flush=True)
+ def exact(v,keys):req(type(v)is dict and set(v)==set(keys.split()));return v
+ def num(v,limit=10**18):req(type(v) in (int,float) and math.isfinite(v) and 0<=v<=limit);return v
+ def uint(v,limit=10**18):req(type(v)is int);return num(v,limit)
+ def nums(v,keys,limit=10**18):return {k:num(x,limit) for k,x in exact(v,keys).items()}
+ def tagged(tag):
+  return [json.loads(l[len(tag)+1:],object_pairs_hook=b.uniq) for l in lines if l.startswith(tag+' ')]
+ def host_ready():
+  heads=tagged('HARK_HOST_READY');samples=tagged('HARK_HOST_READY_SAMPLE')
+  req(1<=len(heads)<=2 and len(samples)<=18)
+  for q in heads+samples:
+   req(q.get('scope')=='geometry' and q.get('lane')=='candidate' and q.get('mode')=='normal');num(q.get('elapsed_s'),120)
+  x=exact(heads[0],'scope lane mode elapsed_s result fixed_wait_s interval_s max_s threshold consecutive')
+  req(x['result']=='begin' and (x['fixed_wait_s'],x['interval_s'],x['max_s'],x['consecutive'])==(30,5,90,3) and x['threshold']=={'cpu':10,'io':5,'memory':0.1})
+  rows=[]
+  for i,q in enumerate(samples,1):
+   exact(q,'scope lane mode elapsed_s ordinal interval_s delta_us stall_pct avg10 throttle_delta valid streak')
+   req(q['ordinal']==i and type(q['valid'])is bool);uint(q['streak'],18)
+   rows.append({'ordinal':i,'interval_s':num(q['interval_s'],120),'stall_pct':nums(q['stall_pct'],'cpu io memory',100),'avg10':nums(q['avg10'],'cpu io memory',100),'throttle_delta':nums(q['throttle_delta'],'nr_throttled throttled_usec'),'valid':q['valid'],'streak':q['streak']});nums(q['delta_us'],'cpu io memory')
+  terminal='incomplete'
+  if len(heads)==2:
+   v=heads[1];terminal=v.get('result')
+   if terminal=='pass':exact(v,'scope lane mode elapsed_s result samples streak prebrowser');req(v['samples']==len(rows) and v['streak']==3 and v['prebrowser']==1)
+   else:
+    exact(v,'scope lane mode elapsed_s result reason');req(terminal=='fail' and v['reason'] in ('deadline','metric_unavailable','metric_nonmonotonic','deadline_no_ready_streak'));terminal=v['reason']
+  emit('READY',{'available':True,'terminal':terminal,'rows':rows,'clock':'host_monotonic_relative_not_page'})
+ def snapshots():
+  rows=[]
+  for q in tagged('HARK_GEOMETRY_HOST_SNAPSHOT'):
+   exact(q,'lane mode engine phase cpu_count load memory_kb cgroup_cpu cpu_pressure memory_pressure io_pressure process_count')
+   req(q['lane']=='candidate' and q['mode']=='normal' and q['engine']=='webkit' and q['phase'] in ('before-container','after-container') and q['phase'] not in [v['phase'] for v in rows])
+   req(type(q['load'])is list and len(q['load'])==3)
+   def optmap(v,keys):
+    req(type(v)is dict and set(v)<=set(keys.split()));return {k:num(x) for k,x in v.items()}
+   rows.append({'phase':q['phase'],'cpu_count':uint(q['cpu_count'],4096),'load':[num(v,100000) for v in q['load']],'memory_kb':optmap(q['memory_kb'],'MemTotal MemAvailable SwapFree'),'cgroup_cpu':optmap(q['cgroup_cpu'],'usage_usec nr_periods nr_throttled throttled_usec'),'pressure':{k:optmap(q[k+'_pressure'],'avg10 avg60 avg300 total') for k in ('cpu','io','memory')},'process_count':uint(q['process_count'],1000000)})
+  req(bool(rows) and [v['phase'] for v in rows]==['before-container','after-container'][:len(rows)])
+  emit('SNAPSHOTS',{'available':True,'complete':len(rows)==2,'rows':rows,'clock':'snapshot_order_only_not_page'})
+ def aggregates():
+  name='hark-full-aggregate-observer.py';f=b.R/'ci'/name;template=S/'ci/full-templates'/(name+'.template')
+  req(f.is_file() and not f.is_symlink() and template.is_file() and not template.is_symlink() and f.read_bytes()==template.read_bytes())
+  spec=importlib.util.spec_from_file_location('exact_host_projector',f);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+  d={}
+  for l in lines:
+   if l.startswith(('HARK_FULL_AGGREGATE_SAMPLE ','HARK_FULL_AGGREGATE_STATUS ')):req(m.project(l,d,'geometry_webkit_candidate_normal'))
+  rows=d.get('aggregate_scheduler_samples',[]);status=d.get('aggregate_scheduler_status')
+  req(bool(rows) or status is not None)
+  # The pinned projector has already validated every field and closed schema.
+  # Numeric aggregate values remain nullable: no missing value becomes zero.
+  def summarize(vals,delta=False):
+   present=[num(v) for v in vals if v is not None];return {'available_count':len(present),'max':max(present) if present else None,'sum_delta':sum(present) if delta and present else None}
+  def get(d,*keys):
+   for k in keys:
+    if d is None:return None
+    d=d[k]
+   return d
+  fields={}
+  for scope,kind,keys in [('host','runqueue',('procs_running','procs_blocked')),('host','cpu_ticks_delta',('user','nice','system','idle','iowait','irq','softirq','steal')),('container','cpu_delta',('usage_usec','user_usec','system_usec','nr_periods','nr_throttled','throttled_usec'))]:
+   for k in keys:fields[scope+'_'+k]=summarize([get(q[scope],kind,k) for q in rows],kind!='runqueue')
+  for scope in ('host','container'):
+   for kind in ('cpu','io','memory'):
+    for pressure in ('some','full'):
+     for key in ('avg10','delta_us'):
+      vals=[]
+      for q in rows:
+       z=get(q[scope],'pressure',kind)
+       vals.append(z[pressure][key] if z is not None and pressure in z else None)
+      fields[scope+'_'+kind+'_'+pressure+'_'+key]=summarize(vals,key=='delta_us')
+  fields['host_context_switches_delta']=summarize([get(q['host'],'context_switches_delta') for q in rows],True)
+  req(len(rows)<=110)
+  emit('AGGREGATE',{'available':True,'recorded_samples':len(rows),'status':status,'fields':fields,'clock':'host_monotonic_aggregate_not_page','page_clock_domain_verified':False})
+ for label,fn in [('ready',host_ready),('snapshots',snapshots),('aggregate',aggregates)]:
+  try:fn()
+  except Exception:emit('UNAVAILABLE',{'available':False,'category':label,'reason':'absent_or_closed_schema'})
 def native():
- public_reference();b.C=S;b.native()
+ public_reference();b.C=S
+ try:b.native()
+ finally:
+  try:project_existing_host(BASE_D/'native.log')
+  except Exception:print('EZ_WK_HOST_PROJECTION_UNAVAILABLE reason=closed_schema observational_only=1',flush=True)
  b.put(BASE_D/'theme-native.json',{'strict_original':True})
 def final():
  public_reference();b.remotecheck()
