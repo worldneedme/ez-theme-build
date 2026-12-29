@@ -187,9 +187,9 @@ def run():
     req(case not in projected);closed_projection(json.loads(line.split(' ',1)[1]),case);projected.add(case)
    except Exception:print('EZ_B13_CH_RESTORE_EXISTING invalid=1 diagnostic_only=1 no_product_vote=1',flush=True)
   elif line.startswith('EZ_ORDINARY_PRODUCT_CH_RECEIPT_WINDOW '):
-   row=json.loads(line.split(' ',1)[1]);v=row['counts'];keys={'entered','parse_ok','parse_reject','schema_reject','accepted','pending','a_foreground','a_sample','other','unknown','pre_enter_completed','pre_enter_accepted_a'}
+   row=json.loads(line.split(' ',1)[1]);v=row['counts'];keys={'entered','parse_ok','parse_reject','schema_reject','accepted','pending','a_foreground','a_sample','other','unknown','pre_enter_completed','pre_enter_accepted_a','A_open','A_close','B_open','B_close'}
    req(row['case']=='jan_end' and row['window_ms']==3000 and row['diagnostic_only'] is True and row['product_vote']==0 and set(v)==keys|{'overflow'} and all(type(v[k])is int and 0<=v[k]<=2048 for k in keys) and type(v['overflow'])is bool and v['entered']==v['parse_reject']+v['schema_reject']+v['accepted']+v['pending'] and v['accepted']==sum(v[k] for k in ('a_foreground','a_sample','other','unknown')))
-   receipt.append(v);print('EZ_B13_CH_RECEIPT_WINDOW '+json.dumps(v,sort_keys=True,separators=(',',':'))+' window_ms=3000 diagnostic_only=1 no_product_vote=1',flush=True)
+   receipt.append(v);print('EZ_B13_CH_RECEIPT_WINDOW '+json.dumps(v,sort_keys=True,separators=(',',':'))+' window_ms=3000 B_host_spy_not_launched=1 diagnostic_only=1 no_product_vote=1',flush=True)
   elif line.startswith('EZ_ORDINARY_PRODUCT_CALENDAR_RESTORE_DIAG '):
    row=json.loads(line.split(' ',1)[1]);req(row['failedStage'] in ('calendar_foreground_ready','calendar_restored_snapshot') and type(row['foregroundReports'])is int and 0<=row['foregroundReports']<=88 and type(row['trustedVisible'])is bool and type(row['foregroundFocus'])is bool and row['originalTotalDeadlineMs']==3000)
    print('EZ_FINAL_DATE_RESTORE_DIAG '+json.dumps({k:row[k] for k in ('case','failedStage','foregroundReports','trustedVisible','foregroundFocus','elapsedWallMs','originalTotalDeadlineMs')},sort_keys=True,separators=(',',':')),flush=True)
