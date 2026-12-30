@@ -1,0 +1,397 @@
+name: B17 exact legacy visual regression
+on:
+  push:
+    branches: [ci/ez-b17-legacy-visual-20261230-r1]
+    paths: [ci/ez-b17-legacy-visual-20261230-r1.request]
+permissions: {}
+jobs:
+  topbar:
+    outputs:
+      old_commitment: ${{ steps.compile.outputs.old_commitment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read}
+    env:
+      LEGACY_LANE: topbar
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run before private access
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B17_LEGACY_VISUAL_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).candidate_source }}
+          path: source
+          fetch-depth: 18
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ false && fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_guide || fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_topbar_doc }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Build fresh exact B17 and immutable historical pair, bind all bytes
+        id: compile
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Original paired OCI native test and receipt validation
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py native
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - name: Export verified synthetic screenshots and receipt privately
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py export
+      - name: Fail-closed cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/legacy-visual-runtime" "$RUNNER_TEMP/legacy-visual-raw" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-seam-evidence" "$RUNNER_TEMP/hark-doc-carousel-evidence" "$RUNNER_TEMP/hark-notice-ink-evidence"
+          rm -f -- "$RUNNER_TEMP/legacy-visual-input.json" "$RUNNER_TEMP/legacy-visual-pass.json" "$RUNNER_TEMP/legacy-visual-old-proof.json" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/legacy-visual-build-private.log" "$RUNNER_TEMP/legacy-visual-native-private.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          printf 'EZ_VISUAL_CLEANUP no_values=1 production=0\n'
+  doc_chromium:
+    outputs:
+      old_commitment: ${{ steps.compile.outputs.old_commitment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read}
+    env:
+      LEGACY_LANE: doc-chromium
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run before private access
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B17_LEGACY_VISUAL_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).candidate_source }}
+          path: source
+          fetch-depth: 18
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ false && fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_guide || fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_topbar_doc }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Build fresh exact B17 and immutable historical pair, bind all bytes
+        id: compile
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Original paired OCI native test and receipt validation
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py native
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - name: Export verified synthetic screenshots and receipt privately
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py export
+      - name: Fail-closed cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/legacy-visual-runtime" "$RUNNER_TEMP/legacy-visual-raw" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-seam-evidence" "$RUNNER_TEMP/hark-doc-carousel-evidence" "$RUNNER_TEMP/hark-notice-ink-evidence"
+          rm -f -- "$RUNNER_TEMP/legacy-visual-input.json" "$RUNNER_TEMP/legacy-visual-pass.json" "$RUNNER_TEMP/legacy-visual-old-proof.json" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/legacy-visual-build-private.log" "$RUNNER_TEMP/legacy-visual-native-private.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          printf 'EZ_VISUAL_CLEANUP no_values=1 production=0\n'
+  doc_webkit:
+    outputs:
+      old_commitment: ${{ steps.compile.outputs.old_commitment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read}
+    env:
+      LEGACY_LANE: doc-webkit
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run before private access
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B17_LEGACY_VISUAL_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).candidate_source }}
+          path: source
+          fetch-depth: 18
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ false && fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_guide || fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_topbar_doc }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Build fresh exact B17 and immutable historical pair, bind all bytes
+        id: compile
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Original paired OCI native test and receipt validation
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py native
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - name: Export verified synthetic screenshots and receipt privately
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py export
+      - name: Fail-closed cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/legacy-visual-runtime" "$RUNNER_TEMP/legacy-visual-raw" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-seam-evidence" "$RUNNER_TEMP/hark-doc-carousel-evidence" "$RUNNER_TEMP/hark-notice-ink-evidence"
+          rm -f -- "$RUNNER_TEMP/legacy-visual-input.json" "$RUNNER_TEMP/legacy-visual-pass.json" "$RUNNER_TEMP/legacy-visual-old-proof.json" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/legacy-visual-build-private.log" "$RUNNER_TEMP/legacy-visual-native-private.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          printf 'EZ_VISUAL_CLEANUP no_values=1 production=0\n'
+  guide:
+    outputs:
+      old_commitment: ${{ steps.compile.outputs.old_commitment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read}
+    env:
+      LEGACY_LANE: guide
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Admit exact unique first run before private access
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B17_LEGACY_VISUAL_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).candidate_source }}
+          path: source
+          fetch-depth: 18
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ true && fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_guide || fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).before_topbar_doc }}
+          path: before
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Build fresh exact B17 and immutable historical pair, bind all bytes
+        id: compile
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Original paired OCI native test and receipt validation
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py native
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B17_LEGACY_VISUAL_JSON).proof_ref }}
+          path: evidence
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_WRITE_KEY }}
+          ssh-strict: true
+          persist-credentials: true
+          lfs: false
+          submodules: false
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - name: Export verified synthetic screenshots and receipt privately
+        run: python3 -I -B control/ci/ez-b17-legacy-visual-r1.py export
+      - name: Fail-closed cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/before" "$GITHUB_WORKSPACE/historic" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/legacy-visual-runtime" "$RUNNER_TEMP/legacy-visual-raw" "$RUNNER_TEMP/shop-period-before" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-seam-evidence" "$RUNNER_TEMP/hark-doc-carousel-evidence" "$RUNNER_TEMP/hark-notice-ink-evidence"
+          rm -f -- "$RUNNER_TEMP/legacy-visual-input.json" "$RUNNER_TEMP/legacy-visual-pass.json" "$RUNNER_TEMP/legacy-visual-old-proof.json" "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/legacy-visual-build-private.log" "$RUNNER_TEMP/legacy-visual-native-private.log" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          printf 'EZ_VISUAL_CLEANUP no_values=1 production=0\n'
+  verdict:
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [topbar, doc_chromium, doc_webkit, guide]
+    env:
+      TOPBAR: ${{ needs.topbar.result }}
+      DOC_CH: ${{ needs.doc_chromium.result }}
+      DOC_WK: ${{ needs.doc_webkit.result }}
+      GUIDE: ${{ needs.guide.result }}
+      OLD_TOPBAR: ${{ needs.topbar.outputs.old_commitment }}
+      OLD_DOC_CH: ${{ needs.doc_chromium.outputs.old_commitment }}
+      OLD_DOC_WK: ${{ needs.doc_webkit.outputs.old_commitment }}
+      OLD_GUIDE: ${{ needs.guide.outputs.old_commitment }}
+    steps:
+      - run: |
+          [[ "$OLD_TOPBAR" =~ ^[0-9a-f]{64}$ && "$OLD_TOPBAR" == "$OLD_DOC_CH" && "$OLD_TOPBAR" == "$OLD_DOC_WK" && "$OLD_TOPBAR" == "$OLD_GUIDE" ]]
+          [[ "$TOPBAR" == success && "$DOC_CH" == success && "$DOC_WK" == success && "$GUIDE" == success ]]
+          printf 'EZ_B17_LEGACY_VISUAL_VERDICT pass lanes=4 historical_rebuild_exact4=1 topbar40=1 doc8=1 guide8=1 original_thresholds=1 production=0\n'
