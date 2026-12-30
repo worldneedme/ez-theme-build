@@ -5,9 +5,9 @@ W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-b16-geometry-four-20261230-r1'
-FUTURE_MARKER='ci/ez-demo-b16-geometry-four-20261230-r1.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger prior_stage_run prior_stage_trigger prior_passive_run prior_passive_trigger b13_source b13_old_mainboard_blob b13_new_mainboard_blob b13_hop_numstat_sha256 b13_union_numstat_sha256 b13_canonical_sha256 b13_wire_sha256 b13_index_sha1 b13_index_sha256 prior_b13_map_run prior_b13_map_trigger prior_b12_wk_pass_run prior_b12_wk_pass_trigger prior_b12_geo3_run prior_b12_geo3_trigger prior_old_geometry_run prior_old_geometry_trigger prior_b13_geometry_run prior_b13_geometry_trigger b14_source b14_hop_numstat_sha256 b14_union_numstat_sha256 b14_old_style_blob b14_new_style_blob b14_old_snow_blob b14_new_snow_blob b14_old_board_blob b14_new_board_blob b14_canonical_sha256 b14_wire_sha256 b14_index_sha1 b14_index_sha256 prior_b14_map_run prior_b14_map_trigger prior_b13_lifecycle_run prior_b13_lifecycle_trigger prior_b14_geometry_run prior_b14_geometry_trigger prior_b14_split_run prior_b14_split_trigger b15_source b15_hop_numstat_sha256 b15_union_numstat_sha256 b15_patch_sha256 b15_old_app_blob b15_new_app_blob b15_old_toast_blob b15_new_toast_blob b15_canonical_sha256 b15_wire_sha256 b15_index_sha1 b15_index_sha256 prior_b15_map_run prior_b15_map_trigger prior_b15_geometry_run prior_b15_geometry_trigger prior_blank_run prior_blank_trigger b16_source b16_hop_numstat_sha256 b16_union_numstat_sha256 b16_patch_sha256 b16_old_style_blob b16_new_style_blob b16_canonical_sha256 b16_wire_sha256 b16_index_sha1 b16_index_sha256 prior_b16_map_run prior_b16_map_trigger'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-b16-wk-cold-event-20261230-r1'
+FUTURE_MARKER='ci/ez-demo-b16-wk-cold-event-20261230-r1.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger prior_stage_run prior_stage_trigger prior_passive_run prior_passive_trigger b13_source b13_old_mainboard_blob b13_new_mainboard_blob b13_hop_numstat_sha256 b13_union_numstat_sha256 b13_canonical_sha256 b13_wire_sha256 b13_index_sha1 b13_index_sha256 prior_b13_map_run prior_b13_map_trigger prior_b12_wk_pass_run prior_b12_wk_pass_trigger prior_b12_geo3_run prior_b12_geo3_trigger prior_old_geometry_run prior_old_geometry_trigger prior_b13_geometry_run prior_b13_geometry_trigger b14_source b14_hop_numstat_sha256 b14_union_numstat_sha256 b14_old_style_blob b14_new_style_blob b14_old_snow_blob b14_new_snow_blob b14_old_board_blob b14_new_board_blob b14_canonical_sha256 b14_wire_sha256 b14_index_sha1 b14_index_sha256 prior_b14_map_run prior_b14_map_trigger prior_b13_lifecycle_run prior_b13_lifecycle_trigger prior_b14_geometry_run prior_b14_geometry_trigger prior_b14_split_run prior_b14_split_trigger b15_source b15_hop_numstat_sha256 b15_union_numstat_sha256 b15_patch_sha256 b15_old_app_blob b15_new_app_blob b15_old_toast_blob b15_new_toast_blob b15_canonical_sha256 b15_wire_sha256 b15_index_sha1 b15_index_sha256 prior_b15_map_run prior_b15_map_trigger prior_b15_geometry_run prior_b15_geometry_trigger prior_blank_run prior_blank_trigger b16_source b16_hop_numstat_sha256 b16_union_numstat_sha256 b16_patch_sha256 b16_old_style_blob b16_new_style_blob b16_canonical_sha256 b16_wire_sha256 b16_index_sha1 b16_index_sha256 prior_b16_map_run prior_b16_map_trigger prior_b16_geometry_run prior_b16_geometry_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b16-geometry-four-20261230-r1.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b16-wk-cold-event-20261230-r1.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,7 +63,7 @@ def proof_run(scope,run_key,trigger_key,branch,path,conclusion,jobs):
  z=get('/actions/runs/'+str(run)+'/jobs?filter=all&per_page=100')
  req(z['total_count']==len(jobs)==len(z['jobs']) and {i['name']:i['conclusion'] for i in z['jobs']}==jobs and all(i['status']=='completed' and i['run_id']==run for i in z['jobs']))
 def admit():
- public_reference();req(ARM=='strict' and b.LANE=='candidate' and (b.ENGINE,b.MODE) in (('chromium','normal'),('chromium','cold-reduced'),('webkit','normal'),('webkit','cold-reduced')))
+ public_reference();req(ARM=='strict' and b.LANE=='candidate' and (b.ENGINE,b.MODE)==('webkit','normal'))
  raw=os.environ['INPUT_JSON'];q=json.loads(raw,object_pairs_hook=b.uniq)
  req(set(q)==set(b.FIELDS)|set(EXTRA) and all(type(v)is str for v in q.values()))
  extra={k:q[k] for k in EXTRA};base={k:q[k] for k in b.FIELDS}
@@ -98,6 +98,7 @@ def admit():
  proof_run(extra,'prior_b15_geometry_run','prior_b15_geometry_trigger','ci/ez-demo-b15-geometry-four-20261230-r1','.github/workflows/ez-demo-b15-geometry-four-20261230-r1.yml','failure',{'cold (strict, chromium, normal)':'success','cold (strict, chromium, cold-reduced)':'success','cold (strict, webkit, cold-reduced)':'success','cold (strict, webkit, normal)':'failure'})
  proof_run(extra,'prior_blank_run','prior_blank_trigger','ci/ez-demo-wk-blank-factor-20261230-r1','.github/workflows/ez-demo-wk-blank-factor-20261230-r1.yml','failure',{'blank (ABDC)':'failure','blank (BCAD)':'failure','blank (CDBA)':'failure','blank (DACB)':'failure'})
  proof_run(extra,'prior_b16_map_run','prior_b16_map_trigger','ci/ez-b16-exact-compiled-map-20261230-r1','.github/workflows/ez-b16-exact-compiled-map-20261230-r1.yml','success',{'compile_a':'success','compile_b':'success','verdict':'success'})
+ proof_run(extra,'prior_b16_geometry_run','prior_b16_geometry_trigger','ci/ez-demo-b16-geometry-four-20261230-r1','.github/workflows/ez-demo-b16-geometry-four-20261230-r1.yml','failure',{'cold (strict, chromium, normal)':'success','cold (strict, chromium, cold-reduced)':'success','cold (strict, webkit, cold-reduced)':'success','cold (strict, webkit, normal)':'failure'})
  print('EZ_B16_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
  print('EZ_B15_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
  print('EZ_B14_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
@@ -688,19 +689,69 @@ def apply_b15_wk_shm():
   patched=s.replace(anchor,replacement,1)
   req(len(patched)==len(s) and patched.count(replacement)==1 and patched.replace(replacement,anchor,1)==s)
   shell.write_bytes(patched);shell.chmod(0o600)
+def add_passive_observer():
+ # Original pinned witness and placement/geometry adapters remain untouched.
+ # The inherited diagnostic adapter acts on the generated isolated runner only.
+ src=C/'ci/review/theme-wk-cold/passive-adapt.py';observer=C/'ci/review/theme-wk-cold/passive-observer.js'
+ for p in (src,observer):
+  req(p.is_file() and not p.is_symlink());dest=b.R/'ci'/p.name
+  req(not dest.exists());shutil.copyfile(p,dest);dest.chmod(0o600)
+ shell=b.R/'ci/hark-date-geometry-candidate-oci.sh';text=shell.read_text()
+ anchor='python3 ci/hark-geometry-regression-adapt.py "$work/runner.cjs" ci/hark-geometry-regression-tail-webkit-split.cjs'
+ req(text.count(anchor)==1)
+ insert='\npython3 -I -B ci/passive-adapt.py "$work/runner.cjs" ci/passive-observer.js'
+ changed=text.replace(anchor,anchor+insert,1)
+ req(changed.count(insert)==1 and changed.replace(insert,'',1)==text)
+ shell.write_text(changed);shell.chmod(0o600)
+def project_passive(p):
+ if not p.is_file() or p.is_symlink() or p.stat().st_size>8*1024*1024:
+  print('EZ_B16_WK_EVENT_RECEIPT_FAIL reason=missing_or_size diagnostic_vote=0 strict_vote=0',flush=True);return False
+ rows=[]
+ def checked(stage,value):
+  if not value:
+   print('EZ_B16_WK_EVENT_RECEIPT_FAIL reason='+stage+' diagnostic_vote=0 strict_vote=0',flush=True);raise RuntimeError()
+ for line in p.read_text(errors='replace').splitlines():
+  if not line.startswith('HARK_GEOMETRY_REGRESSION '):continue
+  q=json.loads(line.split(' ',1)[1]);t=q.get('diagTimeline')
+  if q.get('phase')!='cold' or t is None:continue
+  checked('schema',type(t)is dict and set(t)=={'readyStart','stop','rows','supported','entries','mutations','overflow','visible','focused'} and type(t['rows'])is list and len(t['rows'])<=64 and type(t['entries'])is list and len(t['entries'])<=64)
+  finite=lambda x:type(x) in (int,float) and 0<=x<=1000000
+  checked('time_and_caps',finite(t['readyStart']) and finite(t['stop']) and t['stop']>=t['readyStart'] and type(t['mutations'])is int and 0<=t['mutations']<=512 and all(type(t[k])is bool for k in ('overflow','visible','focused')))
+  checked('overflow',not t['overflow'])
+  events=["login-route","dashboard-route","login-submit","card","card-loaded","portal","portal-active","art","art-ready-at-observation","art-load","art-error","card-start","card-end","card-cancel","wrapper-start","wrapper-end","wrapper-cancel","visibility","focus","blur","login-click"];entries=["longtask","paint"]
+  checked('event_codes',all(type(v)is list and len(v)==3 and type(v[0])is int and 0<=v[0]<len(events) and finite(v[1]) and v[1]<=t['stop'] and type(v[2])is bool for v in t['rows']))
+  checked('support',type(t['supported'])is dict and set(t['supported'])=={'longtask','paint'} and all(type(v)is bool for v in t['supported'].values()))
+  checked('entry_codes',all(type(v)is list and len(v)==3 and type(v[0])is int and 0<=v[0]<len(entries) and finite(v[1]) and v[1]<=t['stop'] and finite(v[2]) and t['supported'][entries[v[0]]] for v in t['entries']))
+  checked('event_order',all(a[1]<=z[1] for a,z in zip(t['rows'],t['rows'][1:])))
+  # One monotonic page clock, signed offset to original readyStart. Closed
+  # event code strings are decoded only after original capture sanitization.
+  decoded={'ready_start_page_ms':t['readyStart'],'stop_relative_ms':t['stop']-t['readyStart'],'events':[[events[k],tm-t['readyStart'],trust] for k,tm,trust in t['rows']],'entries':[[entries[k],tm-t['readyStart'],duration] for k,tm,duration in t['entries']],'supported':t['supported'],'mutations':t['mutations'],'visible':t['visible'],'focused':t['focused'],'diagnostic_vote':0,'strict_vote':0}
+  observed={v[0] for v in decoded['events']}
+  decoded['unobserved_events']=[k for k in ('login-route','dashboard-route','card','card-loaded','portal','art','art-load','card-end','wrapper-end') if k not in observed]
+  checked('login_action',bool({'login-click','login-submit'}&observed))
+  checked('route_anchors',{'login-route','dashboard-route'}<=observed)
+  rows.append(decoded)
+ checked('sample_count',len(rows)==1)
+ print('EZ_B16_WK_EVENT_TIMELINE '+json.dumps(rows[0],separators=(',',':'),sort_keys=True),flush=True)
+ return True
 def native():
- public_reference();b.C=S;render_stage_observer();apply_b14_candidate_portal();apply_b15_wk_shm()
- try:b.native()
+ public_reference();b.C=S;render_stage_observer();apply_b14_candidate_portal();apply_b15_wk_shm();add_passive_observer()
+ ok=False;sample=False
+ try:b.native();ok=True
  finally:
   print('EZ_B16_SHM_ENV requested_gib='+('2' if b.ENGINE=='webkit' else '1')+' actual_usage=unmeasured prewarm_unchanged=1 old_unchanged=1 observational_only=1 strict_gate_vote=0',flush=True)
   for fn in (project_existing_host,project_stage_observer,project_lifecycle):
    try:fn(BASE_D/'native.log')
    except Exception:print('EZ_B14_POSTMEASURE_UNAVAILABLE reason=closed_schema observational_only=1 strict_gate_vote=0',flush=True)
- b.put(BASE_D/'theme-native.json',{'strict_original':True})
+  try:sample=project_passive(BASE_D/'native.log')
+  except Exception:print('EZ_B16_WK_EVENT_UNAVAILABLE reason=closed_schema diagnostic_vote=0 strict_vote=0',flush=True)
+  print('EZ_B16_WK_EVENT_OUTCOME original_native_returned='+str(int(ok))+' timeline_sample='+str(int(sample))+' strict_vote=0 diagnostic_vote=0 production=0',flush=True)
+  b.put(BASE_D/'theme-native.json',{'original_native_returned':ok,'timeline_sample':sample})
+ req(sample)
 def final():
  public_reference();b.remotecheck()
- p=BASE_D/'theme-native.json';ok=p.is_file() and not p.is_symlink() and b.read(p)=={'strict_original':True}
- print('EZ_B16_GEOMETRY_FINAL strict_vote='+str(int(ok))+' prior_red_preserved=1 candidate_local=1 fixed_B6=1 prior_votes_transferred=0 production=0',flush=True)
+ p=BASE_D/'theme-native.json';q=b.read(p) if p.is_file() and not p.is_symlink() else {}
+ print('EZ_B16_WK_EVENT_FINAL original_native_returned='+str(int(q.get('original_native_returned') is True))+' timeline_sample='+str(int(q.get('timeline_sample') is True))+' strict_vote=0 diagnostic_vote=0 prior_red_preserved=1 candidate_local=1 fixed_B6=1 production=0',flush=True)
 if __name__=='__main__':
  try:
   os.umask(0o077);req(ARM=='strict');{'admit':admit,'remote':remote,'prepare':prepare,'native':native,'final':final}[sys.argv[1]]()
