@@ -1,7 +1,7 @@
 """B17 date controls: exact common immutable compiled-map module, private scope only."""
 import base64,hashlib,importlib.util,json,os,re,sys,urllib.parse,urllib.request
 from pathlib import Path
-spec=importlib.util.spec_from_file_location('immutable_b17_map',Path(__file__).with_name('ez-b17-exact-compiled-map-r1.py'))
+spec=importlib.util.spec_from_file_location('immutable_b17_map',Path(__file__).with_name('ez-b17-exact-compiled-map-r2.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 req=m.req
 scope=m.P/'b17-date-map-private.json';summary=m.P/'b17-date-wire-private.json'
@@ -40,12 +40,13 @@ def admit_scope(x):
   q=urllib.request.Request('https://api.github.com/repos/'+repo+path,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'ez-b17-date-provenance'},method='GET')
   with op.open(q,timeout=12) as r:
    raw=r.read(2097153);req(r.status==200 and len(raw)<=2097152);return json.loads(raw)
- suffix='ez-b17-exact-compiled-map-20261230-r1';branch='ci/'+suffix;path='.github/workflows/'+suffix+'.yml';marker='ci/'+suffix+'.request';c=p['control'];t=p['trigger'];rid=p['run_id']
+ suffix='ez-b17-exact-compiled-map-20261230-r2';branch='ci/'+suffix;path='.github/workflows/'+suffix+'.yml';marker='ci/'+suffix+'.request';c=p['control'];t=p['trigger'];rid=p['run_id']
  r=get('/actions/runs/'+str(rid));req(r['id']==rid and r['run_attempt']==1 and r['head_sha']==t and r['head_branch']==branch and r['event']=='push' and r['path'] in (path,path+'@refs/heads/'+branch) and r['status']=='completed' and r['conclusion']=='success' and r['repository']['full_name'].lower()==repo.lower() and r['head_repository']['full_name'].lower()==repo.lower() and r['actor']['login'].lower()==owner and r['triggering_actor']['login'].lower()==owner)
  runs=get('/actions/runs?head_sha='+t+'&per_page=100');req(runs['total_count']==len(runs['workflow_runs'])==1 and runs['workflow_runs'][0]['id']==rid)
  wf=get('/actions/workflows/'+str(r['workflow_id']));req(wf['path']==path)
  jobs=get('/actions/runs/'+str(rid)+'/jobs?filter=latest&per_page=100');req(jobs['total_count']==len(jobs['jobs'])==3 and {j['name']:j['id'] for j in jobs['jobs']}=={'compile_a':p['job_compile_a'],'compile_b':p['job_compile_b'],'verdict':p['job_verdict']} and all(j['status']=='completed' and j['conclusion']=='success' and j['run_id']==rid for j in jobs['jobs']))
- req(all(any(s['name']=='Exact B16 parent and fresh B17 source-inverse closed map proof' and s['conclusion']=='success' for s in j['steps']) for j in jobs['jobs'] if j['name']!='verdict'))
+ expected_steps={'compile_a':'Exact B16 parent and fresh B17 source-inverse dual map proof','compile_b':'Exact B16 parent and fresh B17 source-inverse closed map proof'}
+ req(all(any(s['name']==expected_steps[j['name']] and s['conclusion']=='success' for s in j['steps']) for j in jobs['jobs'] if j['name']!='verdict'))
  cmp=get('/compare/'+c+'...'+t);req(cmp['ahead_by']==1 and cmp['behind_by']==0 and len(cmp['files'])==1 and cmp['files'][0]['filename']==marker and cmp['files'][0]['status']=='added')
  commit=get('/git/commits/'+t);req([v['sha'] for v in commit['parents']]==[c])
  f=get('/contents/'+marker+'?ref='+t);req(base64.b64decode(f['content'])==b'run\n')
