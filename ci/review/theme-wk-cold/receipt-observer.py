@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 ORIGINAL = 'ci/hark-geometry-regression-receipt-webkit-split.py'
-SHA = '399effbe07e88fe073ce9406b84c00feb9f80ee5d989603fad4823fd724ac2df'
-IDS = frozenset((4,5,8,11,15,17,22,33,34,35,37,38,39,40,43,45,47,48,49,51,52,55,56,57,59,65,67,68,70,76,77,78,79,81,82,83,84,85,86,89,91,95,99,100,101))
+SHA = '5c0a82768a7fb122cbaedbe441fec3d4ee6ab1dcee5c1519742280e57d9950f3'
+IDS = frozenset((4,5,8,11,15,17,22,33,34,35,37,38,39,40,42,43,46,47,49,51,53,54,55,57,58,59,61,62,65,66,67,69,77,79,80,82,83,85,87,88,90,96,97,98,99,102,103,104,105,106,107,108,111,113,117,121,122,123))
 def main():
     if len(sys.argv) != 7 or sys.argv[1] != ORIGINAL:
         print('EZ_B18_RECEIPT_OBSERVER kind=admission id=0', flush=True)
