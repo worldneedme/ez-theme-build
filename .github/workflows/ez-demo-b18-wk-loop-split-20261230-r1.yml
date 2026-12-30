@@ -1,0 +1,221 @@
+name: Exact B18 WK normal original cold loop split diagnostic
+# Inert on review branch: future CI branch and sole marker require separate approval.
+on:
+  push:
+    branches: [ci/ez-demo-b18-wk-loop-split-20261230-r1]
+    paths: [ci/ez-demo-b18-wk-loop-split-20261230-r1.request]
+permissions: {}
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arm: strict, engine: webkit, mode: normal}
+    permissions: {contents: read, actions: read}
+    env:
+      DUAL_ARM: ${{ matrix.arm }}
+      GEOMETRY_LANE: candidate
+      GEOMETRY_ENGINE: ${{ matrix.engine }}
+      GEOMETRY_MODE: ${{ matrix.mode }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 64, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c9f07209709926cf7df9c73652a810dbd74a1751
+          path: strict-reference
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Original one-shot admission and prior-red metadata, read only
+        env:
+          INPUT_JSON: ${{ secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON }}
+          APPROVED_CONTROL: ${{ vars.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_APPROVED_CONTROL }}
+          APPROVED_TRIGGER: ${{ vars.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_APPROVED_TRIGGER }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/review/theme-wk-cold/controller.py admit
+      - name: Token-only exact stage-fixed and immutable old deployment proof
+        id: remote_before
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/review/theme-wk-cold/controller.py remote
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab5c09d7b85709d64a33d937cdacc6100909954f
+          path: runtime
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Exact inherited original native runtime
+        run: |
+          set -euo pipefail
+          [[ "$(git -C runtime rev-parse HEAD)" == ab5c09d7b85709d64a33d937cdacc6100909954f ]]
+          [[ -z "$(git -C runtime status --porcelain)" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).geometry_old_dist }}
+          path: runtime/.geom-prior-dist
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).proof_ref }}
+          path: runtime/.geom-proof
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).historical_ref }}
+          path: runtime/.ez-period-historic
+          fetch-depth: 1
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).candidate_source }}
+          path: runtime/.ez-period-candidate
+          fetch-depth: 32
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).reduced_candidate_source }}
+          path: runtime/.theme-candidate
+          fetch-depth: 32
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).toast_candidate_source }}
+          path: runtime/.toast-candidate
+          fetch-depth: 32
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b12_source }}
+          path: runtime/.b12-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b13_source }}
+          path: runtime/.b13-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b14_source }}
+          path: runtime/.b14-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b15_source }}
+          path: runtime/.b15-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b16_source }}
+          path: runtime/.b16-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b17_source }}
+          path: runtime/.b17-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_DEMO_B18_WK_LOOP_SPLIT_R1_JSON).b18_source }}
+          path: runtime/.b18-candidate
+          fetch-depth: 40
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '20.20.2'}
+      - name: Original proof and exact fresh B18 local byte binding
+        run: python3 -I -B control/ci/review/theme-wk-cold/controller.py prepare
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Original strict candidate geometry independent arm
+        id: native
+        run: python3 -I -B control/ci/review/theme-wk-cold/controller.py native
+      - name: Final exact stage-fixed readback and independent receipt classification
+        if: always() && steps.remote_before.outcome == 'success'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/review/theme-wk-cold/controller.py final
+      - name: Remove every private runner artifact
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$GITHUB_WORKSPACE/runtime" "$GITHUB_WORKSPACE/strict-reference" "$RUNNER_TEMP/ez-geometry-private" "$RUNNER_TEMP/shop-period-after" "$RUNNER_TEMP/shop-period-theme-new" "$RUNNER_TEMP/shop-period-toast-new" "$RUNNER_TEMP/shop-period-b12-new" "$RUNNER_TEMP/shop-period-b13-new" "$RUNNER_TEMP/shop-period-b14-new" "$RUNNER_TEMP/shop-period-b15-new" "$RUNNER_TEMP/shop-period-b16-new" "$RUNNER_TEMP/shop-period-b17-new" "$RUNNER_TEMP/shop-period-b18-new" "$RUNNER_TEMP/ez-faq-playwright" "$RUNNER_TEMP/hark-real-notice-screenshots"
+          rm -f -- "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/period-pw-private.log" "$RUNNER_TEMP/period-oci-private.log"
+          for p in "$RUNNER_TEMP"/hark-geometry-regression.* "$RUNNER_TEMP"/hark-infra-prewarm.* "$RUNNER_TEMP"/ez-native-wm.*; do [[ ! -e "$p" && ! -L "$p" ]] || rm -rf -- "$p"; done
+          printf 'EZ_DUAL_COLD_CLEANUP no_values=1 production=0\n'
