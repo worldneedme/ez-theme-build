@@ -1,13 +1,13 @@
-"""Strict WK normal, new local theme identity; fixed B6 remains unchanged."""
+"""Fresh B18 original four-arm geometry; historical B6 and current fixed B18 distinct."""
 import hashlib,importlib.util,os,re,json,sys,shutil,subprocess,urllib.request,urllib.parse,urllib.error
 from pathlib import Path
 W=Path(os.environ['GITHUB_WORKSPACE']);C=W/'control';S=W/'strict-reference';HERE=C/'ci/review/theme-wk-cold'
 STRICT_REF='c9f07209709926cf7df9c73652a810dbd74a1751'
 STRICT_FILE='ci/ez-demo-direct-geometry-snowcap-v3-b6-geometry-r8.py'
 STRICT_SHA='bfc8af603ceb3743eb377c2c62fef11edd4e5544d3ca46e9725ec7d183728263'
-FUTURE_BRANCH='refs/heads/ci/ez-demo-b18-wk-gtk-receipt-20261230-r2'
-FUTURE_MARKER='ci/ez-demo-b18-wk-gtk-receipt-20261230-r2.request'
-EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger prior_stage_run prior_stage_trigger prior_passive_run prior_passive_trigger b13_source b13_old_mainboard_blob b13_new_mainboard_blob b13_hop_numstat_sha256 b13_union_numstat_sha256 b13_canonical_sha256 b13_wire_sha256 b13_index_sha1 b13_index_sha256 prior_b13_map_run prior_b13_map_trigger prior_b12_wk_pass_run prior_b12_wk_pass_trigger prior_b12_geo3_run prior_b12_geo3_trigger prior_old_geometry_run prior_old_geometry_trigger prior_b13_geometry_run prior_b13_geometry_trigger b14_source b14_hop_numstat_sha256 b14_union_numstat_sha256 b14_old_style_blob b14_new_style_blob b14_old_snow_blob b14_new_snow_blob b14_old_board_blob b14_new_board_blob b14_canonical_sha256 b14_wire_sha256 b14_index_sha1 b14_index_sha256 prior_b14_map_run prior_b14_map_trigger prior_b13_lifecycle_run prior_b13_lifecycle_trigger prior_b14_geometry_run prior_b14_geometry_trigger prior_b14_split_run prior_b14_split_trigger b15_source b15_hop_numstat_sha256 b15_union_numstat_sha256 b15_patch_sha256 b15_old_app_blob b15_new_app_blob b15_old_toast_blob b15_new_toast_blob b15_canonical_sha256 b15_wire_sha256 b15_index_sha1 b15_index_sha256 prior_b15_map_run prior_b15_map_trigger prior_b15_geometry_run prior_b15_geometry_trigger prior_blank_run prior_blank_trigger b16_source b16_hop_numstat_sha256 b16_union_numstat_sha256 b16_patch_sha256 b16_old_style_blob b16_new_style_blob b16_canonical_sha256 b16_wire_sha256 b16_index_sha1 b16_index_sha256 prior_b16_map_run prior_b16_map_trigger prior_b16_geometry_run prior_b16_geometry_trigger prior_b16_event_run prior_b16_event_trigger b17_source b17_hop_numstat_sha256 b17_union_numstat_sha256 b17_patch_sha256 b17_old_style_blob b17_new_style_blob b17_old_snow_blob b17_new_snow_blob b17_canonical_sha256 b17_wire_sha256 b17_index_sha1 b17_index_sha256 prior_b17_map_run prior_b17_map_trigger prior_b17_geometry_run prior_b17_geometry_trigger b18_cold_source b18_source b18_cold_hop_numstat_sha256 b18_theme_hop_numstat_sha256 b18_hop_numstat_sha256 b18_union_numstat_sha256 b18_cold_patch_sha256 b18_theme_patch_sha256 b18_patch_sha256 b18_old_style_blob b18_new_style_blob b18_old_snow_blob b18_new_snow_blob b18_canonical_sha256 b18_wire_sha256 b18_index_sha1 b18_index_sha256 prior_b18_map_run prior_b18_map_trigger prior_b18_geometry_run prior_b18_geometry_trigger prior_b18_missing_run prior_b18_missing_trigger prior_b18_loop_run prior_b18_loop_trigger prior_b18_gtk_run prior_b18_gtk_trigger prior_b18_gtk_receipt_run prior_b18_gtk_receipt_trigger current_b18_deployment prior_b18_fixed_stage_run prior_b18_fixed_stage_trigger prior_b18_fixed_stage_control'.split()
+FUTURE_BRANCH='refs/heads/ci/ez-demo-b18-fresh-geometry-four-20261230-r1'
+FUTURE_MARKER='ci/ez-demo-b18-fresh-geometry-four-20261230-r1.request'
+EXTRA='theme_candidate_source theme_old_blob theme_new_blob theme_hop_numstat_sha256 theme_union_numstat_sha256 theme_wire_sha256 prior_dual_run prior_dual_trigger prior_theme_run prior_theme_trigger reduced_candidate_source reduced_new_blob reduced_hop_numstat_sha256 reduced_union_numstat_sha256 prior_b8_run prior_b8_trigger b8_canonical_sha256 b8_index_sha1 b8_index_sha256 toast_candidate_source toast_app_old_blob toast_app_new_blob toast_view_old_blob toast_view_new_blob toast_hop_numstat_sha256 toast_union_numstat_sha256 toast_compiled_token1 toast_compiled_token2 prior_b8_cold_run prior_b8_cold_trigger prior_b9_run prior_b9_trigger b9_wire_sha256 b9_canonical_sha256 b9_index_sha1 b9_index_sha256 b10_candidate_source b10_old_blob b10_new_blob b10_hop_numstat_sha256 b10_union_numstat_sha256 b11_source b11_hop_numstat_sha256 b11_union_numstat_sha256 b11_old_index_blob b11_new_index_blob b11_old_landing_blob b11_new_landing_blob b11_old_pointer_blob b11_new_pointer_blob b11_old_fixture_blob b11_new_fixture_blob b11_old_scene_blob b11_new_scene_blob b12_source b12_old_toast_blob b12_new_toast_blob b12_hop_numstat_sha256 b12_union_numstat_sha256 prior_b9_cold_run prior_b9_cold_trigger prior_b11_run prior_b11_trigger prior_b12_run prior_b12_trigger b12_canonical_sha256 b12_wire_sha256 b12_index_sha1 b12_index_sha256 prior_b12_cold_run prior_b12_cold_trigger prior_stage_run prior_stage_trigger prior_passive_run prior_passive_trigger b13_source b13_old_mainboard_blob b13_new_mainboard_blob b13_hop_numstat_sha256 b13_union_numstat_sha256 b13_canonical_sha256 b13_wire_sha256 b13_index_sha1 b13_index_sha256 prior_b13_map_run prior_b13_map_trigger prior_b12_wk_pass_run prior_b12_wk_pass_trigger prior_b12_geo3_run prior_b12_geo3_trigger prior_old_geometry_run prior_old_geometry_trigger prior_b13_geometry_run prior_b13_geometry_trigger b14_source b14_hop_numstat_sha256 b14_union_numstat_sha256 b14_old_style_blob b14_new_style_blob b14_old_snow_blob b14_new_snow_blob b14_old_board_blob b14_new_board_blob b14_canonical_sha256 b14_wire_sha256 b14_index_sha1 b14_index_sha256 prior_b14_map_run prior_b14_map_trigger prior_b13_lifecycle_run prior_b13_lifecycle_trigger prior_b14_geometry_run prior_b14_geometry_trigger prior_b14_split_run prior_b14_split_trigger b15_source b15_hop_numstat_sha256 b15_union_numstat_sha256 b15_patch_sha256 b15_old_app_blob b15_new_app_blob b15_old_toast_blob b15_new_toast_blob b15_canonical_sha256 b15_wire_sha256 b15_index_sha1 b15_index_sha256 prior_b15_map_run prior_b15_map_trigger prior_b15_geometry_run prior_b15_geometry_trigger prior_blank_run prior_blank_trigger b16_source b16_hop_numstat_sha256 b16_union_numstat_sha256 b16_patch_sha256 b16_old_style_blob b16_new_style_blob b16_canonical_sha256 b16_wire_sha256 b16_index_sha1 b16_index_sha256 prior_b16_map_run prior_b16_map_trigger prior_b16_geometry_run prior_b16_geometry_trigger prior_b16_event_run prior_b16_event_trigger b17_source b17_hop_numstat_sha256 b17_union_numstat_sha256 b17_patch_sha256 b17_old_style_blob b17_new_style_blob b17_old_snow_blob b17_new_snow_blob b17_canonical_sha256 b17_wire_sha256 b17_index_sha1 b17_index_sha256 prior_b17_map_run prior_b17_map_trigger prior_b17_geometry_run prior_b17_geometry_trigger b18_cold_source b18_source b18_cold_hop_numstat_sha256 b18_theme_hop_numstat_sha256 b18_hop_numstat_sha256 b18_union_numstat_sha256 b18_cold_patch_sha256 b18_theme_patch_sha256 b18_patch_sha256 b18_old_style_blob b18_new_style_blob b18_old_snow_blob b18_new_snow_blob b18_canonical_sha256 b18_wire_sha256 b18_index_sha1 b18_index_sha256 prior_b18_map_run prior_b18_map_trigger prior_b18_geometry_run prior_b18_geometry_trigger prior_b18_missing_run prior_b18_missing_trigger prior_b18_loop_run prior_b18_loop_trigger prior_b18_gtk_run prior_b18_gtk_trigger prior_b18_gtk_receipt_run prior_b18_gtk_receipt_trigger current_b18_deployment prior_b18_fixed_stage_run prior_b18_fixed_stage_trigger prior_b18_fixed_stage_control prior_b18_gtk_receipt_r2_run prior_b18_gtk_receipt_r2_trigger fresh_b18_map_run fresh_b18_map_trigger'.split()
 ARM=os.environ.get('DUAL_ARM')
 spec=importlib.util.spec_from_file_location('strict_native',S/STRICT_FILE)
 b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
@@ -21,7 +21,7 @@ def public_reference():
  readsha(S/STRICT_FILE,STRICT_SHA)
 def current_run(scope):
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER']
- branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b18-wk-gtk-receipt-20261230-r2.yml'
+ branch=FUTURE_BRANCH.removeprefix('refs/heads/');path='.github/workflows/ez-demo-b18-fresh-geometry-four-20261230-r1.yml'
  req(e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+FUTURE_BRANCH and e['GITHUB_RUN_ATTEMPT']=='1')
  token=e['GH_ADMISSION_TOKEN'];req(bool(token.strip()))
  class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,7 +63,7 @@ def proof_run(scope,run_key,trigger_key,branch,path,conclusion,jobs):
  z=get('/actions/runs/'+str(run)+'/jobs?filter=all&per_page=100')
  req(z['total_count']==len(jobs)==len(z['jobs']) and {i['name']:i['conclusion'] for i in z['jobs']}==jobs and all(i['status']=='completed' and i['run_id']==run for i in z['jobs']))
 def admit():
- public_reference();req(ARM=='strict' and b.LANE=='candidate' and (b.ENGINE,b.MODE)==('webkit','normal'))
+ public_reference();req(ARM=='strict' and b.LANE=='candidate' and (b.ENGINE,b.MODE) in (('chromium','normal'),('chromium','cold-reduced'),('webkit','normal'),('webkit','cold-reduced')))
  raw=os.environ['INPUT_JSON'];q=json.loads(raw,object_pairs_hook=b.uniq)
  req(set(q)==set(b.FIELDS)|set(EXTRA) and all(type(v)is str for v in q.values()))
  extra={k:q[k] for k in EXTRA};base={k:q[k] for k in b.FIELDS}
@@ -109,7 +109,9 @@ def admit():
  proof_run(extra,'prior_b18_gtk_run','prior_b18_gtk_trigger','ci/ez-demo-b18-wk-gtk-20261230-r1','.github/workflows/ez-demo-b18-wk-gtk-20261230-r1.yml','failure',{'cold (strict, webkit, normal)':'failure'})
  proof_run(extra,'prior_b18_gtk_receipt_run','prior_b18_gtk_receipt_trigger','ci/ez-demo-b18-wk-gtk-receipt-20261230-r1','.github/workflows/ez-demo-b18-wk-gtk-receipt-20261230-r1.yml','failure',{'cold (strict, webkit, normal)':'failure'})
  proof_run(extra,'prior_b18_fixed_stage_run','prior_b18_fixed_stage_trigger','ci/ez-b18-fixed-demo-stage-20261230-r1','.github/workflows/ez-b18-fixed-demo-stage-20261230-r1.yml','success',{'stage':'success'})
- print('EZ_B18_MISSING_ADMIT prior_formal_red_preserved=1 prior_same_byte_three=1 missing_wk_normal_only=1 production=0',flush=True)
+ proof_run(extra,'prior_b18_gtk_receipt_r2_run','prior_b18_gtk_receipt_r2_trigger','ci/ez-demo-b18-wk-gtk-receipt-20261230-r2','.github/workflows/ez-demo-b18-wk-gtk-receipt-20261230-r2.yml','success',{'cold (strict, webkit, normal)':'success'})
+ proof_run(extra,'fresh_b18_map_run','fresh_b18_map_trigger','ci/ez-b18-fresh-dual-map-20261230-r1','.github/workflows/ez-b18-fresh-dual-map-20261230-r1.yml','success',{'compile_a':'success','compile_b':'success','verdict':'success'})
+ print('EZ_B18_FRESH_GEOMETRY_ADMIT prior_formal_red_preserved=1 prior_votes_transferred=0 independent_four=1 fresh_dual_map_verified=1 production=0',flush=True)
  print('EZ_B18_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
  print('EZ_B17_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
  print('EZ_B16_MAP_ADMIT independent_compiles=2 prior_votes_transferred=0 native_vote=0 production=0',flush=True)
@@ -907,18 +909,21 @@ def project_receipt_observer(p):
  req((k=='assertion' and i in ids|{0}) or (k!='assertion' and i==0))
  print('EZ_B18_RECEIPT_CLOSED kind='+k+' id='+str(i)+' original_predicates_unchanged=1 observation_vote=0',flush=True)
 def native():
- public_reference();b.C=S;render_stage_observer();apply_b14_candidate_portal();apply_b15_wk_shm();apply_b18_gtk_headed();apply_b18_receipt_observer()
+ public_reference();b.C=S;render_stage_observer();apply_b14_candidate_portal();apply_b15_wk_shm()
+ gtk=(b.ENGINE,b.MODE)==('webkit','normal')
+ if gtk:apply_b18_gtk_headed();apply_b18_receipt_observer()
  try:b.native()
  finally:
   print('EZ_B18_SHM_ENV requested_gib='+('2' if b.ENGINE=='webkit' else '1')+' actual_usage=unmeasured prewarm_unchanged=1 old_unchanged=1 observational_only=1 strict_gate_vote=0',flush=True)
-  try:
-   p=BASE_D/'native.log';req(p.is_file() and not p.is_symlink() and p.stat().st_size<=8*1024*1024)
-   rows=p.read_text(errors='replace').splitlines()
-   good=rows.count('EZ_B18_GTK_RUNTIME proved=1 backend=gtk-x11 revision=2215')
-   bad=rows.count('EZ_B18_GTK_RUNTIME proved=0 reason=capability_or_display_unavailable')
-   print('EZ_B18_GTK_ACTUAL backend_proved='+str(int(good==1 and bad==0))+' original_gate_unchanged=1',flush=True)
-  except Exception:print('EZ_B18_GTK_ACTUAL backend_proved=0 evidence_unavailable=1',flush=True)
-  for fn in (project_existing_host,project_stage_observer,project_lifecycle,project_receipt_observer):
+  if gtk:
+   try:
+    p=BASE_D/'native.log';req(p.is_file() and not p.is_symlink() and p.stat().st_size<=8*1024*1024)
+    rows=p.read_text(errors='replace').splitlines()
+    good=rows.count('EZ_B18_GTK_RUNTIME proved=1 backend=gtk-x11 revision=2215')
+    bad=rows.count('EZ_B18_GTK_RUNTIME proved=0 reason=capability_or_display_unavailable')
+    print('EZ_B18_GTK_ACTUAL backend_proved='+str(int(good==1 and bad==0))+' original_gate_unchanged=1',flush=True)
+   except Exception:print('EZ_B18_GTK_ACTUAL backend_proved=0 evidence_unavailable=1',flush=True)
+  for fn in (project_existing_host,project_stage_observer,project_lifecycle)+((project_receipt_observer,) if gtk else ()):
    try:fn(BASE_D/'native.log')
    except Exception:print('EZ_B14_POSTMEASURE_UNAVAILABLE reason=closed_schema observational_only=1 strict_gate_vote=0',flush=True)
  b.put(BASE_D/'theme-native.json',{'strict_original':True})
