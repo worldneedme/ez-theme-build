@@ -1,0 +1,25 @@
+name: One-shot checked task preflight diagnosis
+on:
+  push:
+    branches: [ci/opaque-task-20261231-r4]
+    paths: [ci/opaque-task-20261231-r4.request]
+permissions: {}
+jobs:
+  task:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions: {contents: read, actions: read}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Prepare checked task
+        env:
+          TASK_ENVELOPE: ${{ secrets.EZ_OPAQUE_TASK_R4_DIAG_JSON }}
+          TASK_READ_KEY: ${{ secrets.SOURCE_READ_KEY }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/opaque-task-launcher-r4.py prepare
+      - name: Clean task runtime
+        if: always()
+        run: python3 -I -B control/ci/opaque-task-launcher-r4.py clean

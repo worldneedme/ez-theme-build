@@ -12,12 +12,14 @@ def get(url,token=None):
  if token:headers['Authorization']='Bearer '+token
  with op.open(urllib.request.Request(url,headers=headers,method='GET'),timeout=12) as r:
   req(r.status==200);raw=r.read(2097153);req(len(raw)<=2097152);return json.loads(raw)
+PHASE='run_admission'
 def pre_admit(x,job):
+ global PHASE
  e=os.environ;repo=e['GITHUB_REPOSITORY'];owner=e['GITHUB_REPOSITORY_OWNER'].lower();run=int(e['GITHUB_RUN_ID'])
  req(job=='task' and e['GITHUB_JOB']==job and e['RUNNER_ENVIRONMENT']=='github-hosted')
  req(e['GITHUB_EVENT_NAME']=='push' and e['GITHUB_RUN_ATTEMPT']=='1' and e['GITHUB_ACTOR'].lower()==owner and e['GITHUB_TRIGGERING_ACTOR'].lower()==owner)
  c=x['approved_control'];t=x['approved_trigger'];req(hex40(c) and hex40(t) and c!=t and e['GITHUB_SHA']==t)
- branch='ci/opaque-task-20261231-r3';ref='refs/heads/'+branch;path='.github/workflows/opaque-task-20261231-r3.yml';marker='ci/opaque-task-20261231-r3.request'
+ branch='ci/opaque-task-20261231-r4';ref='refs/heads/'+branch;path='.github/workflows/opaque-task-20261231-r4.yml';marker='ci/opaque-task-20261231-r4.request'
  req(e['GITHUB_REF']==ref and e['GITHUB_WORKFLOW_REF']==repo+'/'+path+'@'+ref)
  ev=json.loads(Path(e['GITHUB_EVENT_PATH']).read_text())
  req(ev['before']==c and ev['after']==t and ev['ref']==ref and ev['created'] is False and ev['deleted'] is False and ev['forced'] is False and ev['sender']['login'].lower()==owner and ev['repository']['full_name'].lower()==repo.lower() and len(ev['commits'])==1 and ev['commits'][0]['id']==t)
@@ -38,6 +40,7 @@ def pre_admit(x,job):
  wf=api('/actions/workflows/'+str(r['workflow_id']));req(wf['id']==r['workflow_id'] and wf['path']==path)
  cmp=api('/compare/'+c+'...'+t);req(cmp['ahead_by']==1 and cmp['behind_by']==0 and len(cmp['files'])==1 and cmp['files'][0]['filename']==marker and cmp['files'][0]['status']=='added')
  req([p['sha'] for p in api('/git/commits/'+t)['parents']]==[c] and base64.b64decode(api('/contents/'+marker+'?ref='+t)['content'],validate=False)==b'run\n')
+ PHASE='private_visibility'
  q=x['approved_private_identity'];req(type(q)is dict and set(q)=={'repository','id','private'} and q['private'] is True and type(q['id']) is int and q['id']>0 and q['id']!=actual['id'] and q['repository']==x['repository'] and re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',q['repository']) and q['repository'].split('/')[0].lower()==owner)
  # This is only a supplemental anonymous non-public read; it does not assert live private:true.
  # Exact private:true/id must be obtained by the already-authorized owner API before SET, in approved scope.
