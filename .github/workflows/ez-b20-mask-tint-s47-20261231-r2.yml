@@ -1,0 +1,68 @@
+name: B20 Chromium S47 tint-only paired supplement R2 (no vote)
+on:
+  push:
+    branches: [ci/ez-b20-mask-tint-s47-20261231-r2]
+    paths: [ci/ez-b20-mask-tint-s47-20261231-r2.request]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions: {contents: read, actions: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+    env:
+      B20_MASK_ENGINE: chromium
+      B20_MASK_THEME: ${{ matrix.theme }}
+    steps:
+      - if: runner.debug == '1'
+        run: exit 78
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {path: control, fetch-depth: 4, persist-credentials: false}
+      - name: Exact one-shot scope and protected deployment provenance
+        env:
+          INPUT_JSON: ${{ secrets.EZ_B20_MASK_TINT_S47_JSON }}
+          GH_ADMISSION_TOKEN: ${{ github.token }}
+        run: python3 -I -B control/ci/ez-b20-mask-tint-s47-r2.py admit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ fromJSON(secrets.EZ_B20_MASK_TINT_S47_JSON).source_repository }}
+          ref: ${{ fromJSON(secrets.EZ_B20_MASK_TINT_S47_JSON).historical_ref }}
+          path: historic
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: harness/notice-fixture.readonly
+          ssh-key: ${{ secrets.SOURCE_READ_KEY }}
+          ssh-strict: true
+          persist-credentials: false
+      - name: Read only both exact protected deployment wires, no alias write
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python3 -I -B control/ci/ez-b20-mask-tint-s47-r2.py download
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.24.0'}
+      - name: Actual isolated browser observations, no physical iPhone claim
+        run: bash control/ci/ez-b20-mask-tint-s47-run-r2.sh
+      - name: Remove protected wire and raw logs
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/historic" "$RUNNER_TEMP/b18-mask-before-wire" "$RUNNER_TEMP/b20-mask-after-wire" "$RUNNER_TEMP/ez-faq-playwright"
+          rm -f -- "$RUNNER_TEMP/notice-deploy-workflow.yml" "$RUNNER_TEMP/b20-mask-runtime.cjs" "$RUNNER_TEMP"/b20-mask-*-private.log
+      - name: Final cleanup
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/evidence" "$RUNNER_TEMP/b20-mask-layer-diagnostic-evidence"
+          rm -f -- "$RUNNER_TEMP/b20-mask-scope.json"
+  verdict:
+    needs: [native]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - env:
+          NATIVE: ${{ needs.native.result }}
+        run: |
+          [[ "$NATIVE" == success ]]
+          printf 'EZ_B20_TINT_S47 exact_two_chromium_themes=1 original_visual_vote=0 screenshots=0 physical_iphone=0 production=0\n'
